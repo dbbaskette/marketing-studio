@@ -931,7 +931,7 @@ def start(root, args):
     # A repeated start selects the existing blog; never replace local edits or its baseline.
     matches = []
     for folder in sorted(studio.inside(root, 'articles').iterdir()):
-        if not folder.is_dir() or folder.name.startswith('.'):
+        if not folder.is_dir() or folder.name.startswith('.') or studio.not_a_blog(folder):
             continue
         _, existing = studio.item(root, 'articles', folder.name)
         for base in existing.get('google', {}).get('baselines', {}).values():

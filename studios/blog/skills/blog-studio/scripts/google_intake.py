@@ -30,7 +30,7 @@ def document_id(value):
 def linked(root, file_id, tab_id=None):
     matches = []
     for path in sorted(studio.inside(root, 'articles').iterdir()):
-        if not path.is_dir() or path.name.startswith('.'):
+        if not path.is_dir() or path.name.startswith('.') or studio.not_a_blog(path):
             continue
         _, record = studio.item(root, 'articles', path.name)
         baselines = mapping(mapping(record.get('google')).get('baselines'))
