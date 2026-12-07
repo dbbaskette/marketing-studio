@@ -129,6 +129,23 @@ class SyncGuardTests(unittest.TestCase):
             self.assertFalse(worker_in_progress(self.repo))
             record.unlink()
 
+    def test_a_job_does_not_wait_for_itself_and_still_waits_for_any_other(self):
+        tools = self.repo / 'blogs/.blog-runs/tools'
+        tools.mkdir(parents=True)
+        (tools / 'mine.json').write_text(json.dumps({'status': 'working'}))
+        self.assertTrue(worker_in_progress(self.repo))
+        with sync_guard.own_worker('mine'):
+            self.assertFalse(worker_in_progress(self.repo))
+            # Another job, and a writing run of the same name, are still steps in progress.
+            (tools / 'other.json').write_text(json.dumps({'status': 'working'}))
+            self.assertTrue(worker_in_progress(self.repo))
+            (tools / 'other.json').unlink()
+            run = self.repo / 'blogs/.blog-runs/mine.json'
+            run.write_text(json.dumps({'status': 'working'}))
+            self.assertTrue(worker_in_progress(self.repo))
+            run.unlink()
+        self.assertTrue(worker_in_progress(self.repo), 'only while the job says it is its own')
+
     def test_unknown_scope_and_malformed_blog_records_refuse(self):
         def unreadable(*args, **kwargs):
             kwargs['onerror'](PermissionError('synthetic'))

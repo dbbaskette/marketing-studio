@@ -235,10 +235,15 @@ def _run(root, ident, route, data, runner):
         job = _update(root, ident, started_at=studio.now(), progress=ROUTES[route][0] + '…')
         if job['status'] != 'working':
             return  # Stopped while it waited: it never ran.
-        if route == 'library-add':
-            result = _library_add(root, ident, data, runner)
-        else:
-            result = runner(root, route, data)
+        # What the route shares, it shares as this job: the running-step check that a share
+        # makes first must not take this job's own record for a step still in progress.
+        from studio_core.sync_guard import own_worker
+
+        with own_worker(ident):
+            if route == 'library-add':
+                result = _library_add(root, ident, data, runner)
+            else:
+                result = runner(root, route, data)
         with _HELD:
             job = tool_jobs.read(root, ident)
             if job['status'] == 'working':
