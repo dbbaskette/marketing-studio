@@ -711,12 +711,17 @@ function leaveDesk(path) {
       if (view.path === path && view.screen === 'run') paintDesk(false);
       return;
     }
-    if (Object.keys(held.slideText || {}).length > 0) {
+    const unsavedSlides = Object.keys(held.slideText || {}).length > 0;
+    if (unsavedSlides) {
       held.said = 'Unsaved slide text edits remain on this page; save them before leaving.';
       if (view.path === path && view.screen === 'run') paintDesk(false);
     }
     try { await send('drafts/share', { path }, { keepalive: true }); }
-    catch (_) { held.said = 'Your text was saved, but sharing did not finish.'; }
+    catch (_) {
+      // Slide text still unsaved is not said to be saved.
+      held.said = unsavedSlides ? 'Unsaved slide text edits remain on this page, and sharing did not finish.'
+        : 'Your text was saved, but sharing did not finish.';
+    }
   });
 }
 
@@ -2543,16 +2548,21 @@ function deckParts(found) {
         dirtyNote.hidden = !dirty;
       };
       sync();
-      const saveField = async () => {
-        if (!isDirty()) return true;
-        const sent = { level: found.level, slide: slide.id, seen: found.seen, field, text: box.value };
+      // One of several saved in a row (Save all changes). Each save keeps a new version of
+      // the deck, so it is sent against `seen`, the version the save before it left (the
+      // first against the one shown here), and answers with the version it left, or false
+      // when it did not save.
+      const saveField = async (seen) => {
+        if (!isDirty()) return seen;
+        const sent = { level: found.level, slide: slide.id, seen, field, text: box.value };
         const answer = await deskDecide(field === 'notes' ? 'slide-speaker-notes' : 'slide-words', sent, go);
         if (!answer) return false;
         await slideWordResult(found, slide, sent, answer, () => {
           delete saved.slideText[box.dataset.key];
           syncSlideDirty();
         });
-        return saved.slideText[box.dataset.key] === undefined;
+        if (saved.slideText[box.dataset.key] !== undefined) return false;
+        return list(answer.cards).find(one => one.name === found.name)?.seen || seen;
       };
       fieldSavers.push({ isDirty, sync, save: saveField });
       box.addEventListener('input', () => {
@@ -2567,8 +2577,10 @@ function deckParts(found) {
     }
     if (ours && found.local && fieldSavers.length) {
       saveAll = capsule('Save all changes', '', async () => {
+        let seen = found.seen;
         for (const item of fieldSavers.filter(one => one.isDirty())) {
-          if (!await item.save()) break;
+          seen = await item.save(seen);
+          if (!seen) break;
         }
       }, found.name + ':' + slide.id + ':save-all');
       saveAll.disabled = !fieldSavers.some(item => item.isDirty());

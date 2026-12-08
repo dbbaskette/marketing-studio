@@ -4403,6 +4403,62 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
         self.assertIn('Include note 2', result['snapshots']['review']['ticked'])
         self.assertFalse(self.posts(result))
 
+    def test_unsaved_slide_text_asks_before_the_page_closes(self):
+        answers = self.on_desk(a_desk(self.slide_card()))
+        clean = self.open_desk(answers, [{'click': 'Text & notes'}, {'beforeunload': True}])
+        self.assertFalse(clean.get('closePrevented'))
+        typed = self.open_desk(answers, [
+            {'click': 'Text & notes'}, {'fill': 'Slide 5 title', 'value': 'A pending title'},
+            {'snapshot': 'typed'}, {'beforeunload': True}])
+        self.assertTrue(typed['closePrevented'])
+        self.assertIn('Unsaved', typed['snapshots']['typed']['text'])
+        # Typed back to the deck's own words, nothing is unsaved and the page closes freely.
+        back = self.open_desk(answers, [
+            {'click': 'Text & notes'}, {'fill': 'Slide 5 title', 'value': 'A pending title'},
+            {'fill': 'Slide 5 title', 'value': 'Check yourself'}, {'beforeunload': True}])
+        self.assertFalse(back.get('closePrevented'))
+
+    def test_leaving_with_unsaved_slide_text_never_says_it_was_saved(self):
+        answers = self.on_desk(a_desk(self.slide_card()), **{
+            'POST /api/drafts/share': [{'status': 400, 'body': {'error': 'The team could not be reached.'}}]})
+        result = self.open_desk(answers, [
+            {'click': 'Text & notes'}, {'fill': 'Slide 5 title', 'value': 'A pending title'},
+            {'pagehide': True}, {'polls': 1}, {'snapshot': 'left'}])
+        said = result['snapshots']['left']['text']
+        self.assertIn('Unsaved slide text edits remain on this page, and sharing did not finish.', said)
+        self.assertNotIn('Your text was saved', said)
+        self.assertEqual(result['snapshots']['left']['fields']['Slide 5 title'], 'A pending title')
+
+    def test_save_all_changes_saves_every_changed_field_against_the_version_before_it(self):
+        found = self.slide_card()
+        titled, noted = self.slide_card(), self.slide_card()
+        titled['seen'] = 'after-the-title'
+        titled['slides'][0]['title'] = 'Check the result'
+        noted['seen'] = 'after-the-notes'
+        noted['slides'][0].update(title='Check the result', notes='Ask each table.')
+        result = self.open_desk(self.on_desk(a_desk(found), **{
+            'POST /api/drafts/slide-words': [a_desk(titled, fits=True)],
+            'POST /api/drafts/slide-speaker-notes': [a_desk(noted, fits=True)]}), [
+            {'click': 'Text & notes'}, {'snapshot': 'clean'},
+            {'fill': 'Slide 5 title', 'value': 'Check the result'},
+            {'fill': 'Slide 5 speaker notes', 'value': 'Ask each table.'}, {'snapshot': 'changed'},
+            {'click': 'Save all changes'}, {'snapshot': 'saved'}])
+        # Nothing to save until a field differs from the deck's own words.
+        self.assertIn('Save all changes', result['snapshots']['clean']['off'])
+        self.assertNotIn('Save all changes', result['snapshots']['changed']['off'])
+        posts = self.posts(result)
+        self.assertEqual([address for address, _ in posts],
+                         ['/api/drafts/slide-words', '/api/drafts/slide-speaker-notes'])
+        # Each save keeps a new version of the deck: the second is sent against the first's.
+        self.assertEqual(posts[0][1]['seen'], found['seen'])
+        self.assertEqual(posts[1][1]['seen'], 'after-the-title')
+        self.assertEqual((posts[0][1]['field'], posts[0][1]['text']), ('title', 'Check the result'))
+        self.assertEqual((posts[1][1]['field'], posts[1][1]['text']), ('notes', 'Ask each table.'))
+        shot = result['snapshots']['saved']
+        self.assertEqual(shot['fields']['Slide 5 title'], 'Check the result')
+        self.assertEqual(shot['fields']['Slide 5 speaker notes'], 'Ask each table.')
+        self.assertIn('Save all changes', shot['off'])
+
     def test_bound_words_show_the_actual_question_and_wait_for_an_answer(self):
         found = self.slide_card()
         approval = {'token': 'private-token', 'revision': 'private-revision',
@@ -6050,6 +6106,23 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
             'seen': {name: seen_of(name) for name in ('blueprint@101', 'document@101',
                                                      'deck@101')},
             'unopened': ['blueprint@101', 'document@101']})])
+
+    def test_a_level_with_nothing_waiting_offers_the_other_levels(self):
+        # Level 101 is all ready; level 201 still has drafts. The toolbar offers those, in
+        # the same sheet, already set to every level, and marks only what was opened.
+        cards = [a_card(f'{base}@101', 'ready', actions=('draft', 'download')) for base, _ in DESK_KINDS] \
+            + [a_card(f'{base}@201') for base, _ in DESK_KINDS]
+        answered = a_desk(*cards, marked=[], left=[])
+        result = self.open_desk(self.on_desk(a_desk(*cards), **{
+            'POST /api/drafts/reviewed-ready': [answered]}),
+            [{'snapshot': 'desk'}, {'click': 'Mark other levels ready'}, {'snapshot': 'sheet'}])
+        self.assertIn('Mark other levels ready', result['snapshots']['desk']['buttons'])
+        self.assertNotIn('Mark this level ready', result['snapshots']['desk']['buttons'])
+        sheet = result['snapshots']['sheet']['sheet']
+        self.assertIn('Mark every level ready?', sheet)
+        self.assertIn('Guide · Level 201\nNot opened yet', sheet)
+        # Nothing is marked by opening the sheet.
+        self.assertEqual(self.posts(result), [])
 
     def test_every_level_is_one_choice_in_the_same_sheet(self):
         answered = a_desk(marked=['deck@101', 'deck@201'], left=[])

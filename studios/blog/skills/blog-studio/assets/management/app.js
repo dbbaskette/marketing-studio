@@ -98,9 +98,12 @@ function element(tag, text, cls) {const e=document.createElement(tag);if(text!==
 function clearNotice() {
   const target=$('notice');
   if(!target)return;
+  // Dismiss goes with the notice: the focus it held moves to the page, not to nowhere.
+  const held=typeof target.contains==='function'&&target.contains(document.activeElement);
   target.hidden=true;
   if(typeof target.replaceChildren==='function')target.replaceChildren();
   else target.textContent='';
+  if(held)$('main')?.focus?.({preventScroll:true});
 }
 function notice(message, error=false) {
   const dialog=document.querySelector('dialog[open]');

@@ -750,19 +750,21 @@ class PageTests(StudiosCase):
         plan.write_text(json.dumps({'steps': [
             {'responses': {'library-existing': adopt.preview(self.known)}},
             {'press': '#library-existing-preview'},
-            {'snapshot': 'preview', 'ids': ['library-existing-result']}]}))
+            {'snapshot': 'preview', 'ids': ['library-existing-result', 'library-existing-foot']}]}))
         done = subprocess.run(['node', str(REPO / 'tests' / 'settings_page_harness.js'), str(plan)],
                               capture_output=True, text=True, timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr)
-        shown = json.loads(done.stdout)['preview']['words']['library-existing-result']
-        for words in ('1 delivered deck.', '1 deck is not delivered yet',
+        words = json.loads(done.stdout)['preview']['words']
+        shown = words['library-existing-result']
+        for said in ('1 delivered deck.', '1 deck is not delivered yet',
                       '1 learner guide or brief marked ready.', '1 approved infographic.',
                       'Presentation · Presentation Studio · Delivered deck · Markdown, PDF',
                       'Training material · Training Studio · Marked ready · Markdown',
                       'Infographic · Infographic Studio · Approved infographic · Markdown, PDF',
-                      'Restart runbook: level 101 learner guide', '3 items found: 3 new',
-                      'Add 3 to library'):
-            self.assertIn(words, shown)
+                      'Restart runbook: level 101 learner guide', '3 items found: 3 new'):
+            self.assertIn(said, shown)
+        # The action is in the sheet's footer, in reach however long the list is.
+        self.assertIn('Add 3 to library', words['library-existing-foot'])
         self.assertNotIn('not offered yet', shown)
         self.assertNotIn('Draft deck', shown)
 

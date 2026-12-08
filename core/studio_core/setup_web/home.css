@@ -161,6 +161,9 @@
 .settings-nav-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; min-width: 0; }
 .settings-nav-list { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0; padding: 0; list-style: none; }
 .settings-nav-list > li > .button { padding-inline: 0.7rem; }
+/* The section picker stands in for the links on a phone; this base rule stays ahead of
+   the phone rule that shows it. */
+.field.settings-section-picker { display: none; }
 .owners { line-height: 1.9; }
 .owners > .tag { margin-right: 0.15rem; }
 .owners > .tag ~ .tag { margin-left: 0.6rem; }
@@ -236,7 +239,6 @@ body:has(#settings:not([hidden]) .save-bar) .toasts { bottom: calc(5.5rem + env(
   .settings-nav { display: none; }
   .field.settings-section-picker { display: block; }
   #settings-title { display: none; }
-  .brand-colours { grid-template-columns: 1fr; }
   body:has(#brands:not([hidden])) .toolbar-actions { flex-wrap: wrap; }
 }
 
@@ -328,8 +330,10 @@ body:has(#settings:not([hidden]) .save-bar) .toasts { bottom: calc(5.5rem + env(
 
 .brand-table { max-width: 100%; overflow-x: auto; border-radius: 8px; }
 .brand-table:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-
-.field.settings-section-picker { display: none; }
+/* After the rule that lays the colours out, so it wins on a phone. */
+@media (max-width: 52rem) {
+  .brand-colours { grid-template-columns: 1fr; }
+}
 
 /* Saved work reads as it does on a desk: amber where it is the person's move, and the
    studio's own colour while it is in progress. */

@@ -205,17 +205,19 @@ const StudioResearch = (() => {
     }
     async readFiles(files) {
       if (this.problemLocal) { this.problem = ''; this.problemLocal = false; }
-      const refused = [];
+      // A file too large to send is a slip in what was chosen (problemLocal); a file the
+      // server refused is not, and holds the step as any other refused action does.
+      const refused = []; let server = false;
       for (const file of files) {
         if (file.size > 8_000_000) { refused.push(file.name + ': choose a source within 8 MB.'); continue; }
         const bytes = new Uint8Array(await file.arrayBuffer()); let binary = '';
         for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
         if (!await this.act('capture', {kind: 'file', name: file.name, content: btoa(binary), ...(this.keep === null ? {} : {keep: this.keep})})) {
-          if (this.problem) refused.push(this.problem);
+          if (this.problem) { refused.push(this.problem); server = true; }
           break;
         }
       }
-      if (refused.length) { this.problem = refused.join(' '); this.problemLocal = true; this.render(); }
+      if (refused.length) { this.problem = refused.join(' '); this.problemLocal = !server; this.render(); }
     }
     spec() { return this.value ? {id: this.value.id, expected: this.value.revision} : null; }
     valid(hasPrimary = false) {

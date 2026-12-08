@@ -59,10 +59,17 @@ async function check(){
   f.run("notice('Reload before saving.',true)");
   assert.equal(dialog.querySelector('.dialog-notice').textContent,'Reload before saving.');
   assert.equal(dialog.querySelector('.dialog-notice').attributes.role,'alert');
-  assert.equal(f.get('notice').textContent,'');
+  assert.equal((f.get('notice').querySelector('.notice-text')||f.get('notice')).textContent,'');
   dialog.open=false;
   f.set('result',{receipts:[{label:'Reference',message:'Shared with the Team Hub.'},{label:'Blog',message:'Saved locally; Hub sync needs attention.'}]});
   f.run('savedNotice(result)');assert.match((f.get('notice').querySelector('.notice-text')||f.get('notice')).textContent,/Blog: Saved locally/);
+  // Dismiss takes the notice and its words away.
+  assert.equal(f.get('notice').hidden,false);assert.equal(f.get('notice').children[1].textContent,'Dismiss');
+  // Dismiss holds the focus when pressed, so the focus moves to the page with it.
+  f.set('pressed',f.get('notice').children[1]);f.run('document.activeElement=pressed');
+  f.get('notice').children[1].listeners.click();f.run('document.activeElement=undefined');
+  assert.equal(f.get('notice').hidden,true);assert.equal(f.get('notice').querySelector('.notice-text'),null);
+  assert.equal(f.get('main').focused,true,'focus moves to the page');
   const pending=fixture(()=>({items:[{id:'fixture',label:'Blog',sharing:'pending-review',message:'Waiting for contribution review.',retry:true}]}));
   pending.run('access.actions.edit=true');await pending.run('loadReceipts()');assert.equal(pending.get('sync-status').hidden,false);
   assert.equal(pending.get('sync-status').children[0].children[1].textContent,'Retry sync');
@@ -549,7 +556,7 @@ async function requestOrdering(){
   const g=controlled();const old=g.run('load()');g.get('query').value='new';const newest=g.run('load()');
   g.requests[1].resolve(empty(2));await newest;
   g.requests[0].reject(new Error('Obsolete failure'));await old;
-  assert.equal(g.get('notice').textContent,'');assert.equal(g.get('count').textContent,'2 items');
+  assert.equal((g.get('notice').querySelector('.notice-text')||g.get('notice')).textContent,'');assert.equal(g.get('count').textContent,'2 items');
   // Keep the last valid result and restore pagination offset after a current failure.
   const h=controlled();const initial=h.run('load()');h.requests[0].resolve(empty(40));await initial;
   const previous=h.get('results').children[0];h.run('offset=20');const failed=h.run('load()');

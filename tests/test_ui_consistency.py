@@ -588,6 +588,23 @@ class SharedLookTests(unittest.TestCase):
                         self.assertEqual(path.resolve(), ROOT / 'ui-kit' / name)
         self.assertGreaterEqual(len(found), 8)
 
+    def test_home_css_phone_rules_follow_the_rules_they_change(self):
+        # A phone rule with the same weight as its base rule only wins when it comes later:
+        # ahead of it, Shared settings would hide its section links and never show the
+        # picker that stands in for them, and brand colours would not go to one column.
+        css = PAGE_STYLES[0].read_text()
+        for base, phone in (
+                ('.field.settings-section-picker { display: none; }',
+                 '.field.settings-section-picker { display: block; }'),
+                ('.settings-nav { display: flex;', '.settings-nav { display: none; }'),
+                ('.brand-colours { display: grid;', '.brand-colours { grid-template-columns: 1fr; }')):
+            with self.subTest(rule=phone):
+                self.assertEqual((css.count(base), css.count(phone)), (1, 1))
+                self.assertLess(css.index(base), css.index(phone))
+                before = css[:css.index(phone)]
+                self.assertEqual(plain(before[before.rindex('@media'):].split('{')[0]),
+                                 '@media ' + PHONE)
+
     def test_home_css_draws_no_shared_control(self):
         # Marketing Studio's launch tile is ui-kit's .studio-symbol, its status ui-kit's
         # .state with a bead, and its research sites ui-kit's .table.
