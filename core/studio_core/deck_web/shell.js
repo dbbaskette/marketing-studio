@@ -346,6 +346,12 @@ const StudioShell = (() => {
     say(reading() ? 'Reading alone. Press F or Escape, or Show everything, to bring everything back.' : 'Everything is back.');
   }
 
+  function exitReading() {
+    if (!reading() && !exit) return;
+    delete document.body.dataset.focus;
+    if (exit) { exit.remove(); exit = null; }
+  }
+
   const typing = node => Boolean(node && (node.isContentEditable
     || /^(INPUT|TEXTAREA|SELECT)$/.test(node.tagName)));
   document.addEventListener('keydown', event => {
@@ -354,12 +360,12 @@ const StudioShell = (() => {
       if (opened && opened.classList.contains('shell-palette')) opened.close(); else palette();
     } else if ((event.key === 'f' || event.key === 'F' || (event.key === 'Escape' && reading()))
         && !event.metaKey && !event.ctrlKey && !event.altKey && !typing(event.target)
-        && document.querySelector('[data-zone="work"]')
-        && !document.querySelector('dialog[open], .sheet:not([hidden])')) {
+        && (reading() || document.querySelector('[data-zone="work"]'))
+        && !document.querySelector('dialog[open], .sheet:not([hidden]), .desk-finish-sheet:not([hidden])')) {
       if (event.key !== 'Escape') event.preventDefault();
       toggleReading();
     } else if (event.key === '?' && !event.metaKey && !event.ctrlKey && !typing(event.target)
-        && !document.querySelector('dialog[open], .sheet:not([hidden])')) {
+        && !document.querySelector('dialog[open], .sheet:not([hidden]), .desk-finish-sheet:not([hidden])')) {
       event.preventDefault(); shortcuts();
     }
   });
@@ -453,6 +459,7 @@ const StudioShell = (() => {
     if (text) card.append(make('p', calm ? 'quiet' : '', text));
     if (!calm && action && action.label && typeof action.run === 'function') {
       const go = make('button', 'button', action.label); go.type = 'button';
+      go.dataset.key = 'workbench-move-action';
       go.addEventListener('click', action.run);
       const bar = make('div', 'bar'); bar.append(go); card.append(bar);
     }
@@ -627,7 +634,7 @@ const StudioShell = (() => {
     },
     commands(provide) { if (typeof provide === 'function') providers.push(provide); },
     appearance: () => chosen,
-    setAppearance, appearanceSwitch, palette, shortcuts, track, arc, pulse, move, continueLink,
+    setAppearance, appearanceSwitch, palette, shortcuts, exitReading, track, arc, pulse, move, continueLink,
     parts, PART_STATES: Object.freeze({ ...PART_STATES }),
   };
 })();

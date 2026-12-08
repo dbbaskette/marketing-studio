@@ -5149,7 +5149,7 @@ assert.ok(descendants(panel()).some(n=>n.tagName==='mark'&&n.textContent==='here
   assert.equal(panel().parent,f.get('studio-page'),'the sheet sits over the page, not in the layout');
   // A sheet opened from the panel is the one on top: the panel steps aside while it is open,
   // and comes back when it closes. On a tablet the drawer does the same.
-  for(const [size,media] of [['phone',()=>({matches:true})],['tablet',query=>({matches:/1099/.test(query)})]]){
+  for(const [size,media] of [['phone',()=>({matches:true})],['tablet',query=>({matches:/68\.749rem/.test(query)})]]){
     f.set('media',media);f.run('window.matchMedia=media');await f.run('sDeskFinishOpen(studio.desk,"facts")');
     f.set('next',{...view,source_names:[]});await f.run('studio.desk.view=next;sDeskPanelShow(studio.desk)');
     assert.equal(panel().className.includes('desk-finish-sheet'),size==='phone');

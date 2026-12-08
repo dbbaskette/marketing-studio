@@ -920,7 +920,7 @@ Object.assign(groups, {
     const { a, setNarrow } = studio();
     const kit = Drafting.kit(a), held = desk(kit);
     a.toolList = [];
-    let wide = true; context.window.matchMedia = query => ({ matches: query === '(max-width: 1099px)' && !wide });
+    let wide = true; context.window.matchMedia = query => ({ matches: query === '(max-width: 68.749rem)' && !wide });
     assert.equal(kit.layout(), 'wide'); assert.equal(kit.floating(), false);
     wide = false; assert.equal(kit.layout(), 'drawer'); assert.equal(kit.floating(), true);
     setNarrow(true); assert.equal(kit.layout(), 'phone');

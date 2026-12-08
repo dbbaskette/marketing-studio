@@ -96,10 +96,11 @@
 
   const INLINE = [
     { kind: 'code', pattern: /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g },
-    { kind: 'link', pattern: /\[([^\]]+)\]\(\s*<?([^\s)>]+)>?(?:\s+"[^"]*")?\s*\)/g },
+    { kind: 'link', pattern: /\[([^\]]+)\]\(\s*<?((?:[^\s()>]+|\([^\s()]*\))+)>?(?:\s+"[^"]*")?\s*\)/g },
     { kind: 'address', pattern: /<(https?:\/\/[^\s>]+)>/gi },
     { kind: 'strong', pattern: /\*\*(?=\S)([\s\S]*?\S)\*\*/g },
     { kind: 'strong', pattern: /__(?=\S)([\s\S]*?\S)__/g, wordy: true },
+    { kind: 'del', pattern: /~~(?=\S)([\s\S]*?\S)~~/g },
     { kind: 'em', pattern: /\*(?=[^\s*])([^*]*?[^\s*])\*/g },
     { kind: 'em', pattern: /_(?=[^\s_])([^_]*?[^\s_])_/g, wordy: true },
   ];
@@ -181,12 +182,33 @@
     let row = line.trim();
     if (row.startsWith('|')) row = row.slice(1);
     if (row.endsWith('|')) row = row.slice(0, -1);
-    return row.split('|').map((cell) => cell.trim());
+    const out = [];
+    let part = '', ticks = 0;
+    for (let i = 0; i < row.length; i += 1) {
+      const ch = row[i];
+      if (ch === '`') {
+        let run = 1;
+        while (row[i + run] === '`') run += 1;
+        part += row.slice(i, i + run);
+        if (!ticks) ticks = run;
+        else if (ticks === run) ticks = 0;
+        i += run - 1;
+      } else if (ch === '|' && !ticks) {
+        out.push(part.trim());
+        part = '';
+      } else {
+        part += ch;
+      }
+    }
+    out.push(part.trim());
+    return out;
   }
 
   function table(head, rows) {
     const wrap = element('div', 'md-table');
     wrap.tabIndex = 0;
+    wrap.setAttribute('role', 'region');
+    wrap.setAttribute('aria-label', 'Table');
     const node = element('table');
     const top = element('tr');
     for (const cell of cells(head)) {
@@ -241,6 +263,17 @@
       items.push(item);
     }
     for (const made of items) {
+      const task = /^\[([ xX])\]\s+(.*)$/.exec(made.text[0] || '');
+      if (task) {
+        const box = element('input');
+        box.type = 'checkbox';
+        box.checked = task[1].toLowerCase() === 'x';
+        box.disabled = true;
+        box.setAttribute('aria-label', box.checked ? 'Completed item' : 'Pending item');
+        made.node.className = 'md-task';
+        made.node.append(box, ' ');
+        made.text[0] = task[2];
+      }
       lines(made.node, made.text);
       made.node.append(...made.nested);
     }
@@ -273,6 +306,8 @@
         const code = element('code');
         code.textContent = body.join('\n');
         node.tabIndex = 0;
+        node.setAttribute('role', 'region');
+        node.setAttribute('aria-label', 'Code');
         node.append(code);
         parent.append(node);
         continue;

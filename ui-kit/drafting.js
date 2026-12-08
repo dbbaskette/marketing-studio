@@ -1240,9 +1240,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       const fix = a.ui.button('Fix', control => k.job(held, control, a.routes.selection, { part: finding.part, text: finding.sentence, start: finding.start, action: 'fix', instruction: finding.fix })); fix.disabled = !a.canEdit(held) || !!held.view.working || !still;
       return add(card, said, add(make('div', 'bar'), fix), still ? null : make('p', 'quiet', 'This sentence changed since the check.'));
     };
-    // Where Finishing sits: a full-screen sheet on a phone, a drawer below 1100 pixels, else
-    // beside the draft.
-    k.floating = () => a.ui.narrow() || (typeof window === 'object' && typeof window.matchMedia === 'function' && !!window.matchMedia('(max-width: 1099px)').matches);
+    // Where Finishing sits: a full-screen sheet on a phone, a drawer below 68.75rem (1100px),
+    // else beside the draft.
+    k.floating = () => a.ui.narrow() || (typeof window === 'object' && typeof window.matchMedia === 'function' && !!window.matchMedia('(max-width: 68.749rem)').matches);
     k.layout = () => a.ui.narrow() ? 'phone' : k.floating() ? 'drawer' : 'wide';
 
     return k;
