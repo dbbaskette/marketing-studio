@@ -52,6 +52,13 @@ const DESK_ROUTES = { view: 'drafts/card', save: 'drafts/save', versions: 'draft
 // on the desk it opens.
 const DESK = { held: {}, kitSheet: [] };
 
+function noticeBox(role, text = '') {
+  const node = make('p', 'notice', text);
+  node.setAttribute('role', role);
+  node.hidden = !text;
+  return node;
+}
+
 // Refit the commands once at the phone breakpoint, without waiting for a data poll.
 globalThis.matchMedia?.('(max-width: 52rem)').addEventListener?.('change', () => {
   if (view.screen === 'run' && onTheDesk(view.run) && !view.sheet && !view.busy) paintDesk(false);
@@ -703,6 +710,10 @@ function leaveDesk(path) {
       if (!keepDeskRecovery(path)) held.said = 'Some text could not be saved or kept in this browser. Keep this page open and copy your text.';
       if (view.path === path && view.screen === 'run') paintDesk(false);
       return;
+    }
+    if (Object.keys(held.slideText || {}).length > 0) {
+      held.said = 'Unsaved slide text edits remain on this page; save them before leaving.';
+      if (view.path === path && view.screen === 'run') paintDesk(false);
     }
     try { await send('drafts/share', { path }, { keepalive: true }); }
     catch (_) { held.said = 'Your text was saved, but sharing did not finish.'; }
@@ -2241,35 +2252,42 @@ function deckOutline(found) {
   const editable = !held.view.readonly && found.local && found.change?.status !== 'working';
   const rows = make('ol', 'plain');
   const said = make('p', 'quiet'); said.setAttribute('role', 'status');
-  const error = make('p', 'notice'); error.setAttribute('role', 'alert');
+  const error = noticeBox('alert');
   const now = () => JSON.stringify(edit.work);
+  const changed = () => now() !== JSON.stringify(original);
   const save = capsule('Save outline', 'filled', async () => {
+    if (edit.priced !== now()) {
+      await price();
+      if (edit.priced !== now()) return;
+    }
     const sent = { level: found.level, slides: edit.work, seen: found.seen };
     const result = await deskDecide('deck-outline', sent, save);
-    if (!result) { error.textContent = held.said; return; }
+    if (!result) { say(error, held.said); return; }
     slideWordResult(found, {}, sent, result, () => { delete held.outlines[found.name]; });
   });
   const price = async () => {
-    save.disabled = true; error.textContent = '';
+    save.disabled = true; say(error, '');
     const asked = now(); edit.asking = asked;
     const result = await deskDecide('deck-outline-price', { level: found.level,
       slides: JSON.parse(asked), seen: found.seen });
     if (edit.asking !== asked) return;
-    if (!result) { error.textContent = held.said; return; }
+    if (!result) { say(error, held.said); save.disabled = !editable || !changed(); return; }
     edit.priced = asked; said.textContent = result.price;
-    save.disabled = !editable || now() !== asked || asked === JSON.stringify(original);
+    save.disabled = !editable || !changed();
   };
   const paint = () => {
-    rows.replaceChildren(); save.disabled = true;
+    rows.replaceChildren();
+    save.disabled = !editable || !changed();
     edit.work.forEach((slide, index) => {
       const row = make('li', 'outline-slide');
       row.append(make('p', 'quiet', 'Slide ' + (index + 1)));
       if (editable) {
         const box = make('input', 'input'); box.value = slide.title; box.maxLength = 300;
+        box.dataset.key = 'outline-title-' + index;
         box.setAttribute('aria-label', 'Outline title of slide ' + (index + 1));
         box.addEventListener('input', () => { slide.title = box.value;
           if (!original.some((item) => item.id === slide.id)) slide.understand = box.value;
-          save.disabled = true; });
+          save.disabled = !editable || !changed(); });
         box.addEventListener('change', price);
         row.append(add(make('label', 'field'), make('span', 'field-label', 'Title'), box));
       } else row.append(make('p', 'row-title', slide.title));
@@ -2278,10 +2296,14 @@ function deckOutline(found) {
         make('p', 'quiet', 'Serves: ' + list(slide.sources || slide.serves).join(', ')));
       if (editable) {
         const move = (by) => { const [one] = edit.work.splice(index, 1);
-          edit.work.splice(index + by, 0, one); paint(); price(); };
-        const up = capsule('Move up', 'quiet', () => move(-1)); up.disabled = index === 0;
-        const down = capsule('Move down', 'quiet', () => move(1)); down.disabled = index === edit.work.length - 1;
-        const remove = capsule('Remove slide', 'quiet', () => { edit.work.splice(index, 1); paint(); price(); });
+          const next = index + by;
+          edit.work.splice(next, 0, one); paint(); price();
+          focusKey('outline-' + (by < 0 ? 'up-' : 'down-') + next) || focusKey('outline-title-' + next); };
+        const up = capsule('Move up', 'quiet', () => move(-1), 'outline-up-' + index); up.disabled = index === 0;
+        const down = capsule('Move down', 'quiet', () => move(1), 'outline-down-' + index); down.disabled = index === edit.work.length - 1;
+        const remove = capsule('Remove slide', 'quiet', () => { edit.work.splice(index, 1); paint(); price();
+          focusKey('outline-remove-' + Math.min(index, edit.work.length - 1))
+            || focusKey('outline-title-' + Math.min(index, edit.work.length - 1)); }, 'outline-remove-' + index);
         remove.disabled = edit.work.length < 2;
         up.setAttribute('aria-label', 'Move up: ' + slide.title);
         down.setAttribute('aria-label', 'Move down: ' + slide.title);
@@ -2305,10 +2327,10 @@ function deckOutline(found) {
     adding.append(make('p', 'quiet', 'Speaker notes are required for a deck presented live.'));
     adding.append(capsule('Add slide', 'quiet', () => {
       if (found.outline_delivery === 'live' && !notes.value.trim()) {
-        error.textContent = 'Write what the presenter says on this slide.'; return;
+        say(error, 'Write what the presenter says on this slide.'); return;
       }
       if (!title.value.trim() || !objectives.value.trim()) {
-        error.textContent = 'Give the new slide a title and the objectives it serves.'; return;
+        say(error, 'Give the new slide a title and the objectives it serves.'); return;
       }
       const base = 'added-' + (title.value.toLowerCase().replace(/[^a-z0-9]+/g, '-')
         .replace(/^-+|-+$/g, '').slice(0, 35) || 'slide');
@@ -2330,7 +2352,7 @@ function deckOutline(found) {
   DESK.kitSheet = [sheetTitle('Slide text'), make('p', '', 'Each slide’s words, in order. Saving redraws only changed sections.'),
     rows, adding, said, error, add(make('div', 'bar'), editable ? save : null,
       editable ? capsule('Put it back as it was', 'quiet', () => { edit.work = JSON.parse(JSON.stringify(original));
-        edit.priced = ''; said.textContent = ''; error.textContent = ''; paint(); }) : null,
+        edit.priced = ''; said.textContent = ''; say(error, ''); paint(); }) : null,
       capsule('Close', 'quiet', () => closeSheet()))];
   openSheet('desk-kit', '')();
 }
@@ -2450,7 +2472,7 @@ function deckParts(found) {
       select.value = to.id;
       select.dispatchEvent(new Event('change'));
     };
-    const back = capsule('Back', '', () => turn(-1), found.name + ':slide-back');
+    const back = capsule('Previous', '', () => turn(-1), found.name + ':slide-back');
     const next = capsule('Next', '', () => turn(1), found.name + ':slide-next');
     back.setAttribute('aria-label', 'Previous slide'); next.setAttribute('aria-label', 'Next slide');
     const place = make('span', 'field-label', '');
@@ -2482,6 +2504,12 @@ function deckParts(found) {
       ['points[' + i + '].label', 'Point ' + (i + 1) + ' label'],
       ['points[' + i + '].text', 'Point ' + (i + 1) + ' text']));
     fields.push(['caveat', 'Caveat'], ['source', 'Source'], ['notes', 'Speaker notes']);
+    const fieldSavers = [];
+    let saveAll = null;
+    const syncSlideDirty = () => {
+      for (const item of fieldSavers) item.sync();
+      if (saveAll) saveAll.disabled = !fieldSavers.some(item => item.isDirty());
+    };
     for (const [field, label] of fields) {
       const match = /^points\[(\d+)\]\.(label|text)$/.exec(field);
       const text = slideWordsText(match ? slide.points[Number(match[1])][match[2]] : slide[field]);
@@ -2498,15 +2526,53 @@ function deckParts(found) {
       const saved = deskHeld(view.path);
       saved.slideText ||= {};
       if (saved.slideText[box.dataset.key] !== undefined) box.value = saved.slideText[box.dataset.key];
-      box.addEventListener('input', () => { saved.slideText[box.dataset.key] = box.value; });
-      for (const event of ['select', 'mouseup', 'keyup']) box.addEventListener(event,
-        () => selection.selected(slide, field, box, text));
+      const isDirty = () => box.value !== text;
+      const dirtyNote = make('span', 'quiet', 'Unsaved');
+      dirtyNote.hidden = !isDirty();
       const go = capsule('Save ' + label.toLowerCase(), 'quiet', async () => {
         const sent = { level: found.level, slide: slide.id, seen: found.seen, field, text: box.value };
         const answer = await deskDecide(field === 'notes' ? 'slide-speaker-notes' : 'slide-words', sent, go);
-        if (answer) slideWordResult(found, slide, sent, answer, () => { delete saved.slideText[box.dataset.key]; });
+        if (answer) slideWordResult(found, slide, sent, answer, () => {
+          delete saved.slideText[box.dataset.key];
+          syncSlideDirty();
+        });
       });
-      add(words, add(make('label', 'field'), make('span', 'field-label', label), box), go);
+      const sync = () => {
+        const dirty = isDirty();
+        go.disabled = !dirty;
+        dirtyNote.hidden = !dirty;
+      };
+      sync();
+      const saveField = async () => {
+        if (!isDirty()) return true;
+        const sent = { level: found.level, slide: slide.id, seen: found.seen, field, text: box.value };
+        const answer = await deskDecide(field === 'notes' ? 'slide-speaker-notes' : 'slide-words', sent, go);
+        if (!answer) return false;
+        await slideWordResult(found, slide, sent, answer, () => {
+          delete saved.slideText[box.dataset.key];
+          syncSlideDirty();
+        });
+        return saved.slideText[box.dataset.key] === undefined;
+      };
+      fieldSavers.push({ isDirty, sync, save: saveField });
+      box.addEventListener('input', () => {
+        if (box.value === text) delete saved.slideText[box.dataset.key];
+        else saved.slideText[box.dataset.key] = box.value;
+        syncSlideDirty();
+      });
+      for (const event of ['select', 'mouseup', 'keyup']) box.addEventListener(event,
+        () => selection.selected(slide, field, box, text));
+      add(words, add(make('label', 'field'), make('span', 'field-label', label), box),
+        add(make('div', 'bar'), go, dirtyNote));
+    }
+    if (ours && found.local && fieldSavers.length) {
+      saveAll = capsule('Save all changes', '', async () => {
+        for (const item of fieldSavers.filter(one => one.isDirty())) {
+          if (!await item.save()) break;
+        }
+      }, found.name + ':' + slide.id + ':save-all');
+      saveAll.disabled = !fieldSavers.some(item => item.isDirty());
+      words.append(saveAll);
     }
     const suggestions = slideReviewChoices(found, slide, ours);
     if (suggestions) changes.append(suggestions);
@@ -2655,13 +2721,13 @@ async function slideWordResult(found, slide, sent, answer, saved) {
     'slide-selection-settle', { job: sent.selection, action });
   if (answer.approval) { slideApproval(found, slide, sent, answer.approval, saved); return; }
   if (answer.fits === false) {
-    const error = make('p', 'notice'); error.setAttribute('role', 'alert');
+    const error = noticeBox('alert');
     const redraw = capsule('Redraw with these words', 'filled', async () => {
       const route = sent.approval ? 'slide-words-decide' : sent.stamp ? 'slide-restore' : 'slide-words';
       const { approval, ...words } = sent;
       const result = await deskDecide(route, { ...(approval || words), redraw: true }, redraw);
       if (result && await settle('saved')) { saved(); closeSheet(); }
-      else error.textContent = deskHeld(view.path).said;
+      else say(error, deskHeld(view.path).said);
     });
     DESK.kitSheet = [sheetTitle('These words need another drawing'),
       make('h3', 'sheet-part', '1. Your words'), make('p', 'desk-plain', sent.text),
@@ -2672,9 +2738,9 @@ async function slideWordResult(found, slide, sent, answer, saved) {
         capsule('Discard', 'quiet', async () => {
           if (sent.approval) {
             const result = await deskDecide('slide-words-decide', { proposal: sent.approval.proposal, decision: 'cancel' });
-            if (!result) { error.textContent = deskHeld(view.path).said; return; }
+            if (!result) { say(error, deskHeld(view.path).said); return; }
           }
-          if (!await settle('discard')) { error.textContent = deskHeld(view.path).said; return; }
+          if (!await settle('discard')) { say(error, deskHeld(view.path).said); return; }
           saved(); closeSheet();
         }))].filter(Boolean);
     openSheet('desk-kit', '')();
@@ -2684,20 +2750,20 @@ async function slideWordResult(found, slide, sent, answer, saved) {
 function slideApproval(found, slide, sent, approval, saved) {
   const response = make('textarea', 'input'); response.rows = 3; response.maxLength = 4000;
   response.setAttribute('aria-label', 'Your response');
-  const error = make('p', 'notice'); error.setAttribute('role', 'alert');
+  const error = noticeBox('alert');
   const cancel = capsule('Cancel', 'quiet', async () => {
     const result = await deskDecide('slide-words-decide', { proposal: approval.token, decision: 'cancel' }, cancel);
-    if (result) closeSheet(); else error.textContent = deskHeld(view.path).said;
+    if (result) closeSheet(); else say(error, deskHeld(view.path).said);
   });
   const approve = capsule('Approve updated words', 'filled', async () => {
-    if (!response.value.trim()) { error.textContent = 'Answer the displayed design question first.'; return; }
+    if (!response.value.trim()) { say(error, 'Answer the displayed design question first.'); return; }
     const answer = await deskDecide('slide-words-decide', { proposal: approval.token,
       decision: 'approve', seen: sent.seen, question: approval.question.id,
       revision: approval.revision, response: response.value }, approve);
     if (answer) slideWordResult(found, slide, { ...sent, approval: { proposal: approval.token,
       decision: 'approve', seen: sent.seen, question: approval.question.id,
       revision: approval.revision, response: response.value } }, answer, saved);
-    else error.textContent = deskHeld(view.path).said;
+    else say(error, deskHeld(view.path).said);
   });
   const question = approval.question;
   const options = make('div', 'stack');
@@ -2720,7 +2786,7 @@ async function slideHistory(found, slide) {
   try {
     const answer = await ask('drafts/slide-versions', { path: view.path, level: found.level, slide: slide.id });
     const rows = make('div', 'stack');
-    const error = make('p', 'notice'); error.setAttribute('role', 'alert');
+    const error = noticeBox('alert');
     for (const version of list(answer.versions)) {
       const row = add(make('section', 'card'), make('h3', 'card-title', version.at),
         make('p', 'quiet', ({save: 'Saved', selection: 'Selection', note: 'Slide note',
@@ -2745,7 +2811,7 @@ async function slideHistory(found, slide) {
           const sent = { level: found.level, slide: slide.id, stamp: version.stamp, seen: found.seen };
           const result = await deskDecide('slide-restore', sent, restore);
           if (result) slideWordResult(found, slide, { ...sent, text: JSON.stringify(version.words) }, result, () => {});
-          else error.textContent = deskHeld(view.path).said;
+          else say(error, deskHeld(view.path).said);
         });
         row.append(restore);
       }
@@ -2764,20 +2830,20 @@ function lookSheet(found, look) {
     picked, changed: (now) => Object.assign(picked, now),
     picture: (number, alt) => pictureAt({ path: view.path, artifact: found.name,
       section: 'look', number }, alt, look?.at || found.seen, { again: true }) });
-  const error = make('p', 'notice'); error.setAttribute('role', 'alert');
+  const error = noticeBox('alert');
   const retry = capsule('Try again', 'quiet', async () => {
     const answer = await deskDecide('look-samples', { level: found.level }, retry);
-    if (answer) lookSheet(found, answer.look); else error.textContent = deskHeld(view.path).said;
+    if (answer) lookSheet(found, answer.look); else say(error, deskHeld(view.path).said);
   });
   const fallback = capsule('Carry on in the brand’s default look', 'quiet', async () => {
     const answer = await deskDecide('look', { level: found.level, choice: 'default', seen: found.seen }, fallback);
-    if (answer) closeSheet(); else error.textContent = deskHeld(view.path).said;
+    if (answer) closeSheet(); else say(error, deskHeld(view.path).said);
   });
   const apply = capsule('Use this look', 'filled', async () => {
-    if (!picked.choice) { error.textContent = 'Choose a look first.'; return; }
+    if (!picked.choice) { say(error, 'Choose a look first.'); return; }
     const answer = await deskDecide('look', { level: found.level, choice: picked.choice,
       words: picked.words, seen: found.seen }, apply);
-    if (answer) closeSheet(); else error.textContent = deskHeld(view.path).said;
+    if (answer) closeSheet(); else say(error, deskHeld(view.path).said);
   });
   DESK.kitSheet = [sheetTitle('Try another look'), make('h3', 'sheet-part', '1. Choose a look'),
     make('p', '', look?.message), options, make('h3', 'sheet-part', '2. Redraw the whole deck'),
@@ -3103,12 +3169,14 @@ function deskYoodliFields(held, found) {
   for (const field of list(held.view.fields)) {
     const name = list(field.heading).join(' / ');
     const text = String(field.text || '');
-    const used = text.length.toLocaleString('en-US') + (field.limit ? ' of '
-      + Number(field.limit).toLocaleString('en-US') : '') + ' characters';
+    const over = Boolean(field.limit && text.length > Number(field.limit));
+    const used = text.length.toLocaleString() + (field.limit ? ' of '
+      + Number(field.limit).toLocaleString() : '') + ' characters' + (over ? ' (over limit)' : '');
+    const counter = make('p', over ? 'problem' : 'quiet', used);
     const go = copyButton('Copy', 'Copied ' + name + '.', text, 'desk-yoodli-copy ' + name);
     go.setAttribute('aria-label', 'Copy ' + name);
     rows.append(add(make('li', 'row step desk-yoodli-field'),
-      add(make('div', 'row-text'), make('p', 'row-title', name), make('p', 'quiet', used),
+      add(make('div', 'row-text'), make('p', 'row-title', name), counter,
         make('p', 'desk-plain', text)), go));
   }
   return [add(card('Yoodli fields'), make('p', 'quiet', 'Paste each field into the Yoodli '
@@ -3189,7 +3257,7 @@ async function previewUpdate(found) {
         if (answer) closeSheet();
       });
       DESK.kitSheet = [sheetTitle(updateLabel(found)), make('p', '', preview.message),
-        add(make('div', 'bar'), keep)];
+        add(make('div', 'bar'), keep, capsule('Cancel', 'quiet', () => closeSheet(), 'cancel'))];
       openSheet('desk-kit', '')();
       return;
     }
@@ -3456,8 +3524,7 @@ async function addSource() {
     const price = await ask('drafts/source-price', { path });
     if (view.path !== path || view.screen !== 'run') return;
     const chosen = { files: [] };
-    const status = make('p', 'notice');
-    status.setAttribute('role', 'status');
+    const status = noticeBox('status');
     let sending = false;
     // A document pinned from the library while files were being added is drawn once they are.
     let pinned = null;
@@ -3938,13 +4005,13 @@ function workbenchPulse(found, run) {
 // The move card is the shared one (StudioShell.move); the desk adds its own controls under
 // it, so their keys keep the focus where it was. Without the shell kit the same card is
 // drawn plainly.
-function moveCard({ title, text = '', calm = false }) {
-  if (typeof StudioShell !== 'undefined' && StudioShell.move) return StudioShell.move({ title, text, calm });
-  const card = add(make('section', 'move-card' + (calm ? ' move-card-calm' : '')),
-    calm ? null : make('p', 'move-label', 'Your move'), make('h2', 'move-title', title),
-    text ? make('p', calm ? 'quiet' : '', text) : null);
+function moveCard({ title, text = '', calm = false, working = false }) {
+  if (typeof StudioShell !== 'undefined' && StudioShell.move) return StudioShell.move({ title, text, calm, working });
+  const card = add(make('section', 'move-card' + (working ? ' move-card-working' : calm ? ' move-card-calm' : '')),
+    calm ? null : working ? make('p', 'move-label', 'Working') : make('p', 'move-label', 'Your move'),
+    make('h2', 'move-title', title), text ? make('p', calm || working ? 'quiet' : '', text) : null);
   card.dataset.zone = 'rail'; card.dataset.key = 'workbench-move';
-  if (!calm) card.setAttribute('aria-label', 'Your move');
+  if (!calm) card.setAttribute('aria-label', working ? 'Working' : 'Your move');
   return card;
 }
 
@@ -3969,14 +4036,16 @@ function workbenchMove(found, held, run) {
     const act = !offer || !deskOurs() ? null : offer.kind === 'resume'
       ? capsule(offer.label, '', (event) => steer('resume', event.currentTarget), 'workbench-move-resume')
       : capsule(offer.label, 'quiet', () => open(offer), 'workbench-move-offer');
-    const calm = moveCard({ calm: true,
+    const isWorking = Boolean(found.progress?.running && !offer && standing.phase !== 'ready');
+    const calm = moveCard({ calm: !isWorking, working: isWorking,
       title: standing.phase === 'ready' ? 'Everything here is ready'
         : offer?.kind === 'resume' ? standing.words + ': resume when you are ready'
         : offer ? 'Drafts are ready to mark while work continues'
+        : isWorking ? (standing.words || 'Working on it')
         : 'Nothing is yours right now',
       text: standing.phase === 'ready' ? 'Send it where it goes from Export & share.'
         : offer ? offer.says
-        : found.progress?.running ? 'Read what is finished while the rest is made.'
+        : isWorking ? (standing.sentence || 'Read what is finished while the rest is made.')
           : standing.sentence || '' });
     if (act) calm.append(add(make('div', 'bar'), act));
     return calm;
@@ -4055,6 +4124,7 @@ function paintDesk(fresh, fromPoll = false) {
   // It marks only what was opened in its current version; the sheet says what it leaves.
   // Offered once the level's materials are all written, or while two or more drafts wait.
   const waiting = levelWaiting(shown);
+  const otherWaiting = waiting.length === 0 && named.length > 1 ? levelWaiting(list(found.cards)) : [];
   if (ours && !conversation && lead !== 'slide-text' && !preparingPlan && !waitingPlan
       && (levelCanBeReviewed(shown) || waiting.length > 1) && waiting.length) {
     const mark = capsule(named.length ? 'Mark this level ready' : 'Mark every material ready',
@@ -4066,6 +4136,11 @@ function paintDesk(fresh, fromPoll = false) {
       if (named.length) mark.setAttribute('aria-label', 'Mark level ready: ' + level);
     }
     actions.push(mark);
+  } else if (ours && !conversation && lead !== 'slide-text' && !preparingPlan && !waitingPlan
+      && otherWaiting.length > 0) {
+    const markOthers = capsule(narrow() ? 'Other levels ready' : 'Mark other levels ready',
+      '', () => confirmLevel(level, undefined, true), 'desk-level-ready');
+    actions.push(markOthers);
   }
   // The toolbar's Download is the whole level's; each material's own is on its card.
   if (!preparingPlan && !waitingPlan) actions.push(capsule('Export & share', '',
@@ -4512,10 +4587,15 @@ function deskSheet(kind) {
       downloadButton(one)));
     }
     // One ZIP of them all, with the index once it is written; each one alone below it.
+    const named = list(found.levels).filter(Boolean);
+    const anyDownload = list(found.cards).some((one) => list(one.actions).includes('download'));
     const zip = level ? 'Download level ' + level + ' (.zip)' : 'Download all (.zip)';
     const bundle = capsule(zip, 'filled', (event) => downloadFile(view.path,
       { bundle: 'level', level }, (level ? 'level-' + level + '-' : '') + 'materials.zip',
       event.currentTarget), 'desk-download-zip');
+    const allLevels = named.length > 1 && anyDownload ? capsule('Download all levels (.zip)',
+      ready.length ? 'quiet' : 'filled', (event) => downloadFile(view.path,
+        { bundle: 'training' }, 'all-levels-materials.zip', event.currentTarget), 'desk-download-all-zip') : null;
     return [sheetTitle(level ? 'Download level ' + level : 'Download all'),
       make('p', '', 'Every written material of ' + where + ', exactly as it is saved now, Ready '
       + 'or a draft, in one ZIP' + (found.index_written ? ' with the index' : '') + '. Each '
@@ -4523,7 +4603,7 @@ function deskSheet(kind) {
       + 'nothing ready and sends nothing.'),
       found.index_written ? null : make('p', 'quiet', 'The index is not written yet, so it '
         + 'is not in the ZIP.'),
-      ready.length ? add(make('div', 'bar'), bundle) : null,
+      ready.length || allLevels ? add(make('div', 'bar'), ready.length ? bundle : null, allLevels) : null,
       ready.length ? make('h3', 'sheet-part', 'One at a time') : null,
       ready.length ? items : make('p', 'quiet', 'Nothing of ' + where + ' is written yet.'),
     add(make('div', 'bar'), close)].filter(Boolean);
@@ -4640,8 +4720,7 @@ async function docSheet(name, { fresh = false, said = '' } = {}) {
     deskHeld(path).said = failure.message; closeSheet(); paintDesk(false); return;
   }
   if (view.turn !== turn) return;
-  const status = make('p', 'notice', said);
-  status.setAttribute('role', 'status');
+  const status = noticeBox('status', said);
   const creating = fresh || doc.action !== 'update';
   const facts = add(make('dl', 'about'),
     make('dt', '', 'Material'), make('dd', '', capital(doc.label)),
@@ -4662,8 +4741,8 @@ async function docSheet(name, { fresh = false, said = '' } = {}) {
       const done = answer.doc;
       DESK.kitSheet = [sheetTitle(done.result === 'created' ? 'Google Doc made'
         : 'Google Doc updated'),
-      make('p', '', (done.result === 'created' ? 'Made “' : 'Updated “') + done.title
-        + '” with the version saved at ' + when(done.at) + '. Nothing was marked ready.'),
+      add(make('p', ''), (done.result === 'created' ? 'Made “' : 'Updated “') + done.title
+        + '” with the version saved at ', when(done.at), '. Nothing was marked ready.'),
       copyLink({ link: done.url }, 'Google Doc', 'Google Doc of ' + doc.label),
       add(make('div', 'bar'), capsule('Close', 'quiet', closeSheet, 'cancel'))];
       openSheet('desk-kit', '')();

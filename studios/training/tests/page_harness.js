@@ -988,13 +988,16 @@ async function app(file) {
         return node;
       },
       move(spec) {
-        shellAsked.push(['move', spec.title, Boolean(spec.calm)]);
-        const card = part('section', 'move-card' + (spec.calm ? ' move-card-calm' : ''), 'workbench-move');
+        shellAsked.push(spec.working
+          ? ['move', spec.title, Boolean(spec.calm), true]
+          : ['move', spec.title, Boolean(spec.calm)]);
+        const card = part('section', 'move-card'
+          + (spec.working ? ' move-card-working' : spec.calm ? ' move-card-calm' : ''), 'workbench-move');
         card.dataset.zone = 'rail';
         if (!spec.calm) {
-          card.setAttribute('aria-label', 'Your move');
+          card.setAttribute('aria-label', spec.working ? 'Working' : 'Your move');
           const label = part('p', 'move-label');
-          label.append('Your move');
+          label.append(spec.working ? 'Working' : 'Your move');
           card.append(label);
         }
         const title = part('h2', 'move-title');

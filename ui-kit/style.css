@@ -3504,6 +3504,14 @@ body[data-product="Training Studio"] .card > .training-options {
 @media (min-width: 1280px) {
   .desk-layout { grid-template-columns: minmax(0,1fr) 20rem; }
 }
+/* Alongside the left parts list (StudioShell.parts), keep the workbench single-column until
+   100rem so the canvas, sources, and Finishing tools never squeeze on 1152px-1440px laptops. */
+@media (min-width: 68.75rem) and (max-width: 99.999rem) {
+  .page:has(> .parts) .desk-layout,
+  .page:has(> .parts) .desk-layout.desk-finishing { grid-template-columns: minmax(0, 1fr); }
+  .page:has(> .parts) .desk-layout > .desk-finish { order: -1; }
+  .page:has(> .parts) .desk-aside { position: static; }
+}
 .desk-aside .segmented .seg-option { padding-inline: 0.5rem; }
 .desk-column {
   display: grid;
@@ -3526,6 +3534,12 @@ body[data-product="Training Studio"] .card > .training-options {
   .desk-slide-workspace:not([data-task="preview"]) .desk-slide-canvas { display:block; position:sticky; top:6rem; }
   .desk-slide-workspace > .desk-slide-inspector { margin-top:0; border-top:0; border-left:1px solid var(--hair); padding:0 0 0 1.25rem; }
   .desk-inspector-back { display:none; }
+}
+@media (min-width:70rem) and (max-width:99.999rem) {
+  .page:has(> .parts) .desk-slide-workspace:not([data-task="preview"]) { grid-template-columns:minmax(0,1fr); }
+  .page:has(> .parts) .desk-slide-workspace:not([data-task="preview"]) .desk-slide-canvas { position:static; margin-bottom:1rem; }
+  .page:has(> .parts) .desk-slide-workspace > .desk-slide-inspector { padding:1rem 0 0; }
+  .page:has(> [data-zone="parts"]) .desk-slide-workspace > .desk-slide-inspector { border-left:0; border-top:1px solid var(--hair); }
 }
 
 .desk-flow { min-width: 0; }

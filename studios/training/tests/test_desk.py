@@ -4260,9 +4260,14 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
         self.assertNotIn('Nothing is yours right now', shot['text'])
 
     def test_the_move_card_with_nothing_to_offer_says_so(self):
-        result = self.open_desk(self.on_desk(a_desk(standing=self.standing())),
-                                [{'snapshot': 'calm'}])
-        self.assertIn('Nothing is yours right now', result['snapshots']['calm']['text'])
+        working = self.open_desk(self.on_desk(a_desk(standing=self.standing())),
+                                 [{'snapshot': 'working'}])
+        self.assertIn('Working on its own', working['snapshots']['working']['text'])
+        self.assertNotIn('Nothing is yours right now', working['snapshots']['working']['text'])
+        stopped = self.open_desk(self.answers(**{'GET /api/run': [a_desk_run('waiting', 'Waiting.')],
+                                               'GET /api/drafts': [a_desk(running=False, standing=self.standing())]}),
+                                 [{'snapshot': 'calm'}])
+        self.assertIn('Nothing is yours right now', stopped['snapshots']['calm']['text'])
 
     def test_the_desk_draws_the_shared_arc_pulse_and_move(self):
         # The same Brief, Plan, Make, Ship arc as Blog Studio's and Presentation Studio's
@@ -4275,9 +4280,14 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
                        {'at': 2, 'yours': False, 'finished': False, 'note': '', 'live': 'true'}],
                       asked)
         self.assertIn(['pulse', 'working'], asked)
-        self.assertIn(['move', 'Nothing is yours right now', True], asked)
+        self.assertIn(['move', 'Working on its own', False, True], asked)
         self.assertNotIn('track', [one[0] for one in asked], 'the arc is not drawn by hand')
-        self.assertIn('Nothing is yours right now', result['snapshots']['working']['text'])
+        self.assertIn('Working on its own', result['snapshots']['working']['text'])
+        idle = self.open_desk(self.answers(**{'GET /api/run': [a_desk_run('waiting', 'Waiting.')],
+                                            'GET /api/drafts': [a_desk(running=False, standing=self.standing())]}),
+                              [{'snapshot': 'calm'}], shell=True)
+        self.assertIn(['move', 'Nothing is yours right now', True], idle['shell'])
+        self.assertIn('Nothing is yours right now', idle['snapshots']['calm']['text'])
         told = self.standing(state='needs-you', phase='review', words='Review the learner guide',
                              sentence='The level 101 learner guide is ready to read.',
                              next={'kind': 'material', 'label': 'Open it', 'material': 'document@101',

@@ -388,21 +388,8 @@ def activity_asked(one) -> dict:
     return {'entry': given('entry'), 'job': given('job'), 'since': int(since)}
 
 
-LIBRARY_AWAY = ('The Document Library is not where this computer keeps it. Put it back on '
-                'that computer itself; nothing was kept, and no new library was made.')
-
-
-def library_shown(found):
-    """A Document Library answer as this caller is shown it: through the network bridge,
-    the folder the library is kept in is not named, in its location or in a sentence about
-    it (GitHub issue #539); on this computer, as it is."""
-    if not caller.remote() or not isinstance(found, dict):
-        return found
-    shown = caller.shown(found)
-    if isinstance(shown.get('problem'), str) and isinstance(found.get('location'), str) \
-            and found['location'] and found['location'] in found['problem']:
-        shown['problem'] = LIBRARY_AWAY
-    return shown
+LIBRARY_AWAY = caller.LIBRARY_AWAY
+library_shown = caller.library_shown
 
 
 def described(found: dict) -> dict:
@@ -457,10 +444,12 @@ class RunnerPage(desk.Page):
                     return one(name)
                 except desk.Refusal:
                     return None
-            if given('bundle') is not None:
-                if given('bundle') != 'level':
-                    raise desk.Refusal(HTTPStatus.BAD_REQUEST, 'Give bundle as level.')
+            if (given('bundle') == 'level'):
                 return self.download_level(one('path'), given('level') or '')
+            if (given('bundle') == 'training'):
+                return self.download_training(one('path'))
+            if given('bundle') is not None:
+                raise desk.Refusal(HTTPStatus.BAD_REQUEST, 'Give bundle as level or training.')
             return self.download(one('path'), one('artifact'), given('copy'))
         if path == '/api/status':
             # Its trainings are named as on every list; its upkeep report names no folder
@@ -614,6 +603,37 @@ class RunnerPage(desk.Page):
                 archive.writestr(name, file.read_bytes())
         name = NAMED.sub('-', '-'.join(filter(None, [root.name, level and 'level-' + level,
                                                       'materials'])) + '.zip')
+        return (HTTPStatus.OK, KINDS['.zip'], held.getvalue(),
+                {'Content-Disposition': f'attachment; filename="{name}"'})
+
+    def download_training(self, path: str) -> tuple:
+        """Every written material across every level of a desk training, and the index once
+        written, in one ZIP, each file as it is saved now. Nothing is marked or sent."""
+        desk.registered(path)
+        root = self.engine.driven(path)
+        if root is None or not drafts.on_desk(drafts.run_of(root)):
+            raise desk.Refusal(HTTPStatus.NOT_FOUND, 'Only a training on the desk is '
+                               'downloaded at once.')
+        found = drafts.view(self.engine, root)
+        session = workspace.load(root)
+        files = []
+        for card in found['cards']:
+            if 'download' not in card['actions']:
+                continue
+            relative = workspace.artifact(root, session, card['name'])['file']
+            file = ordinary(root, relative)
+            if file is not None:
+                files.append((bundled(card['name'], card['level'] or '', Path(relative).suffix), file))
+        index = ordinary(root, pipeline.INDEX)
+        if index is not None:
+            files.append((bundled('index', '', Path(pipeline.INDEX).suffix), index))
+        if not files:
+            raise desk.Refusal(HTTPStatus.NOT_FOUND, 'Nothing of this training is written yet.')
+        held = io.BytesIO()
+        with zipfile.ZipFile(held, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+            for name, file in files:
+                archive.writestr(name, file.read_bytes())
+        name = NAMED.sub('-', f'{root.name}-materials.zip')
         return (HTTPStatus.OK, KINDS['.zip'], held.getvalue(),
                 {'Content-Disposition': f'attachment; filename="{name}"'})
 

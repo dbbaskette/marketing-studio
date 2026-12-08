@@ -677,6 +677,15 @@ class DeskRouteTests(PageCase):
         after = self.post('desk-research-again', {'path': path,
                                                   'expected': after['desk']['expected']})
         self.assertEqual(after['gate']['name'], 'gate:build')
+        after = self.post('desk-research-again', {'path': path,
+                                                  'expected': after['desk']['expected'],
+                                                  'impact': {'expected': after['desk']['seen'],
+                                                             'sections': []}})
+        self.assertEqual(after['gate']['name'], 'gate:build')
+        said = self.post('desk-research-again', {'path': path,
+                                                 'expected': after['desk']['expected'],
+                                                 'impact': 'not-an-object'}, 400)
+        self.assertEqual(said['error'], 'Give impact as an object.')
         after = self.post('desk-finish', {'path': path, 'tool': 'brand', 'again': True})
         self.assertIn('brand_check', after['desk'])
         after = self.post('desk-finish', {'path': path, 'tool': 'rehearse'})
@@ -1043,6 +1052,15 @@ class PhoneRouteWalkTests(PageCase):
             with self.subTest(target=target):
                 self.assertEqual(here[('POST', target)], {'upkeep': report})
         self.assertEqual(here[('GET', '/api/setup')]['upkeep'], report)
+        # Document Library responses through the network bridge name no folder on this computer.
+        from studio_core.document_library import store as library_store
+        away = {'available': False, 'location': str(self.base / 'library'),
+                'problem': library_store.gone(str(self.base / 'library'))}
+        with mock.patch.object(page.library_context, 'answer', lambda *given: dict(away)):
+            status, reply, _ = self.answer('POST', '/api/library', b'{}', origin=self.origin,
+                                           kind='application/json', remote=True)
+        self.assertEqual((status, reply['problem'], self.folders(reply)),
+                         (200, page.caller.LIBRARY_AWAY, []))
 
     def broken_links(self) -> dict:
         """The upkeep report's links for four skill links really broken on disk, each said

@@ -1017,7 +1017,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       if (tool.open) return tool.open(held);
       held.finish.tool = key; k.panelShow(held);
       if (tool.opened) return tool.opened(held, false);
-      const title = held.panel?.querySelector('.desk-finish-title');
+      const title = held.panel?.querySelector?.('.desk-finish-title');
       if (title && typeof title.focus === 'function') { title.tabIndex = -1; title.focus({ preventScroll: true }); }
     };
     k.panel = held => {
@@ -1026,7 +1026,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       const head = make('div', 'desk-finish-head glass');
       if (tool) head.append(a.ui.button('All tools', () => {
         f.tool = null; k.panelShow(held);
-        const title = held.panel?.querySelector('.desk-finish-title');
+        const title = held.panel?.querySelector?.('.desk-finish-title');
         if (title && typeof title.focus === 'function') { title.tabIndex = -1; title.focus({ preventScroll: true }); }
       }));
       const title = make('h2', 'desk-finish-title', tool ? tool.name : 'Finishing'); title.tabIndex = -1;

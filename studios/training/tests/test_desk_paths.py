@@ -83,6 +83,18 @@ class LevelDownloadTests(PageCase):
         self.assertNotIn(private.read_bytes(), inside)
         self.assertFalse(any(name.endswith('.json') for name in names))
 
+    def test_a_whole_training_downloads_as_one_zip_across_levels(self):
+        target = '/api/download?' + urlencode({'path': self.path, 'bundle': 'training'})
+        status, kind, data, headers = self.page.answer(target, self.headers(), 'GET')
+        self.assertEqual((status, kind), (200, 'application/zip'))
+        self.assertEqual(headers['Content-Disposition'],
+                         f'attachment; filename="{self.root.name}-materials.zip"')
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            names = archive.namelist()
+        self.assertEqual(sorted(names), [
+            '101-brief.md', '101-learner-guide.md', '101-plan.md',
+            '201-brief.md', '201-learner-guide.md', '201-plan.md'])
+
     def test_a_level_it_does_not_have_and_a_wrong_bundle_are_refused(self):
         with self.assertRaises(desk.Refusal) as refused:
             self.bundle('301')

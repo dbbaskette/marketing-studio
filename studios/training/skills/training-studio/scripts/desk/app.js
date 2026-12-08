@@ -7702,6 +7702,9 @@ function begin() {
   });
   window.addEventListener('beforeunload', (event) => {
     if(view.screen === 'run' && DESK.held[view.path]?.outlineDirty){event.preventDefault();event.returnValue='';}
+    if (view.screen === 'run' && Object.keys(DESK.held[view.path]?.slideText || {}).length > 0) {
+      event.preventDefault(); event.returnValue = '';
+    }
     if (view.screen === 'run' && DESK.held[view.path] && pendingDeskEdits(view.path).length
         && !keepDeskRecovery(view.path)) { event.preventDefault(); event.returnValue = ''; }
   });
