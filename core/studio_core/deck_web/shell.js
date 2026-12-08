@@ -63,20 +63,27 @@ const StudioShell = (() => {
   }
 
   // Saved against what the file holds now, so nothing else in it is touched.
-  async function setAppearance(value) {
+  let appearanceSeq = 0, appearanceQueue = Promise.resolve();
+  function setAppearance(value) {
     chosen = value === 'light' || value === 'dark' ? value : '';
     paint();
-    if (!link) return say('Set for this page. Shared settings keeps it for every studio.');
-    try {
-      const seen = (await ask('home')).shared || {};
-      if ((seen.appearance || '') !== chosen) {
-        await ask('shared', { changes: { appearance: chosen || null }, seen });
+    if (!link) return Promise.resolve(say('Set for this page. Shared settings keeps it for every studio.'));
+    const seq = ++appearanceSeq, target = chosen;
+    appearanceQueue = appearanceQueue.then(async () => {
+      try {
+        const seen = (await ask('home')).shared || {};
+        if ((seen.appearance || '') !== target) {
+          await ask('shared', { changes: { appearance: target || null }, seen });
+        }
+        if (seq === appearanceSeq) {
+          say(target ? 'Every studio now opens in the ' + target + ' appearance.'
+            : 'Every studio now follows this computer’s appearance.');
+        }
+      } catch (failure) {
+        if (seq === appearanceSeq) say('Set for this page only. ' + failure.message);
       }
-      say(chosen ? 'Every studio now opens in the ' + chosen + ' appearance.'
-        : 'Every studio now follows this computer’s appearance.');
-    } catch (failure) {
-      say('Set for this page only. ' + failure.message);
-    }
+    });
+    return appearanceQueue;
   }
 
   function appearanceSwitch() {
@@ -95,7 +102,7 @@ const StudioShell = (() => {
     return group;
   }
 
-  let status = null;
+  let status = null, noteTimer = null;
   function say(text) {
     if (!status) {
       status = make('p', 'offscreen'); status.setAttribute('role', 'status');
@@ -103,6 +110,14 @@ const StudioShell = (() => {
     }
     status.textContent = text;
     for (const note of document.querySelectorAll('.shell-note')) note.textContent = text;
+    clearTimeout(noteTimer);
+    if (text && typeof setTimeout === 'function') {
+      noteTimer = setTimeout(() => {
+        for (const note of document.querySelectorAll('.shell-note')) {
+          if (note.textContent === text) note.textContent = '';
+        }
+      }, 6000);
+    }
   }
 
   // --- Continue in another studio ------------------------------------------------------
@@ -157,7 +172,7 @@ const StudioShell = (() => {
 
   // --- the command palette ------------------------------------------------------------
 
-  const visible = node => Boolean(node && node.getClientRects().length && !node.disabled);
+  const visible = node => Boolean(node && node.getClientRects().length && !node.disabled && node.getAttribute('aria-disabled') !== 'true');
   // A control's own name: its label, or its text without a count or a note for a screen reader.
   const words = node => {
     if (node.getAttribute('aria-label')) return node.getAttribute('aria-label').trim();
@@ -243,7 +258,10 @@ const StudioShell = (() => {
 
   const SHOWN = 40;
   function palette() {
-    if (opened) return;
+    if (opened) {
+      if (opened.classList.contains('shell-shortcuts')) opened.close();
+      else return;
+    }
     const all = gathered();
     const dialog = sheet('shell-palette', 'Search and jump');
     const input = make('input', 'shell-palette-input'); input.type = 'text';
@@ -254,6 +272,7 @@ const StudioShell = (() => {
     input.autocomplete = 'off'; input.spellcheck = false;
     const list = make('ul', 'shell-palette-list'); list.id = 'shell-palette-list';
     list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-label', 'Matching commands');
     const none = make('p', 'quiet shell-palette-none', 'Nothing matches. Try a screen or project name.');
     // Past the first SHOWN results the palette says how many more there are, never cuts silently.
     const more = make('p', 'quiet shell-palette-none shell-palette-more'); more.setAttribute('role', 'status');
@@ -346,6 +365,12 @@ const StudioShell = (() => {
     say(reading() ? 'Reading alone. Press F or Escape, or Show everything, to bring everything back.' : 'Everything is back.');
   }
 
+  function exitReading() {
+    if (!reading() && !exit) return;
+    delete document.body.dataset.focus;
+    if (exit) { exit.remove(); exit = null; }
+  }
+
   const typing = node => Boolean(node && (node.isContentEditable
     || /^(INPUT|TEXTAREA|SELECT)$/.test(node.tagName)));
   document.addEventListener('keydown', event => {
@@ -354,12 +379,12 @@ const StudioShell = (() => {
       if (opened && opened.classList.contains('shell-palette')) opened.close(); else palette();
     } else if ((event.key === 'f' || event.key === 'F' || (event.key === 'Escape' && reading()))
         && !event.metaKey && !event.ctrlKey && !event.altKey && !typing(event.target)
-        && document.querySelector('[data-zone="work"]')
-        && !document.querySelector('dialog[open], .sheet:not([hidden])')) {
+        && (reading() || document.querySelector('[data-zone="work"]'))
+        && !document.querySelector('dialog[open], .sheet:not([hidden]), .desk-finish-sheet:not([hidden])')) {
       if (event.key !== 'Escape') event.preventDefault();
       toggleReading();
     } else if (event.key === '?' && !event.metaKey && !event.ctrlKey && !typing(event.target)
-        && !document.querySelector('dialog[open], .sheet:not([hidden])')) {
+        && !document.querySelector('dialog[open], .sheet:not([hidden]), .desk-finish-sheet:not([hidden])')) {
       event.preventDefault(); shortcuts();
     }
   });
@@ -453,6 +478,7 @@ const StudioShell = (() => {
     if (text) card.append(make('p', calm ? 'quiet' : '', text));
     if (!calm && action && action.label && typeof action.run === 'function') {
       const go = make('button', 'button', action.label); go.type = 'button';
+      go.dataset.key = 'workbench-move-action';
       go.addEventListener('click', action.run);
       const bar = make('div', 'bar'); bar.append(go); card.append(bar);
     }
@@ -627,7 +653,7 @@ const StudioShell = (() => {
     },
     commands(provide) { if (typeof provide === 'function') providers.push(provide); },
     appearance: () => chosen,
-    setAppearance, appearanceSwitch, palette, shortcuts, track, arc, pulse, move, continueLink,
+    setAppearance, appearanceSwitch, palette, shortcuts, exitReading, track, arc, pulse, move, continueLink,
     parts, PART_STATES: Object.freeze({ ...PART_STATES }),
   };
 })();

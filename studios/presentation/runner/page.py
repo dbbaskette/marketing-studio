@@ -194,7 +194,7 @@ DESK = {'/api/desk-note': ('desk_note', ('number', 'note', 'expected')),
 SOURCE = '/api/desk-source'   # a source added on the desk: a file in base64, or pasted text
 SOURCE_LIMIT = 12_000_000     # bytes: a document of up to 8 MB, in base64, with its name
 # What a desk change takes as it is sent, not as text.
-RAW = ('slides', 'field', 'ids', 'again', 'picks')
+RAW = ('slides', 'field', 'ids', 'again', 'picks', 'impact')
 WHOLE = ('seen', 'start', 'end', 'index')   # whole numbers, from zero
 WRITES = ('/api/research-note', '/api/slide-text-draft', '/api/intake-draft', '/api/research-sources', '/api/setup/check', '/api/setup', '/api/decks', '/api/run', '/api/decide',
           '/api/answer', '/api/share', '/api/fetch', '/api/drive', '/api/publish',
@@ -563,7 +563,8 @@ class RunnerPage(server.Page):
                 raise server.Refusal(HTTPStatus.BAD_REQUEST, str(error)) from None
         if path in library_context.ROUTES:
             try:
-                return server.as_json(HTTPStatus.OK, library_context.answer(path, sent, 'presentation'))
+                return server.as_json(HTTPStatus.OK, caller.library_shown(
+                    library_context.answer(path, sent, 'presentation')))
             except ValueError as error:
                 raise server.Refusal(HTTPStatus.BAD_REQUEST, str(error)) from None
         if path == DOCUMENT_INTAKE:
@@ -865,6 +866,8 @@ class RunnerPage(server.Page):
                     raise server.Refusal(HTTPStatus.BAD_REQUEST, 'Name the slide by its number.')
             elif key in RAW:
                 value = sent.get(key)
+                if key == 'impact' and value is not None and not isinstance(value, dict):
+                    raise server.Refusal(HTTPStatus.BAD_REQUEST, 'Give impact as an object.')
             elif key in WHOLE:
                 value = sent.get(key)
                 if type(value) is not int or value < 0:

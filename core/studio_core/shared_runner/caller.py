@@ -208,3 +208,20 @@ def bring_refused(path) -> str | None:
     if not remote():
         return None
     return BRING_HERE if on_this_computer(path) or not isinstance(path, str) else None
+
+
+LIBRARY_AWAY = ('The Document Library is not where this computer keeps it. Put it back on '
+                'that computer itself; nothing was kept, and no new library was made.')
+
+
+def library_shown(found):
+    """A Document Library answer as this caller is shown it: through the network bridge,
+    the folder the library is kept in is not named, in its location or in a sentence about
+    it (GitHub issue #539); on this computer, as it is."""
+    if not remote() or not isinstance(found, dict):
+        return found
+    out = shown(found)
+    if isinstance(out.get('problem'), str) and isinstance(found.get('location'), str) \
+            and found['location'] and found['location'] in found['problem']:
+        out['problem'] = LIBRARY_AWAY
+    return out

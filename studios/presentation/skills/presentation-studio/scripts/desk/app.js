@@ -552,6 +552,12 @@ function calm() {
   return Boolean(window.matchMedia
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 }
+if (typeof window !== 'undefined' && window.matchMedia) {
+  const layoutMq = window.matchMedia('(max-width: 52rem)');
+  const onLayoutChange = () => { if (view.screen === 'deck') paintDeck(false); };
+  if (layoutMq.addEventListener) layoutMq.addEventListener('change', onLayoutChange);
+  else if (layoutMq.addListener) layoutMq.addListener(onLayoutChange);
+}
 
 // A short message that slides in at the bottom right, is read out, and leaves by itself.
 // It is kept clear of the toolbar, so it never covers the main thing to do. A toast with a
@@ -788,6 +794,7 @@ function swap(update) {
 
 function open(next) {
   // The new-deck form is a sheet over Home: a screen that names it opens Home with it.
+  if (typeof StudioShell !== 'undefined' && StudioShell.exitReading) StudioShell.exitReading();
   const making = next.screen === 'new';
   view.screen = unset() ? 'setup' : making ? 'home' : next.screen || 'home';
   view.path = next.path || null;

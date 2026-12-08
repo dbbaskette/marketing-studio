@@ -140,7 +140,13 @@
     kit = typeof Drafting === 'undefined' ? null : Drafting.kit(FINISHING);
     document.addEventListener('keydown', escaped);
     window.addEventListener('beforeunload', event => {
-      if (Object.values(held.stories).some(story => story.dirty)) {
+      const dirtyStory = Object.values(held.stories).some(story => story.dirty);
+      const dirtyEdits = Object.keys(held.edits).length > 0;
+      const dirtyOutline = Object.values(held.outlines).some(edit => edit && edit.work && edit.from
+        && JSON.stringify(edit.work) !== JSON.stringify(edit.from));
+      const dirtySlideText = Object.values(held.slideText).some(kept => kept
+        && (Boolean(kept.edits) || Boolean(kept.note && kept.note.trim())));
+      if (dirtyStory || dirtyEdits || dirtyOutline || dirtySlideText) {
         event.preventDefault(); event.returnValue = '';
       }
     });
@@ -180,8 +186,12 @@
     const told = () => { drafted.textContent = 'Drafted by ' + h.words.AGENT_NAMES[draft.agent]
       + h.draftModelWords(draft) + '.'; };
     told();
+    const nextStep = make('p', 'quiet');
     const plan = make('details','new-plan'); plan.dataset.key = 'new-roadmap';
-    const retell = () => plan.replaceChildren(make('summary','','What happens after Start'),...roadmapParts(draft));
+    const retell = () => {
+      nextStep.textContent = 'Next: ' + (roadmap(draft)?.steps[0]?.[0] || 'Choose what you start from.');
+      plan.replaceChildren(make('summary','','What happens after Start'),...roadmapParts(draft));
+    };
     retell();
     const form = make('form', 'create-flow'); form.noValidate = true;
     form.append(h.alertLine('new-problem'));
@@ -189,7 +199,7 @@
       ...(draft.route ? sourceStep(draft) : [])),
       h.createStep(2,'Audience and goal',...goalStep(draft)),
       h.createStep(3,'Review research and settings',...settingsStep(draft,told,retell),
-        make('p','quiet','Next: ' + (roadmap(draft)?.steps[0]?.[0] || 'Choose what you start from.')),
+        nextStep,
         plan,h.add(make('p','quiet'),drafted,' ',h.limitsSays(h.view.setup?.limits || {}) || 'No limits are set.'))];
     const validate = (index,final = false) => {
       if (!draft.route) {h.say(h.byId('new-problem'),'Choose what you start from first.');h.focusKey('kind scratch');return false;}
@@ -610,13 +620,14 @@
     if (typeof StudioShell === 'undefined' || !StudioShell.arc) return null;
     const { at, move, finished, working } = standing(run, lead);
     const said = MOVES[move];
-    return ['workbench-band', [at, move, finished, working, (run.desk.working || {}).what,
-      run.sentence, deliverableNow(run.desk || {})], () => {
+    return ['workbench-band', [at, move, move === 'resume', finished, working, (run.desk.working || {}).what,
+      run.sentence, stageOf(run), deliverableNow(run.desk || {})], () => {
       const head = make('div', 'workbench-head');
       head.append(StudioShell.arc({ at, yours: Boolean(move) && move !== 'resume', finished,
         note: finished ? '' : stageOf(run).toLowerCase() }, 'Where this deck is'),
       said ? StudioShell.move({ title: said[0], text: said[1], action: moveAction(run, move) })
-        : StudioShell.move({ calm: true, title: finished ? 'Delivered' : 'Nothing is yours right now',
+        : StudioShell.move({ calm: !working, working: Boolean(working),
+          title: finished ? 'Delivered' : working ? (stageOf(run) || 'Working on it') : 'Nothing is yours right now',
           text: finished ? 'Every revision keeps its receipt below.'
             : working ? ((run.desk.working || {}).what || run.sentence || 'A change is being drawn.') : '' }));
       return h.add(make('div', 'workbench-top'),
@@ -630,12 +641,13 @@
     const said = MOVES[move];
     return [
       ['workbench-pulse', [move, working], () => StudioShell.pulse(move ? 'yours' : working ? 'working' : 'still')],
-      ['workbench-arc', [at, Boolean(move), finished], () => StudioShell.arc({ at, yours: Boolean(move) && move !== 'resume',
+      ['workbench-arc', [at, Boolean(move), move === 'resume', finished, stageOf(run)], () => StudioShell.arc({ at, yours: Boolean(move) && move !== 'resume',
         finished, note: finished ? '' : stageOf(run).toLowerCase() }, 'Where this deck is')],
-      ['workbench-move', [move, finished, working, run.sentence,
+      ['workbench-move', [move, finished, working, run.sentence, stageOf(run),
         deliverableNow(run.desk || {})], () => said
         ? StudioShell.move({ title: said[0], text: said[1], action: moveAction(run, move) })
-        : StudioShell.move({ calm: true, title: finished ? 'Delivered' : 'Nothing is yours right now',
+        : StudioShell.move({ calm: !working, working: Boolean(working),
+          title: finished ? 'Delivered' : working ? (stageOf(run) || 'Working on it') : 'Nothing is yours right now',
           text: finished ? 'Every revision keeps its receipt below.'
             : working ? (run.sentence || 'The deck opens here when it is ready.') : '' })],
     ];
@@ -1242,7 +1254,8 @@
     };
     h.placeParts({ title, above: above(run), back: true, compact: h.narrow(), actions: deskActions(run, lead),
       mark: ['desk', title, run.state, lead, read, run.driver, working, found.drawn_here,
-        Boolean(found.delivered), found.expected, h.view.downloading, finish] }, [
+        Boolean(found.delivered), found.expected, h.view.downloading, finish,
+        h.narrow(), phone(), deliverableNow(found), Boolean(found.can_mark_ready)] }, [
       parts ? zoned('top', workbenchBand(run, lead)) : workbenchBand(run, lead),
       parts,
       ...middle([
@@ -1362,10 +1375,10 @@
     const actions = [ready, deliver, reason, download, finish, moreFor(run)].filter(Boolean);
     if (!h.narrow()) return actions;
     const primary = actions.filter(node => node.classList.contains('button-filled'));
-    const rest = actions.filter(node => !primary.includes(node)).flatMap(node =>
+    const rest = actions.filter(node => !primary.includes(node) && node !== reason).flatMap(node =>
       node.tagName === 'DETAILS' ? Array.from(node.querySelector('.menu-list').children) : [node]);
     for(const node of rest) if(node.tagName === 'BUTTON')node.className='menu-item';
-    return [...primary,h.moreMenu('More',rest,'desk-more')];
+    return [...primary, ...(reason ? [reason] : []), h.moreMenu('More', rest, 'desk-more')];
   }
 
   // The redraw under way, said above the desk, with Stop.
@@ -2484,6 +2497,7 @@
   // library said when it did not, which every drawing of the card shows until the next file.
   async function addFile(input, problem, form) {
     const file = Array.from(input.files || [])[0];
+    input.value = '';
     if (!file) return;
     form.notKept = '';
     if (file.size > 8000000) {
@@ -2519,7 +2533,13 @@
     const working = Boolean(found.working);
     const items = h.list(found.research_items);
     const before = items.filter((item) => item.left_out).map((item) => item.id);
-    const ticked = held.leave[path] || (held.leave[path] = new Set(before));
+    const sig = items.map((item) => item.id + ':' + (item.left_out ? '1' : '0')).join('\n');
+    held.leaveSig ||= {};
+    if (!held.leave[path] || held.leaveSig[path] !== sig) {
+      held.leave[path] = new Set(before);
+      held.leaveSig[path] = sig;
+    }
+    const ticked = held.leave[path];
     const same = () => before.length === ticked.size && before.every((id) => ticked.has(id));
     const node = h.card('Research');
     const account = found.research;
@@ -2658,7 +2678,7 @@
     return [state.finish && state.finish.tool, found.finishing, found.brand_check,
       found.brand_current, found.finish_prices, found.rehearse, found.reviewing,
       found.reviewed, found.review_pass, found.working, found.seen, found.expected,
-      held.confirm[path] || '',
+      held.confirm[path] || '', h.narrow(), phone(),
       Object.keys(held.editing).filter((key) => key.startsWith(path + '\n'))];
   }
 
@@ -3379,8 +3399,9 @@
   // Go to the Outline tab, to save or put back what is unsaved there.
   function toOutline() {
     held.tabs[h.view.path] = 'outline';
+    address(h.view.path, true);
     h.paintDeck(false);
-    h.focusKey('desk-outline-save') || h.focusKey('desk-outline-back');
+    h.focusKey('desk-outline-save') || h.focusKey('desk-outline-title-0') || h.focusKey('desk-outline-back');
   }
 
   function outlinePart(run, editable, working) {
@@ -3408,7 +3429,7 @@
       said.textContent = working ? OUTLINE_BUSY
         : !changed ? 'Saving redraws only the sections whose slides change.'
           : edit.priced === now() ? edit.says : 'Its price is worked out when you leave the box.';
-      save.disabled = working || !changed || edit.priced !== now();
+      save.disabled = working || !changed;
       back.hidden = !changed;
     };
     // What saving would redraw is asked of the server before Save sends anything.
@@ -3438,7 +3459,7 @@
       if (working) return;
       if (edit.priced !== now()) {
         await price();
-        return;
+        if (edit.priced !== now()) return;
       }
       const done = await act('desk-outline', { path, slides: JSON.parse(now()),
         expected: outline.expected }, save, 'Saved. Only the sections whose slides changed are '

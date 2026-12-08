@@ -78,7 +78,7 @@ MOVED = {
         '.filters-toggle': 'display:none',
         '.panel-heading': 'display:flex;justify-content:space-between;gap:1rem;align-items:center',
         '.select-page': 'font-size:.95rem;min-height:44px',
-        '.selection-bar': 'position:sticky;top:calc(4.2rem + .6rem);z-index:4;display:flex;'
+        '.selection-bar': 'position:sticky;top:calc(4.6rem + .6rem);z-index:4;display:flex;'
                           'flex-wrap:wrap;align-items:center;gap:.5rem 1rem;margin:0 0 1rem;'
                           'padding:.6rem .8rem;border-radius:16px',
         '.selection-bar .selection-count': 'flex:1 1 12rem;min-width:0;margin:0',
@@ -392,8 +392,7 @@ class SharedLookTests(unittest.TestCase):
                 self.assertIn('aria-hidden="true"', backdrop)
                 untyped = [tag for tag in re.findall(r'<button\b[^>]*>', html) if 'type=' not in tag]
                 self.assertEqual(untyped, [])
-                if page != APP_PAGES[0]:
-                    self.assertIn('<noscript>', html)
+                self.assertIn('<noscript>', html)
 
     def test_blog_studio_announces_a_summary_not_its_whole_table(self):
         # A live region around the whole results table read every row again on each change.
@@ -563,12 +562,19 @@ class SharedLookTests(unittest.TestCase):
         self.assertIn('var(--tab-bar-room)', deck[PHONE]['.toasts'].get('bottom', ''))
 
     def test_studio_stylesheets_take_the_kits_narrow_breakpoints(self):
-        for sheet in (PAGE_STYLES[2], PAGE_STYLES[4]):
+        for sheet in (PAGE_STYLES[0], PAGE_STYLES[1], PAGE_STYLES[2], PAGE_STYLES[4]):
             with self.subTest(sheet=sheet.relative_to(ROOT).as_posix()):
                 narrow = re.findall(r'max-width:\s*([\d.]+(?:rem|px))\)', uncommented(sheet.read_text()))
                 self.assertTrue(narrow)
                 self.assertEqual(sorted(set(narrow) - {'52rem', '37.5rem'}), [])
                 self.assertNotIn('52.01rem', sheet.read_text())
+
+    def test_shared_kit_defines_section_title_decision_notice_and_studio_working_border(self):
+        kit = declared(KIT.read_text())['']
+        self.assertIn('.section-title', kit)
+        self.assertIn('.decision-notice', kit)
+        self.assertEqual(kit['.desk-working'].get('border-color'), 'var(--studio-color,var(--accent))')
+        self.assertEqual(kit['.toolbar-wrap:has(>.sheet:not([hidden]))'].get('z-index'), '35')
 
     def test_studio_pages_link_the_kit(self):
         found = []
@@ -581,6 +587,23 @@ class SharedLookTests(unittest.TestCase):
                         self.assertTrue(path.is_symlink())
                         self.assertEqual(path.resolve(), ROOT / 'ui-kit' / name)
         self.assertGreaterEqual(len(found), 8)
+
+    def test_home_css_phone_rules_follow_the_rules_they_change(self):
+        # A phone rule with the same weight as its base rule only wins when it comes later:
+        # ahead of it, Shared settings would hide its section links and never show the
+        # picker that stands in for them, and brand colours would not go to one column.
+        css = PAGE_STYLES[0].read_text()
+        for base, phone in (
+                ('.field.settings-section-picker { display: none; }',
+                 '.field.settings-section-picker { display: block; }'),
+                ('.settings-nav { display: flex;', '.settings-nav { display: none; }'),
+                ('.brand-colours { display: grid;', '.brand-colours { grid-template-columns: 1fr; }')):
+            with self.subTest(rule=phone):
+                self.assertEqual((css.count(base), css.count(phone)), (1, 1))
+                self.assertLess(css.index(base), css.index(phone))
+                before = css[:css.index(phone)]
+                self.assertEqual(plain(before[before.rindex('@media'):].split('{')[0]),
+                                 '@media ' + PHONE)
 
     def test_home_css_draws_no_shared_control(self):
         # Marketing Studio's launch tile is ui-kit's .studio-symbol, its status ui-kit's

@@ -87,7 +87,7 @@ const StudioResearch = (() => {
       this.kept = {};     // source id -> what the Document Library said of its file
       this.value = adapter.value || null;
       this.resume = adapter.resume || null;
-      this.urls = ''; this.text = ''; this.name = 'Pasted notes'; this.busy = false; this.problem = ''; this.reading = ''; this.said = '';
+      this.urls = ''; this.text = ''; this.name = 'Pasted notes'; this.busy = false; this.problem = ''; this.problemLocal = false; this.reading = ''; this.said = '';
       this.folderPath = ''; this.folderResult = null;   // Add a folder: what is typed, and what the last add did
       for(const key of ['urls','text','name','pasting','keep','folderPath']) if(adapter.entry && adapter.entry[key] !== null && adapter.entry[key] !== undefined) this[key] = adapter.entry[key];
       this.node = make('section', 'research-source-editor stack');
@@ -105,7 +105,7 @@ const StudioResearch = (() => {
     changed() { if (this.a.onChange) this.a.onChange(this.value); }
     async act(action, data = {}, saying = '') {
       if (this.busy || !this.value) return false;
-      this.busy = true; this.problem = ''; this.reading = saying || (action === 'capture' || action === 'tabs' ? 'Reading source…' : 'Saving source choices…'); this.render();
+      this.busy = true; this.problem = ''; this.problemLocal = false; this.reading = saying || (action === 'capture' || action === 'tabs' ? 'Reading source…' : 'Saving source choices…'); this.render();
       try {
         const { library_kept: kept, folder: found, ...value } = await this.a.request({action, id: this.value.id, expected: this.value.revision, ...data});
         this.value = value;
@@ -127,7 +127,7 @@ const StudioResearch = (() => {
     // document it can read as a source of its own, then says what it added and skipped.
     async readFolder() {
       const location = (this.folderPath || '').trim();
-      if (!location) { this.problem = 'Give a folder path or a Google Drive folder link first.'; this.render(); return; }
+      if (!location) { this.problem = 'Give a folder path or a Google Drive folder link first.'; this.problemLocal = true; this.render(); return; }
       this.folderResult = null;
       if (await this.act('folder', {location}, 'Scanning the folder and reading its documents. A large folder can take a few minutes…')) { this.folderPath = ''; this.render(); }
     }
@@ -167,11 +167,12 @@ const StudioResearch = (() => {
     }
     async readLinks() {
       const links = this.urls.trim().split(/\s+/).filter(Boolean);
-      if (!links.length) { this.problem = 'Paste one or more links first.'; this.render(); return; }
+      if (!links.length) { this.problem = 'Paste one or more links first.'; this.problemLocal = true; this.render(); return; }
       for (const url of links) {
-        let parsed; try { parsed = new URL(url); } catch (_) { this.problem = 'Check this link: ' + url; this.render(); return; }
-        if (parsed.protocol !== 'https:' || parsed.username || parsed.password) { this.problem = 'Use HTTPS links without embedded credentials.'; this.render(); return; }
+        let parsed; try { parsed = new URL(url); } catch (_) { this.problem = 'Check this link: ' + url; this.problemLocal = true; this.render(); return; }
+        if (parsed.protocol !== 'https:' || parsed.username || parsed.password) { this.problem = 'Use HTTPS links without embedded credentials.'; this.problemLocal = true; this.render(); return; }
       }
+      if (this.problemLocal) { this.problem = ''; this.problemLocal = false; }
       let added = 0;
       for (const url of links) {
         this.progress = links.length > 1 ? {done: added, total: links.length} : null;
@@ -187,10 +188,10 @@ const StudioResearch = (() => {
     async readLinkFile(file) {
       if (!this.value) return;
       let found; try { found = await linksInFile(file); } catch (_) { found = {links: [], left: 0, problem: 'This file could not be read as text.'}; }
-      if (found.problem) { this.problem = found.problem; this.said = ''; this.render(); return; }
+      if (found.problem) { this.problem = found.problem; this.problemLocal = true; this.said = ''; this.render(); return; }
       const have = new Set(array(this.value.sources).map(source => source.origin)), fresh = found.links.filter(link => !have.has(link));
       const already = found.links.length - fresh.length;
-      if (!fresh.length) { this.problem = ''; this.said = 'Every link in ' + file.name + ' is already a source here.'; this.render(); return; }
+      if (!fresh.length) { this.problem = ''; this.problemLocal = false; this.said = 'Every link in ' + file.name + ' is already a source here.'; this.render(); return; }
       const typed = this.urls.trim().split(/\s+/).filter(Boolean);
       this.urls = [...typed, ...fresh.filter(link => !typed.includes(link))].join('\n');
       this.said = '';
@@ -203,16 +204,24 @@ const StudioResearch = (() => {
       this.render();
     }
     async readFiles(files) {
+      if (this.problemLocal) { this.problem = ''; this.problemLocal = false; }
+      // A file too large to send is a slip in what was chosen (problemLocal); a file the
+      // server refused is not, and holds the step as any other refused action does.
+      const refused = []; let server = false;
       for (const file of files) {
-        if (file.size > 8_000_000) { this.problem = file.name + ': choose a source within 8 MB.'; this.render(); continue; }
+        if (file.size > 8_000_000) { refused.push(file.name + ': choose a source within 8 MB.'); continue; }
         const bytes = new Uint8Array(await file.arrayBuffer()); let binary = '';
         for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-        if (!await this.act('capture', {kind: 'file', name: file.name, content: btoa(binary), ...(this.keep === null ? {} : {keep: this.keep})})) break;
+        if (!await this.act('capture', {kind: 'file', name: file.name, content: btoa(binary), ...(this.keep === null ? {} : {keep: this.keep})})) {
+          if (this.problem) { refused.push(this.problem); server = true; }
+          break;
+        }
       }
+      if (refused.length) { this.problem = refused.join(' '); this.problemLocal = !server; this.render(); }
     }
     spec() { return this.value ? {id: this.value.id, expected: this.value.revision} : null; }
     valid(hasPrimary = false) {
-      return !!this.value && !this.busy && !this.problem && !this.value.over && array(this.value.sources).every(s => ['ready', 'excluded'].includes(s.status))
+      return !!this.value && !this.busy && (!this.problem || this.problemLocal) && !this.value.over && array(this.value.sources).every(s => ['ready', 'excluded'].includes(s.status))
         && (hasPrimary || this.value.external || this.value.sources.some(s => s.status === 'ready'));
     }
     choice(hasPrimary = false) { const s = this.value || {}; return {documents: hasPrimary || array(s.sources).some(s => s.status === 'ready'), sites: s.external && s.restricted ? array(s.sites) : [], web: !!s.external && !s.restricted}; }
@@ -221,8 +230,11 @@ const StudioResearch = (() => {
       try {
         const found = await this.a.request({action: 'preview', id: this.value.id, source: source.id});
         if (this.a.preview) return this.a.preview(source, found);
-        this.previewed = {source, ...found}; this.render();
-      } catch (error) { this.problem = message(error); this.render(); }
+        this.previewOpener = 'preview-' + source.id;
+        this.previewed = {source, ...found};
+        this.focused = 'research-preview-heading';
+        this.render();
+      } catch (error) { this.problem = message(error); this.problemLocal = false; this.render(); }
     }
     source(source) {
       const row = make('li', 'research-source-row');
@@ -238,7 +250,7 @@ const StudioResearch = (() => {
           make('p', 'quiet', 'Only selected content is retained and passed to research.'));
         for (const tab of tabs) detail.append(check(tab.title, selected.includes(tab.id), on => {
           const values = on ? [...selected, tab.id] : selected.filter(id => id !== tab.id);
-          if (!values.length) { this.problem = 'Keep at least one tab or remove this source.'; this.render(); return; }
+          if (!values.length) { this.problem = 'Keep at least one tab or remove this source.'; this.problemLocal = true; this.render(); return; }
           this.act('tabs', {source: source.id, selected: values});
         }, 'tab-' + source.id + '-' + tab.id));
         copy.append(detail);
@@ -258,7 +270,18 @@ const StudioResearch = (() => {
         tools.append(button('Exclude source', () => this.act('exclude', {source: source.id}), 'exclude-' + source.id));
       }
       add(copy, tools);
-      const remove = button('Remove', () => this.act('remove', {source: source.id}), 'remove-' + source.id);
+      const remove = button('Remove', async () => {
+        const currentSources = array(this.value && this.value.sources);
+        const at = currentSources.findIndex(s => s.id === source.id);
+        this.focused = '';
+        if (await this.act('remove', {source: source.id})) {
+          const remaining = array(this.value && this.value.sources);
+          const next = remaining[at] || remaining[at - 1];
+          this.focused = next ? 'remove-' + next.id : 'research-files';
+          const target = Array.from(this.node.querySelectorAll('[data-key]')).find(n => n.dataset.key === this.focused);
+          if (target && !target.disabled) target.focus({ preventScroll: true });
+        }
+      }, 'remove-' + source.id);
       remove.setAttribute('aria-label', 'Remove ' + source.name);
       return add(row, copy, remove);
     }
@@ -293,19 +316,19 @@ const StudioResearch = (() => {
       if (this.a.primarySummary) panel.append(make('p', 'quiet', this.a.primarySummary));
       if (!this.a.policyOnly) {
       const links = field('Web pages or Google Docs links', this.urls, 'research-urls', true);
-      links.input.placeholder = 'Paste one or several links'; links.input.addEventListener('input', () => this.urls = links.input.value);
+      links.input.placeholder = 'Paste one or several links'; links.input.addEventListener('input', () => { this.urls = links.input.value; if (this.problemLocal) { this.problem = ''; this.problemLocal = false; this.render(); } });
       add(links.wrap, make('p', 'field-hint', 'Uses your existing Google sign-in and shared defaults.'));
       const addLinks = button('Add links', () => this.links(), 'research-add-links');
       add(panel, add(make('div', 'research-link-entry'), links.wrap, addLinks));
       const folder = field('Add a folder', this.folderPath, 'research-folder');
       folder.input.placeholder = 'A folder path or a Google Drive folder link';
-      folder.input.addEventListener('input', () => this.folderPath = folder.input.value);
+      folder.input.addEventListener('input', () => { this.folderPath = folder.input.value; if (this.problemLocal) { this.problem = ''; this.problemLocal = false; this.render(); } });
       // Enter adds the folder; it never submits the form the editor sits in.
       folder.input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); this.folder(); } });
       add(folder.wrap, make('p', 'field-hint', 'Reads the documents in it and its subfolders, including Google Docs, Google Slides and Google Sheets in Google Drive.'));
       add(panel, add(make('div', 'research-link-entry'), folder.wrap, button('Add folder', () => this.folder(), 'research-add-folder')));
       if (this.folderResult) panel.append(this.folderSaid(this.folderResult));
-      const file = make('input'); file.type = 'file'; file.multiple = true; file.hidden = true;
+      const file = make('input'); file.type = 'file'; file.multiple = true; file.hidden = true; file.dataset.free = 'true';
       file.accept = '.pdf,application/pdf,.docx,.pptx,.xlsx,.txt,.md,.markdown,.html,.htm';
       file.setAttribute('aria-label', 'Upload source files');
       file.addEventListener('change', () => this.files(file.files));
@@ -313,7 +336,9 @@ const StudioResearch = (() => {
       linkFile.accept = '.txt,.md,.markdown,.csv,.html,.htm,text/plain,text/csv';
       linkFile.setAttribute('aria-label', 'Upload a file of links');
       linkFile.addEventListener('change', () => { const chosen = linkFile.files && linkFile.files[0]; if (chosen) this.linkFile(chosen); });
-      const actions = add(make('div', 'bar'), button('Choose files', () => file.click(), 'research-files'),
+      const filesBtn = button('Choose files', () => file.click(), 'research-files');
+      if (state) filesBtn.dataset.free = 'true';
+      const actions = add(make('div', 'bar'), filesBtn,
         button('Add links from a file', () => linkFile.click(), 'research-links-file'),
         button(this.pasting ? 'Close pasted text' : 'Paste text', () => { this.pasting = !this.pasting; this.render(); this.changed(); }, 'research-paste'));
       // Optional, per studio: Add from library, which the studio's own adapter opens (the
@@ -321,8 +346,8 @@ const StudioResearch = (() => {
       if (this.a.library) actions.append(button('Add from library', () => this.a.library(this), 'research-library'));
       actions.append(button('Use saved research', async () => {
         if (this.a.savedResearch) return this.a.savedResearch(this);
-        try { this.saved = await this.a.request({action:'saved'}); this.render(); }
-        catch(error) { this.problem=message(error); this.render(); }
+        try { this.saved = await this.a.request({action:'saved'}); this.focused = 'research-close-saved'; this.render(); }
+        catch(error) { this.problem=message(error); this.problemLocal = false; this.render(); }
       }, 'research-saved'));
       add(panel, actions, file, linkFile);
       if (this.said) { const said = make('p', 'quiet field-hint', this.said); said.setAttribute('role', 'status'); said.dataset.key = 'research-links-said'; panel.append(said); }
@@ -395,18 +420,20 @@ const StudioResearch = (() => {
         const choices = add(make('section', 'paper stack'), make('h3','card-title','Saved research'));
         choices.append(make('p','quiet','Choose a reviewed result as reference material. Its original audience, purpose and qualifications are kept. Research for a different purpose is checked again.'));
         for(const item of array(this.saved.items)) choices.append(button(item.name+' · '+item.purpose, async()=>{
-          if(await this.act('capture',{kind:'saved', source:item.id, revision:item.revision})) {this.saved=null;this.render();}
+          if(await this.act('capture',{kind:'saved', source:item.id, revision:item.revision})) {this.saved=null;this.focused='research-saved';this.render();}
         },'research-saved-'+item.id));
         if(!array(this.saved.items).length) choices.append(make('p','quiet','No complete reviewed research is saved in this workspace yet.'));
-        choices.append(button('Close saved research',()=>{this.saved=null;this.render();},'research-close-saved'));
+        choices.append(button('Close saved research',()=>{this.saved=null;this.focused='research-saved';this.render();},'research-close-saved'));
         this.node.append(choices);
       }
       if (this.previewed) {
         const p = this.previewed;
-        add(this.node, add(make('section', 'paper research-captured'), make('h3', 'card-title', p.source.name),
-          make('p', 'quiet', array(p.warnings).join(' ')), make('pre', 'research-preview-text', p.text),
+        const previewHeading = make('h3', 'card-title', p.source.name); previewHeading.tabIndex = -1; previewHeading.dataset.key = 'research-preview-heading';
+        const previewText = make('pre', 'research-preview-text', p.text); previewText.tabIndex = 0; previewText.setAttribute('aria-label', 'Captured text of ' + p.source.name);
+        add(this.node, add(make('section', 'paper research-captured'), previewHeading,
+          make('p', 'quiet', array(p.warnings).join(' ')), previewText,
           p.total > p.text.length ? make('p', 'quiet', 'Showing the first ' + p.text.length.toLocaleString() + ' characters of ' + p.total.toLocaleString() + '.') : null,
-          button('Close preview', () => { this.previewed = null; this.render(); }, 'research-close-preview')));
+          button('Close preview', () => { this.previewed = null; this.focused = this.previewOpener || 'research-files'; this.previewOpener = null; this.render(); }, 'research-close-preview')));
       }
       if (state) {
         const policy = make('div', 'research-policy');
@@ -637,7 +664,9 @@ const StudioResearch = (() => {
     const agentNote = count === null ? (agents?.unconfirmed ? 'Awaiting confirmation' : 'Count unavailable') : count === 0 ? (incomplete ? 'Check needs attention' : halted ? 'Research needs attention' : ['complete','ready-for-review'].includes(phase) ? 'All agents finished' : ['creator-approved','paused','stopped'].includes(phase) ? 'Progress saved' : 'Preparing next step') : ['review','independent-check'].includes(phase) ? 'Independent review' : ['synthesize','combining-findings'].includes(phase) ? 'Combining findings' : 'Investigating sources';
     add(toggle, faces, make('span', 'research-agent-count', count === null ? '—' : String(count)),
       add(make('span', 'research-agent-caption'), make('span', '', 'Agents assisting'), make('small', 'quiet', agentNote)));
-    toggle.setAttribute('aria-label', 'Agents assisting: ' + (count === null ? agentNote : count + '. ' + agentNote) + '. Show roles');
+    const teamLabel = () => 'Agents assisting: ' + (count === null ? agentNote : count + '. ' + agentNote) + (team.open ? '' : '. Show roles');
+    toggle.setAttribute('aria-label', teamLabel());
+    team.addEventListener('toggle', () => toggle.setAttribute('aria-label', teamLabel()));
     team.append(toggle);
     const roles = make('ul', 'research-agent-roles');
     const roleNames = {investigate:'Investigator', synthesize:'Synthesis', review:'Independent reviewer'};
@@ -675,11 +704,10 @@ const StudioResearch = (() => {
     }
     const steps = make('ol', 'research-stages'); steps.setAttribute('aria-label', 'Research stages');
     for (const [index, label] of ['Gather evidence', 'Combine findings', 'Check sources'].entries()) {
-      const item = add(make('li'), make('span', 'research-stage-name', label),
+      const item = add(make('li'), make('span', 'research-stage-name', label), make('span', 'offscreen', ': '),
         make('small', 'research-stage-state', stage > index ? 'Complete' : stage === index ? (incomplete || halted ? 'Incomplete' : heldWord || 'Working now') : 'Still to do'));
       item.dataset.state = stage > index ? 'done' : stage === index ? 'current' : 'waiting';
       if (stage === index) item.setAttribute('aria-current', 'step');
-      item.setAttribute('aria-label', label + ': ' + (stage > index ? 'complete' : stage === index ? (incomplete || halted ? 'incomplete' : heldWord ? heldWord.toLowerCase() : 'in progress') : 'not completed'));
       steps.append(item);
     }
     box.append(steps);

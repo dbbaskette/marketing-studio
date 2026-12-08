@@ -95,11 +95,28 @@ function operationId(){return Array.from(crypto.getRandomValues(new Uint8Array(1
 function operationFor(kind,data){const key=kind+JSON.stringify(data);if(!operationCache.has(key))operationCache.set(key,operationId());return operationCache.get(key);}
 const views = {board:['All blogs','Every saved blog by stage and owner. Open one to read it, decide or keep writing.','All blogs'],inbox:['Review findings','Find waiting decisions, review findings and stale companions.','Review findings'],library:['Team library','Finished blogs, files, links and Google Docs your team writes from, by role, kind of post and author.','Team library items'],memory:['Team memory','Keep useful knowledge and writing guidance easy to find.','Shared notes, context and rules']};
 function element(tag, text, cls) {const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;}
+function clearNotice() {
+  const target=$('notice');
+  if(!target)return;
+  // Dismiss goes with the notice: the focus it held moves to the page, not to nowhere.
+  const held=typeof target.contains==='function'&&target.contains(document.activeElement);
+  target.hidden=true;
+  if(typeof target.replaceChildren==='function')target.replaceChildren();
+  else target.textContent='';
+  if(held)$('main')?.focus?.({preventScroll:true});
+}
 function notice(message, error=false) {
   const dialog=document.querySelector('dialog[open]');
-  let target=$('notice');
-  if(dialog){target=dialog.querySelector('.dialog-notice');if(!target){target=element('p',undefined,'dialog-notice');target.setAttribute('role','alert');dialog.append(target);}}
-  target.textContent=message;target.className=error?'dialog-notice error':'dialog-notice';target.hidden=false;
+  if(dialog){
+    let target=dialog.querySelector('.dialog-notice');
+    if(!target){target=element('p',undefined,'dialog-notice');target.setAttribute('role','alert');dialog.append(target);}
+    target.textContent=message;target.className=error?'dialog-notice error':'dialog-notice';target.hidden=false;
+    return;
+  }
+  const target=$('notice');
+  target.className=error?'notice error':'notice';
+  target.replaceChildren(element('span',message,'notice-text'),button('Dismiss',clearNotice,'button button-quiet'));
+  target.hidden=false;
 }
 // A blog marked ready (or published) says where its copy went: the Document Library on this computer.
 function keptWords(result) {const copy=result?.document_library;return copy?.state==='kept'?' Kept in the Document Library on this computer (revision '+copy.revision+'), for any studio.':copy?.state==='failed'?' Not kept in the Document Library: '+copy.reason:'';}
@@ -340,7 +357,7 @@ function render(state, result) {
   $('heading').textContent=views[view][0];$('subtitle').textContent=views[view][1]+local;$('section-title').textContent=views[view][2];$('count').textContent=total+' '+(total===1?'item':'items');
   $('stage-filter').hidden=view!=='board';for(const name of ['status','role','kind','author'])$('library-'+name+'-filter').hidden=view!=='library';$('library-more-filters').hidden=view!=='library';
   if(view==='library'){const kinds=$('library-kind'),chosen=kinds.value;kinds.replaceChildren(...[['','Any kind'],...(result.kinds||[]).map(kind=>[kind.id,kind.name])].map(([value,text])=>{const option=element('option',text);option.value=value;return option;}));kinds.value=chosen;}
-  {const chosen=view==='library'?['library-role','library-kind','library-author','library-status'].filter(id=>$(id).value.trim()).length+($('library-collection').value.trim()?1:0):view==='board'&&$('stage').value?1:0;$('filters-toggle').textContent=chosen?'Filters ('+chosen+')':'Filters';}
+  {const toggle=$('filters-toggle');const controls=view==='board'?'stage-filter':view==='library'?'library-role-filter':'';if(controls)toggle.setAttribute('aria-controls',controls);else toggle.removeAttribute('aria-controls');toggle.hidden=!controls;const chosen=view==='library'?['library-role','library-kind','library-author','library-status'].filter(id=>$(id).value.trim()).length+($('library-collection').value.trim()?1:0):view==='board'&&$('stage').value?1:0;toggle.textContent=chosen?'Filters ('+chosen+')':'Filters';}
   libraryShown=view==='library'?result.items:[];librarySelectionBar();legacyToolbar();$('previous').disabled=offset===0;$('next').disabled=offset+limit>=total;$('page-label').textContent=total?`${offset+1}–${Math.min(offset+limit,total)} of ${total}`:'No items yet';
   $('query').placeholder={board:'Blog title, author, owner…',inbox:'Blog, finding, status…',library:'Title, author, topic…',memory:'Title, kind, scope…'}[view];
   $('observation').textContent=result.observation||result.google_observation||'Saved content only. Historical product claims need current verification.';

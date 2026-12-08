@@ -32,6 +32,10 @@
 }
 .ig-outline-block { fill: var(--solid); stroke: var(--hair); }
 .ig-outline-label { fill: var(--quiet); font: 12px var(--plain); }
+.ig-outline-link { stroke: var(--studio-color); stroke-width: 2; }
+.ig-outline-node { fill: var(--paper); stroke: var(--studio-color); stroke-width: 1; }
+.ig-outline-dot { fill: var(--studio-color); }
+.ig-outline-value { fill: var(--studio-color); font: 20px var(--plain); }
 .ig-work { margin: .6rem 1rem; min-width: 0; overflow-wrap: anywhere; }
 .ig-work[hidden] { display: none; }
 .ig-work-heading { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
@@ -70,16 +74,9 @@
 .ig-standing[data-move="yours"] .ig-needs > strong { color: var(--yours); }
 .ig-roadmap .bead { margin-right: .35rem; }
 .ig-finish-step + .ig-finish-step { padding-top: .9rem; border-top: 1px solid var(--hair); }
-/* The editor and its inspector sit side by side from the kit's own desk width (1100px, as
-   .desk-layout); narrower than the shared phone width (52rem) the page is the phone's. */
-@media (min-width: 1100px) {
-  .ig-workbench { grid-template-columns: minmax(0, 1fr) 22rem; align-items: start; }
-  .ig-ledger { grid-column: 1 / -1; }
-  .ig-inspector { position: sticky; top: 5rem; }
-}
 /* From 72rem the list of the infographic's parts takes the left column (StudioShell.parts), so
    the page keeps its full width and the inspector follows it, until there is room beside it
-   again. A part chosen in the list comes into view clear of the toolbar. */
+   again at 112rem. A part chosen in the list comes into view clear of the toolbar. */
 @media (min-width: 72rem) {
   .ig-workbench { grid-template-columns: minmax(0, 1fr); }
   .ig-inspector { position: static; }
@@ -93,8 +90,9 @@
   #main:has(> .parts) > [data-zone="work"] { grid-row: 2 / -1; }
 }
 @media (min-width: 112rem) {
-  .ig-workbench { grid-template-columns: minmax(0, 1fr) 22rem; }
-  .ig-inspector { position: sticky; }
+  .ig-workbench { grid-template-columns: minmax(0, 1fr) 22rem; align-items: start; }
+  .ig-ledger { grid-column: 1 / -1; }
+  .ig-inspector { position: sticky; top: 5rem; }
 }
 [data-ig-part] { scroll-margin-top: 6rem; }
 @media (max-width: 52rem) {
@@ -106,6 +104,6 @@
   .ig-ledger-item .bead { display: none; }
   /* The route in one row, so the page preview starts within the first phone screen. */
   .ig-roadmap { flex-wrap: nowrap; gap: .2rem; margin-bottom: .2rem; }
-  .ig-roadmap > .workflow-step { flex: 1 1 0; min-width: 0; padding-inline: .15rem; text-align: center; overflow-wrap: anywhere; }
+  .ig-roadmap > .workflow-step { flex: 1 1 0; min-width: 0; padding-inline: .5rem; text-align: center; overflow-wrap: anywhere; }
   .ig-roadmap .bead { display: none; }
 }

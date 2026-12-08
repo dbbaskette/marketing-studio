@@ -2975,9 +2975,10 @@ class DeskFollowThroughTests(DeskPageCase):
     def test_finishing_beside_the_slides_keeps_the_asides_width(self):
         css = (Path(__file__).parents[1] / 'skills/presentation-studio/scripts/desk/deck.css'
                ).read_text(encoding='utf-8')
+        kit_css = (Path(__file__).parents[3] / 'ui-kit/style.css').read_text(encoding='utf-8')
         wide = css[css.index('@media (min-width: 1100px) {\n  .desk-layout.desk-finishing'):]
         self.assertIn('grid-template-columns: minmax(0, 1fr) 18rem;', wide.split('}')[0])
-        self.assertIn('.desk-layout > .desk-finish.desk-finish-sheet', css)
+        self.assertIn('.desk-finish.desk-finish-sheet', kit_css)
 
     def test_opening_brand_check_keeps_its_warnings_worth_a_look(self):
         path = self.desk_deck()

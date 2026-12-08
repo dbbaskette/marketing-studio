@@ -257,7 +257,8 @@ const key=(editor,k)=>all(editor.node).find(n=>n.dataset.key===k);
   assert.equal(many.listNode.children.filter(row=>!row.hidden).length,1);assert.equal(key(many,'research-shown').textContent,'Showing 1 of 64.');
   many.busy=true;many.render();
   assert.equal(all(many.node).find(n=>n.dataset.key==='research-find'&&n.tagName==='input').disabled,false,'searching never waits on reading');
-  assert.equal(key(many,'research-files').disabled,true);many.busy=false;
+  assert.equal(key(many,'research-files').disabled,false,'files can be queued while reading links');
+  assert.equal(key(many,'research-add-links').disabled,true);many.busy=false;
   many.find='';await key(many,'research-show-unread').listeners.click();
   assert.equal(many.listNode.children.length,2);assert.match(key(many,'research-shown').textContent,/the 2 that could not be read/);
   const asked=sent.length;
@@ -449,5 +450,14 @@ const key=(editor,k)=>all(editor.node).find(n=>n.dataset.key===k);
   assert.doesNotThrow(()=>kit.workingDraft({phase:'synthesize',combining:[null,{status:'kept',preview:{basis:'b',sections:[null,{title:'T',text:'x'}],sources:[null]}}]}));
   const older=all(kit.progress({phase:'review',agents:{count:1,active:[{phase:'review',section:'final-check',unit:'final'}]}}));
   assert.ok(older.some(n=>n.textContent==='Independent reviewer · the whole research'));assert.ok(!older.some(n=>n.textContent==='Assembling the final brief'));}
+ { // A file too large to send is the form's own slip and does not hold the step; a file the server refuses does.
+  let made=0;const kept={id:'refusals',revision:'0',external:false,restricted:false,workers:3,focus:'',sites:[],sources:[]};
+  const answers=async sent=>{if(sent.action==='capture'&&sent.name==='refused.pdf')throw new Error('This file could not be read.');if(sent.action==='capture')kept.sources.push({id:String(kept.sources.length+1),name:sent.name,kind:sent.kind,status:'ready'});kept.revision=String(++made);return JSON.parse(JSON.stringify(kept));};
+  const refusing=new kit.Editor({request:answers});document.body.append(refusing.node);await settle();
+  await refusing.files([{name:'kept.pdf',size:5,arrayBuffer:async()=>Buffer.from('%PDF-')}]);assert.equal(refusing.valid(),true);
+  await refusing.files([{name:'huge.pdf',size:9_000_000,arrayBuffer:async()=>Buffer.from('')}]);
+  assert.match(refusing.problem,/huge\.pdf: choose a source within 8 MB/);assert.equal(refusing.valid(),true,'a file too large to send does not hold the step');
+  await refusing.files([{name:'refused.pdf',size:5,arrayBuffer:async()=>Buffer.from('%PDF-')}]);
+  assert.match(refusing.problem,/could not be read/);assert.equal(refusing.valid(),false,'a file the server refused holds the step');}
  console.log('PASS shared source editor: explicit scope, mixed links, validation, draft/focus preservation, progress, no provider actions');
 })().catch(error=>{console.error(error);process.exitCode=1;});

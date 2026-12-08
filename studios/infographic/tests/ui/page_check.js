@@ -121,10 +121,12 @@ same(vm.runInContext('infographicCommands()', page).map(one => one.hint || ''),
   ['Working now', 'Working now', 'Needs attention', 'Saved', '']);
 page.running.clear();
 
-// A page lists only what it shows: on an infographic's own screen, Home's list is not shown,
-// so only the way to start is there.
+// Search and jump stays available across screens (Home, a project, or Settings).
 page.screen = 'project';
-same(vm.runInContext('infographicCommands()', page).map(one => [one.group, one.title]), [['Start', 'New infographic']]);
+same(vm.runInContext('infographicCommands()', page).map(one => [one.group, one.title]), [
+  ['Infographics', 'Synthetic chart'], ['Infographics', 'Busy chart'],
+  ['Infographics', 'Unreadable infographic'], ['Infographics', 'New chart'],
+  ['Start', 'New infographic']]);
 page.screen = 'home';
 
 // A story is one choice among peers: Use this story is a quiet button named for its story,

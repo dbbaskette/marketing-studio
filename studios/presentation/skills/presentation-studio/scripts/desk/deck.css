@@ -221,19 +221,6 @@
   }
 }
 
-@media (max-width: 52rem) {
-  .desk-layout > .desk-finish.desk-finish-sheet {
-    position: fixed;
-    inset: 0;
-    z-index: 40;
-    margin: 0;
-    border: 0;
-    border-radius: 0;
-    overflow-y: auto;
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-}
-
 /* The slide text waiting for approval: its boxes fill the column, and the question a typed
    change asks sits under its buttons. */
 .slide-text-review .fields > * + *,

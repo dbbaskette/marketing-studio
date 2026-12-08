@@ -351,17 +351,20 @@ class PageTests(AdoptCase):
         shots = self.run_page([
             {'responses': {'library-existing': found, 'library-adopt': done}},
             {'press': '#library-existing-preview'},
-            {'snapshot': 'preview', 'ids': ['library-existing-result']},
-            {'press': 'Add 5 to library', 'within': '#library-existing-result'},
-            {'snapshot': 'added', 'ids': ['library-existing-result'], 'read': ['#problem']},
+            {'snapshot': 'preview', 'ids': ['library-existing-result', 'library-existing-foot']},
+            {'press': 'Add 5 to library', 'within': '#library-existing-foot'},
+            {'snapshot': 'added', 'ids': ['library-existing-result', 'library-existing-foot'], 'read': ['#problem']},
         ])
         shown = shots['preview']['words']['library-existing-result']
+        foot_words = shots['preview']['words']['library-existing-foot']
         for words in ('Blog Studio', 'Workspace: ', 'Presentation Studio has no workspace',
                       'workspace at', 'is not there now', '5 items found: 5 new', 'Gateway guide',
                       'Blog · Blog Studio · Finished blog · Markdown', 'Markdown, Original',
-                      'Voice sample', 'Will be added', 'Add 5 to library', 'Cancel',
+                      'Voice sample', 'Will be added',
                       'Nothing is shared with your team'):
             self.assertIn(words, shown)
+        self.assertIn('Add 5 to library', foot_words)
+        self.assertIn('Cancel', foot_words)
         self.assertNotIn('not offered yet', shown)
         added = shots['added']
         self.assertEqual(added['requests'][-1]['sent'], {'signature': found['signature']})
@@ -375,14 +378,14 @@ class PageTests(AdoptCase):
             {'responses': {'library-existing': found,
                            'library-adopt': {'error': 'Something the preview offered changed.'}}},
             {'press': '#library-existing-preview'},
-            {'press': 'Add 5 to library', 'within': '#library-existing-result'},
-            {'snapshot': 'refused', 'ids': ['library-existing-result']},
+            {'press': 'Add 5 to library', 'within': '#library-existing-foot'},
+            {'snapshot': 'refused', 'ids': ['library-existing-result', 'library-existing-foot']},
         ])
         shown = shots['refused']['words']['library-existing-result']
         self.assertIn('5 items can be added. Nothing is added until you confirm.', shown)
         self.assertIn('Something the preview offered changed.', shown)
-        self.assertIn('Add 5 to library', shown)
-        self.assertNotIn('Adding…', shown)
+        self.assertIn('Add 5 to library', shots['refused']['words']['library-existing-foot'])
+        self.assertNotIn('Adding…', shots['refused']['words']['library-existing-foot'])
 
 
 if __name__ == '__main__':

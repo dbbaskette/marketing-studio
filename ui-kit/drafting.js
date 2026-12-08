@@ -291,7 +291,6 @@ const Drafting = (() => {
     static steps(names, index, complete, summaries, jump) {
       return names.map((name,i) => {
         const n = make('li',i === index ? 'is-current' : complete.has(i) ? 'is-complete' : '');
-        if (i === index) n.setAttribute('aria-current','step');
         const button = make('button','intake-step',(i + 1) + '. ' + name); button.type = 'button';
         button.dataset.key = 'intake-step-' + i;
         button.setAttribute('aria-label','Go to ' + name);
@@ -314,8 +313,6 @@ const Drafting = (() => {
       const go = make('button','button button-filled','Next'); go.type = 'submit'; go.dataset.key = 'continue';
       const keep = make('button','button button-quiet','Save and close'); keep.type = 'button'; keep.dataset.key = 'cancel';
       const discard = make('button','button button-quiet','Discard draft'); discard.type = 'button'; discard.dataset.key = 'intake-discard';
-      const confirmation = make('p','quiet','Discard only this unfinished form? Captured sources and existing projects are kept.'); confirmation.hidden = true;
-      let confirming = false;
       const current = () => Math.min(steps.length - 1,Math.max(0,Number(draft.step) || 0));
       const show = (index, focus = true) => {
         draft.step = index;
@@ -349,7 +346,7 @@ const Drafting = (() => {
       });
       keep.addEventListener('click',async () => {if(await this.keep(draft,false))close();});
       discard.addEventListener('click',async () => {
-        if(!confirming){confirming=true;confirmation.hidden=false;discard.textContent='Discard this draft';return;}
+        if(!await confirmInPlace(discard,{message:'Discard only this unfinished form? Captured sources and existing projects are kept.',action:'Discard this draft',keep:'Keep draft'}))return;
         if(await this.discard()){discarded();close();}
       });
       for(const name of ['input','change']) form.addEventListener(name,() => {
@@ -361,14 +358,14 @@ const Drafting = (() => {
             node.querySelector('.intake-step-mark').textContent = complete.has(index) ? '✓' : '';
           }
         }
-        if(!confirming && !draft.starting)this.queue(draft);
+        if(!draft.starting)this.queue(draft);
       });
-      form.append(progress,body,status,confirmation,add(make('div','bar create-foot'),back,go,keep,discard));
+      form.append(progress,body,status,add(make('div','bar create-foot'),back,go,keep,discard));
       // A press that changes the form without an input or change event is saved at once.
       // Back saves through show(), and opening a summary changes nothing that is kept.
       for(const control of form.querySelectorAll('button'))control.addEventListener('click',() => {
         if(['cancel','continue','intake-discard','intake-back'].includes(control.dataset.key))return;
-        if(!confirming && !draft.starting)this.keep(draft);
+        if(!draft.starting)this.keep(draft);
       });
       show(current(),false);
       this.status();
@@ -578,6 +575,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     const actions = make('div', 'bar');
     const ask = make('button', 'button', 'Ask for changes');
     const approve = make('button', 'button' + (toolbar ? '' : ' button-filled'), 'Approve text & design deck');
+    ask.type = approve.type = 'button';
     ask.dataset.key = 'slide-text-changes';
     approve.dataset.key = 'slide-text-approve';
     // Approve with a change still typed asks first: send it, or approve without it.
@@ -587,17 +585,18 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     pending.hidden = true;
     const sendFirst = make('button', 'button', 'Send these changes first');
     const without = make('button', 'button', 'Approve without them');
+    sendFirst.type = without.type = 'button';
     sendFirst.dataset.key = 'slide-text-send-first';
     without.dataset.key = 'slide-text-without';
     add(pending, make('p', '', 'You typed a change to the slide text. Send these changes first, or approve without them?'), add(make('div', 'bar'), sendFirst, without));
     const controls = [ask, approve, text, sendFirst, without];
-    let busy = false;
+    let busy = false, feedback = null;
     const off = (state) => { busy = state;for(const control of box.querySelectorAll('input,textarea,select,button'))control.disabled=state;for(const control of controls)control.disabled=state;if(!state){before.disabled=selected<=0;next.disabled=selected>=all().length-1;} };
     text.addEventListener('input', () => { onNote(text.value);remember();if (!text.value.trim()) pending.hidden = true; });
     async function decide(kind, typed = 'ask') {
       if (busy) return;
       if(persistence){await persistence.load();if(persistence.conflict||persistence.stale){persistence.status();return;}}
-      if (kind === 'changes' && !text.value.trim()) { problem.textContent = 'Say what should change in the slide text.'; text.focus(); return; }
+      if (kind === 'changes' && !text.value.trim()) { problem.textContent = 'Say what should change in the slide text.'; if (feedback) feedback.open = true; text.focus(); return; }
       if (kind === 'approve' && typed === 'ask' && text.value.trim()) {
         problem.textContent = ''; pending.hidden = false; sendFirst.focus();
         // Asked from the toolbar, the question is far down: it is brought to the middle, clear of
@@ -623,7 +622,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     sendFirst.addEventListener('click', () => decide('changes'));
     without.addEventListener('click', () => decide('approve', 'drop'));
     box.decide = decide;
-    const feedback=add(make('details','outline-notes'),make('summary','','Ask your assistant for slide-text changes'),field);feedback.open=Boolean(note);
+    feedback = add(make('details','outline-notes'),make('summary','','Ask your assistant for slide-text changes'),field); feedback.open=Boolean(note);
     add(box,navigation,position,items,feedback,earlier,saved,problem,add(actions,ask,approve),pending);
     drawSlide();
     if(persistence){
@@ -821,7 +820,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       while (start < end && /\s/.test(value[start])) start++; while (end > start && /\s/.test(value[end - 1])) end--;
       const text = value.slice(start, end), lead = value.length - value.replace(/^\s+/, '').length;
       if (!text || held.view.working || !a.canEdit(held)) { if (held.bar && !held.asking) held.bar.hidden = true; return; }
-      held.selection = { part, text, start: start - lead }; held.asking = false; k.barContent(held); held.bar.hidden = false;
+      held.selection = { part, text, start: start - lead }; held.selectionInput = input; held.asking = false; k.barContent(held); held.bar.hidden = false;
     };
     k.selectionBar = held => { const bar = make('div', 'desk-selection glass'); bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Change the selected text'); bar.hidden = true; held.bar = bar; k.barContent(held); return bar; };
     k.barContent = held => {
@@ -829,7 +828,18 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       const run = (action, instruction = '') => async control => { const chosen = held.selection; if (!chosen) return; await k.job(held, control, a.routes.selection, { part: chosen.part, text: chosen.text, start: chosen.start, action, ...(action === 'ask' ? { instruction } : {}) }, () => { held.selection = null; held.asking = false; }); };
       if (held.asking) {
         const box = make('input', 'input'); box.type = 'text'; box.maxLength = 2000; box.placeholder = 'What should change?'; box.setAttribute('aria-label', 'What should change in the selected text?');
-        bar.replaceChildren(box, a.ui.button('Go', async control => { const instruction = box.value.trim(); if (!instruction) { a.ui.notice('Say what to do with the passage.', true); return; } await run('ask', instruction)(control); }, 'filled'), a.ui.button('Cancel', () => { held.asking = false; bar.hidden = true; }));
+        const go = a.ui.button('Go', async control => { const instruction = box.value.trim(); if (!instruction) { a.ui.notice('Say what to do with the passage.', true); box.focus({ preventScroll: true }); return; } await run('ask', instruction)(control); }, 'filled');
+        const closeAsk = () => {
+          held.asking = false; bar.hidden = true;
+          if (held.selectionInput && held.selectionInput.isConnected !== false && typeof held.selectionInput.focus === 'function') held.selectionInput.focus({ preventScroll: true });
+        };
+        const cancel = a.ui.button('Cancel', closeAsk);
+        box.addEventListener('keydown', event => {
+          if (event.key === 'Enter') { event.preventDefault(); go.click(); }
+          else if (event.key === 'Escape') { event.preventDefault(); closeAsk(); }
+        });
+        bar.replaceChildren(box, go, cancel);
+        if (typeof box.focus === 'function') box.focus({ preventScroll: true });
         return;
       }
       bar.replaceChildren(...SELECTION.map(([action, label]) => a.ui.button(label, run(action))), a.ui.button('Ask…', () => { held.asking = true; k.barContent(held); }));
@@ -1007,13 +1017,20 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       if (tool.open) return tool.open(held);
       held.finish.tool = key; k.panelShow(held);
       if (tool.opened) return tool.opened(held, false);
+      const title = held.panel?.querySelector?.('.desk-finish-title');
+      if (title && typeof title.focus === 'function') { title.tabIndex = -1; title.focus({ preventScroll: true }); }
     };
     k.panel = held => {
       const f = held.finish, tool = f.tool ? k.tool(f.tool) : null;
       const panel = make('aside', 'desk-finish' + (a.ui.narrow() ? ' desk-finish-sheet' : '')); panel.setAttribute('aria-label', 'Finishing');
       const head = make('div', 'desk-finish-head glass');
-      if (tool) head.append(a.ui.button('All tools', () => { f.tool = null; k.panelShow(held); }));
-      head.append(make('h2', 'desk-finish-title', tool ? tool.name : 'Finishing'), a.ui.button('Close', () => k.finishClose(held)));
+      if (tool) head.append(a.ui.button('All tools', () => {
+        f.tool = null; k.panelShow(held);
+        const title = held.panel?.querySelector?.('.desk-finish-title');
+        if (title && typeof title.focus === 'function') { title.tabIndex = -1; title.focus({ preventScroll: true }); }
+      }));
+      const title = make('h2', 'desk-finish-title', tool ? tool.name : 'Finishing'); title.tabIndex = -1;
+      head.append(title, a.ui.button('Close', () => k.finishClose(held)));
       const body = make('div', 'desk-finish-body'); body.append(...(tool ? k.toolView(held, f.tool) : k.toolList(held)));
       panel.addEventListener('focusout', () => setTimeout(() => { if (held.panelStale && held.panel === panel) k.panelSync(held, true); }, 0));
       panel.hidden = !!held.panelUnder;  // Under a sheet opened from it, on a narrower screen.
@@ -1126,10 +1143,20 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
           compare = setTimeout(() => { compare = null; const next = k.sides(item.before, f.editing[item.id] ?? box.value); if (sides) sides.replaceWith(next); sides = next; }, DIFF_WAIT);
         });
         const use = a.ui.button('Apply this', control => k.apply(held, set, [{ id: item.id, after: f.editing[item.id] }], control), 'filled'); use.disabled = !editable;
-        card.append(box, add(make('div', 'bar'), use, a.ui.button('Cancel', () => { delete f.editing[item.id]; k.panelShow(held); })));
+        const cancelEdit = a.ui.button('Cancel', () => {
+          delete f.editing[item.id]; k.panelShow(held);
+          const editBtn = held.panel?.querySelector(`[data-item="${item.id}"] [data-action="edit"]`) || held.panel?.querySelector('.desk-finish-title');
+          if (editBtn && typeof editBtn.focus === 'function') editBtn.focus({ preventScroll: true });
+        });
+        card.append(box, add(make('div', 'bar'), use, cancelEdit));
         return card;
       }
-      const edit = a.ui.button(hasAfter ? 'Edit' : 'Fix the wording', () => { f.editing[item.id] = hasAfter ? item.after : item.before; k.panelShow(held); }); edit.disabled = !editable;
+      const edit = a.ui.button(hasAfter ? 'Edit' : 'Fix the wording', () => {
+        f.editing[item.id] = hasAfter ? item.after : item.before; k.panelShow(held);
+        const input = held.panel?.querySelector('#desk-edit-' + item.id);
+        if (input && typeof input.focus === 'function') input.focus({ preventScroll: true });
+      });
+      edit.dataset.action = 'edit'; edit.disabled = !editable;
       const apply = hasAfter ? a.ui.button(tool.groups ? 'Use this' : 'Apply', control => k.apply(held, set, [{ id: item.id }], control), 'filled') : null; if (apply) apply.disabled = !editable;
       const source = item.verdict && tool.source ? a.ui.button('Add a source', () => tool.source(held)) : null; if (source) source.disabled = !a.canEdit(held);
       card.append(add(make('div', 'bar'), apply, edit, source, skip));
@@ -1240,9 +1267,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       const fix = a.ui.button('Fix', control => k.job(held, control, a.routes.selection, { part: finding.part, text: finding.sentence, start: finding.start, action: 'fix', instruction: finding.fix })); fix.disabled = !a.canEdit(held) || !!held.view.working || !still;
       return add(card, said, add(make('div', 'bar'), fix), still ? null : make('p', 'quiet', 'This sentence changed since the check.'));
     };
-    // Where Finishing sits: a full-screen sheet on a phone, a drawer below 1100 pixels, else
-    // beside the draft.
-    k.floating = () => a.ui.narrow() || (typeof window === 'object' && typeof window.matchMedia === 'function' && !!window.matchMedia('(max-width: 1099px)').matches);
+    // Where Finishing sits: a full-screen sheet on a phone, a drawer below 68.75rem (1100px),
+    // else beside the draft.
+    k.floating = () => a.ui.narrow() || (typeof window === 'object' && typeof window.matchMedia === 'function' && !!window.matchMedia('(max-width: 68.749rem)').matches);
     k.layout = () => a.ui.narrow() ? 'phone' : k.floating() ? 'drawer' : 'wide';
 
     return k;

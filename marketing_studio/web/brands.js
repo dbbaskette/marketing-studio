@@ -14,11 +14,12 @@
     for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
     return node;
   }
+  const locked = (node, running) => { if (running) node.setAttribute('aria-disabled', 'true'); return node; };
   function button(label, kind, action) {
     const node = el('button', label, kind ? `button ${kind}` : 'button', {type: 'button'});
     node.dataset.action = label;
     node.addEventListener('click', async () => {
-      if (ctx.isBusy(node)) return;
+      if (ctx.isBusy(node) || node.getAttribute('aria-disabled') === 'true') return;
       const done = ctx.busy(node, `${label}…`);
       try { await action(node); } catch (error) { ctx.problem(error); } finally { done(); }
     });
@@ -82,11 +83,15 @@
     parts.push(card('Brand packs', packTable(listed.packs)), card('Icon libraries', libraryTable(listed.libraries)));
     const unshared = [...listed.packs, ...listed.libraries].filter(item => item.unshared).length;
     if (listed.team && listed.push?.commits) {
-      parts.push(card('Not pushed yet', el('p', `${unshared === 1 ? 'One saved brand or library is' : `${unshared} saved brands and libraries are`} committed on this computer and not in the brands repository yet.`),
-        pushOffer(listed.push)));
+      const pushNode = card('Not pushed yet', el('p', `${unshared === 1 ? 'One saved brand or library is' : `${unshared} saved brands and libraries are`} committed on this computer and not in the brands repository yet.`),
+        pushOffer(listed.push));
+      pushNode.classList.add('brand-push');
+      parts.push(pushNode);
     }
     parts.push(el('p', `Kept in ${listed.where}. ${listed.skill.name} ${listed.skill.version || ''} reads them.`, 'quiet'));
     body().replaceChildren(...parts);
+    const heading = parts[0].querySelector('h2');
+    if (heading && !body().contains(document.activeElement)) { heading.tabIndex = -1; heading.focus({preventScroll: true}); }
   }
   function checkCell(check) {
     const cell = el('td');
@@ -103,6 +108,11 @@
     for (const name of heads) line.append(el('th', name, '', {scope: 'col'}));
     head.append(line);
     const rowsNode = el('tbody');
+    for (const row of rows) {
+      [...row.children].forEach((cell, index) => {
+        if (cell.tagName === 'TD' && heads[index] && !cell.hasAttribute('data-label')) cell.dataset.label = heads[index];
+      });
+    }
     rowsNode.append(...rows);
     node.append(head, rowsNode);
     const scroll = el('div', '', 'brand-table', {tabindex: '0', role: 'region', 'aria-label': caption});
@@ -217,12 +227,14 @@
     }
     if (result?.report) {
       const more = el('details', '', 'brand-lines');
+      more.dataset.key = 'rebrand-report';
       more.append(el('summary', 'Show the report'), el('pre', result.report, 'brand-code'));
       if (result.reportPath) more.append(el('p', `Kept on this computer at ${result.reportPath}${result.reportWhole ? '' : ', where it is longer than shown here'}.`, 'field-hint quiet'));
       shown.push(more);
     }
     if (job.lines.length > 1) {
       const more = el('details', '', 'brand-lines');
+      more.dataset.key = 'rebrand-lines';
       more.append(el('summary', 'Show activity'));
       const list = el('ol', '', 'quiet');
       for (const line of job.lines) list.append(el('li', line));
@@ -332,7 +344,7 @@
   // happen, the action, and Keep it, which has the focus and gives it back to the control.
   // One question at a time: asking another first answers the open one with Keep it.
   let asking = null;
-  function ask(control, message, action) {
+  function ask(control, message, action, {keepControl = false, returnFocus = null} = {}) {
     if (asking) asking();
     return new Promise(resolve => {
       const row = control.closest('.bar') || control;
@@ -341,14 +353,16 @@
       const go = el('button', action, 'button button-danger', {type: 'button'}), out = el('button', 'Keep it', 'button button-quiet', {type: 'button'});
       box.append(el('p', message, '', {role: 'status'}), bar(go, out));
       const wasHidden = control.hidden;
+      const focusBack = returnFocus || control;
       let answered = false;
       // `refocus` false when another question takes over: the focus is that one's.
       const done = (answer, refocus = true) => {
         if (answered) return;
         answered = true;
         if (asking === stale) asking = null;
-        box.remove(); control.hidden = wasHidden;
-        if (!answer && refocus) control.focus({preventScroll: true});
+        box.remove();
+        if (!keepControl) control.hidden = wasHidden;
+        if (!answer && refocus) focusBack?.focus({preventScroll: true});
         resolve(answer);
       };
       const stale = () => done(false, false);
@@ -357,7 +371,7 @@
       out.addEventListener('click', () => done(false));
       box.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); done(false); } });
       row.after(box);
-      control.hidden = true;
+      if (!keepControl) control.hidden = true;
       out.focus({preventScroll: true});
     });
   }
@@ -380,6 +394,8 @@
     const sheet = $('#brands-sheet');
     $('#brands-sheet-title').textContent = kind === 'brand' ? 'New brand' : 'New icon library';
     $('#brands-new-kind').hidden = kind !== 'library';
+    const problemNode = $('#brands-sheet-problem');
+    if (problemNode) { problemNode.hidden = true; problemNode.textContent = ''; }
     $('#brands-sheet-form').reset();
     sheet.returnTo = opener;
     sheet.showModal();
@@ -422,17 +438,23 @@
     forget();
     const scroll = window.scrollY;
     const sameWork = body().dataset.work === work.key;
+    const detailKey = node => node.dataset.key || node.querySelector('summary')?.textContent || '';
     const drafts = sameWork ? [...body().querySelectorAll('textarea[id], input[id]:not([type=file]), select[id]')]
-      .filter(node => node.id !== `brand-part-${work.key}-${savedPart}` && (node.tagName === 'SELECT' || node.value !== node.defaultValue))
-      .map(node => ({id: node.id, value: node.value, start: node.selectionStart, end: node.selectionEnd})) : [];
+      .filter(node => node.id !== `brand-part-${work.key}-${savedPart}`
+        && (node.type === 'checkbox' ? node.checked !== node.defaultChecked : node.tagName === 'SELECT' || node.value !== node.defaultValue))
+      .map(node => node.type === 'checkbox'
+        ? {id: node.id, checkbox: true, checked: node.checked}
+        : {id: node.id, value: node.value, start: node.selectionStart, end: node.selectionEnd}) : [];
     const active = sameWork ? document.activeElement : null;
     const focusId = active?.id;
     const focusPart = active?.closest('[data-part]')?.dataset.part;
     const focusButton = active?.tagName === 'BUTTON' ? active.dataset.action : null;
-    const opened = sameWork ? [...body().querySelectorAll('details[open]')].map(node => node.querySelector('summary')?.textContent) : [];
+    const opened = sameWork ? [...body().querySelectorAll('details[open]')].map(detailKey) : [];
     const parts = [];
     const head = el('div', '', 'intro');
-    head.append(el('h2', work.name, 'large-title'),
+    const heading = el('h2', work.name, 'large-title');
+    heading.tabIndex = -1;
+    head.append(heading,
       el('p', `${work.update ? 'Updating the' : 'A new'} ${words[work.kind]}, ${work.id}${work.kind === 'library' ? `, ${work.libraryKind}` : ''}. Changes stay in this working copy until you save.`, 'lede'));
     parts.push(head);
     const names = work.kind === 'library' ? ['1. Sources', '2. Extract', '3. Save'] : ['1. Sources', '2. Extract', '3. Review', '4. Save'];
@@ -453,22 +475,24 @@
     for (const draft of drafts) {
       const node = document.getElementById(draft.id);
       if (!node) continue;
+      if (draft.checkbox) { node.checked = draft.checked; continue; }
       if (node.tagName === 'SELECT' && ![...node.options].some(option => option.value === draft.value)) continue;
       node.value = draft.value;
       if (draft.start !== null && node.setSelectionRange) node.setSelectionRange(draft.start, draft.end);
     }
-    for (const detail of body().querySelectorAll('details')) if (opened.includes(detail.querySelector('summary')?.textContent)) detail.open = true;
+    for (const detail of body().querySelectorAll('details')) if (opened.includes(detailKey(detail))) detail.open = true;
     let focus = focusId ? document.getElementById(focusId) : null;
     if (!focus && focusButton) focus = [...body().querySelectorAll('button')].find(node => node.dataset.action === focusButton && (!focusPart || node.closest('[data-part]')?.dataset.part === focusPart));
     if (!focus && focusPart) focus = body().querySelector(`[data-part="${focusPart}"] button`);
+    if (!focus && !sameWork) focus = heading;
     focus?.focus({preventScroll: true});
     window.scrollTo(0, scroll);
     if (work.task?.state === 'running') timer = setTimeout(() => refresh(work.key), 1500);
   }
-  // `old` gives way to `next`, which keeps each disclosure open or shut (by its summary), how
+  // `old` gives way to `next`, which keeps each disclosure open or shut (by its key or summary), how
   // far its lists were scrolled, and the focused button (by its action).
   function swap(old, next) {
-    const named = node => node.querySelector('summary')?.textContent || '';
+    const named = node => node.dataset.key || node.querySelector('summary')?.textContent || '';
     const shut = new Map([...old.querySelectorAll('details')].map(node => [named(node), node.open]));
     const scrolled = new Map([...old.querySelectorAll('details')].map(node => [named(node), node.querySelector('ol')?.scrollTop || 0]));
     const active = old.contains(document.activeElement) ? document.activeElement.dataset.action : null;
@@ -506,6 +530,7 @@
     if (task.detail) node.append(el('p', task.detail, task.state === 'failed' ? 'paper callout' : 'quiet'));
     if (task.lines.length > 1) {
       const more = el('details', '', 'brand-lines');
+      more.dataset.key = 'task-lines';
       more.append(el('summary', 'Show activity'));
       const list = el('ol', '', 'quiet');
       for (const line of task.lines) list.append(el('li', line));
@@ -545,19 +570,30 @@
     node.append(field, bar(button('Add to sources', '', async () => {
       const files = [...input.files];
       if (!files.length) { input.focus(); throw new Error('Choose the files to add first.'); }
-      let latest = null, waiting = 0;
+      let latest = null, waiting = 0, added = 0;
+      const failed = [];
       for (const chosen of files) {
-        const content = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
-          reader.onerror = () => reject(new Error(`${chosen.name} could not be read.`));
-          reader.readAsDataURL(chosen);
-        });
-        const answer = await ctx.api('brand-source', {key: work.key, name: chosen.name, content});
-        latest = answer.work; if (answer.clash) waiting++;
+        if (chosen.size > 40_000_000) {
+          failed.push(`${chosen.name}: it is larger than 40 MB.`);
+          continue;
+        }
+        try {
+          const content = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+            reader.onerror = () => reject(new Error(`${chosen.name} could not be read.`));
+            reader.readAsDataURL(chosen);
+          });
+          const answer = await ctx.api('brand-source', {key: work.key, name: chosen.name, content});
+          latest = answer.work; if (answer.clash) waiting++; else added++;
+        } catch (error) {
+          failed.push(`${chosen.name}: ${error.message}`);
+        }
       }
-      ctx.inform(`Added ${files.length - waiting} of ${files.length} file${files.length === 1 ? '' : 's'}${waiting ? `; ${waiting} wait${waiting === 1 ? 's' : ''} for your choice` : ''}.`);
-      render(latest);
+      if (!failed.length) input.value = '';
+      if (latest) render(latest);
+      if (added || waiting) ctx.inform(`Added ${added} of ${files.length} file${files.length === 1 ? '' : 's'}${waiting ? `; ${waiting} wait${waiting === 1 ? 's' : ''} for your choice` : ''}.`);
+      if (failed.length) throw new Error(failed.join(' '));
     })));
     return node;
   }
@@ -573,9 +609,9 @@
     const running = work.task?.state === 'running';
     if (work.kind === 'library') {
       node.append(el('p', 'Harness Brand’s pack icons makes the library from the sources and draws a contact sheet. An icon that cannot be used is left out and named.', 'quiet'));
-      node.append(bar(button(work.extracted ? 'Extract again' : 'Extract', work.extracted ? '' : 'button-filled', async () => {
+      node.append(bar(locked(button(work.extracted ? 'Extract again' : 'Extract', work.extracted ? '' : 'button-filled', async () => {
         if (running) return; render(await ctx.api('brand-extract', {key: work.key}));
-      })));
+      }), running)));
       if (work.extracted) node.append(...libraryResults(work));
       return node;
     }
@@ -595,9 +631,10 @@
     choices.templates.forEach((template, index) => {
       const field = el('div', '', 'field');
       const id = `brand-variant-${work.key}-${index}`;
+      const useId = `${id}-use`;
       const input = el('input', '', 'input input-typed', {id, value: template.variant, maxlength: '31', autocomplete: 'off', spellcheck: 'false'});
-      const use = el('input', '', '', {type: 'checkbox', checked: ''});
-      const check = el('label', '', 'check');
+      const use = el('input', '', '', {type: 'checkbox', id: useId, checked: ''});
+      const check = el('label', '', 'check', {for: useId});
       check.append(use, el('span', `Measure ${template.source}`));
       field.append(check, el('label', `Variant for ${template.source}`, 'field-label', {for: id}), input);
       variants.push({source: template.source, input, use});
@@ -609,20 +646,21 @@
       const set = el('fieldset', '', 'research-choices');
       set.append(el('legend', 'Icon libraries the brand uses', 'field-label'));
       libraries = choices.libraries.map(id => {
-        const box = el('input', '', '', {type: 'checkbox', value: id});
-        const label = el('label', '', 'check'); label.append(box, el('span', id)); set.append(label);
+        const libId = `brand-library-${work.key}-${id}`;
+        const box = el('input', '', '', {type: 'checkbox', id: libId, value: id});
+        const label = el('label', '', 'check', {for: libId}); label.append(box, el('span', id)); set.append(label);
         return box;
       });
       node.append(set);
     }
     if (!choices.templates.length) node.append(el('p', 'No PowerPoint template among the sources: the pack will be for writing only, without slides.', 'field-hint quiet'));
-    node.append(bar(button(work.extracted ? 'Extract again' : 'Extract', work.extracted ? '' : 'button-filled', async () => {
+    node.append(bar(locked(button(work.extracted ? 'Extract again' : 'Extract', work.extracted ? '' : 'button-filled', async () => {
       if (running) return;
       const sent = {key: work.key, tokens: exportSelect.value || null,
                     templates: variants.filter(item => item.use.checked).map(item => ({source: item.source, variant: item.input.value.trim()})),
                     icons: libraries.filter(box => box.checked).map(box => box.value)};
       render(await ctx.api('brand-extract', sent));
-    })));
+    }), running)));
     if (work.extracted || work.tokens) node.append(...brandResults(work));
     return node;
   }
@@ -632,6 +670,7 @@
     shown.push(el('p', `${found.icons} ${found.kind} icon${found.icons === 1 ? '' : 's'} in the library.`, 'row-title'));
     if (found.skipped.length) {
       const more = el('details', '', 'brand-lines');
+      more.dataset.key = 'library-skipped';
       more.append(el('summary', `Left out: ${found.skipped.length}`));
       const list = el('ul');
       for (const left of found.skipped) list.append(el('li', `${left.source}: ${left.file}: ${left.reason}`));
@@ -709,9 +748,9 @@
     intro.append(el('p', work.update
       ? `Only the parts that differ from the current pack wait for you. ${agent} can propose new versions from the sources; you accept, edit or send back each part.`
       : `${agent} proposes each part from the sources, following Harness Brand’s guide to building a pack. You accept, edit or send back each part. It may write only these judgement files.`, 'quiet'));
-    intro.append(bar(button(`Ask ${agent} for every part`, work.parts.some(p => p.by === 'assistant') ? '' : 'button-filled', async () => {
+    intro.append(bar(locked(button(`Ask ${agent} for every part`, work.parts.some(p => p.by === 'assistant') ? '' : 'button-filled', async () => {
       if (running) return; render(await ctx.api('brand-interpret', {key: work.key}));
-    })));
+    }), running)));
     if (work.notes?.length) {
       const notes = el('div', '', 'paper callout');
       notes.append(el('p', 'Where the sources disagree', 'row-title'));
@@ -732,6 +771,7 @@
     node.append(top, el('p', `${part.file}, ${part.by === 'you' ? 'as you edited it' : part.by === 'assistant' ? `as ${ctx.agent()} proposed it` : part.by === 'draft' ? 'as pack scaffold drafted it' : 'as the current pack has it'}.`, 'field-hint quiet'));
     if (part.state === 'unchanged') {
       const more = el('details', '', 'brand-lines');
+      more.dataset.key = `part-${part.id}-show`;
       more.append(el('summary', 'Show it'), el('pre', part.content, 'brand-code'));
       node.append(more);
       return node;
@@ -751,6 +791,7 @@
     }
     if (part.quotes.length) {
       const more = el('details', '', 'brand-lines');
+      more.dataset.key = `part-${part.id}-quotes`;
       more.append(el('summary', `Where each rule comes from (${part.quotes.length})`));
       const list = el('ul');
       for (const quote of part.quotes) list.append(el('li', `${quote.rule || ''} — ${quote.source || 'no source given'}`));
@@ -759,6 +800,7 @@
     }
     if (part.current !== null && part.current !== undefined) {
       const before = el('details', '', 'brand-lines');
+      before.dataset.key = `part-${part.id}-current`;
       before.append(el('summary', 'The current pack’s version'), el('pre', part.current, 'brand-code'));
       node.append(before);
     }
@@ -771,15 +813,16 @@
     node.append(field);
     const noteId = `${id}-note`;
     const back = el('details', '', 'brand-lines');
+    back.dataset.key = `part-${part.id}-note`;
     const note = el('textarea', '', 'input', {id: noteId, rows: '3', maxlength: '4000'});
     back.append(el('summary', 'Send back with a note'));
     const noteField = el('div', '', 'field');
     noteField.append(el('label', 'What should change', 'field-label', {for: noteId}), note);
-    back.append(noteField, bar(button('Send back', '', async () => {
+    back.append(noteField, bar(locked(button('Send back', '', async () => {
       if (running) return;
       if (!note.value.trim()) { note.focus(); throw new Error('Say in the note what should change.'); }
       render(await ctx.api('brand-interpret', {key: work.key, part: part.id, note: note.value.trim()}));
-    })));
+    }), running)));
     node.append(bar(
       part.state === 'review' ? button('Accept', 'button-filled', async () => {
         if (text.value !== text.defaultValue) throw new Error('Save your edit of this part before accepting it.');
@@ -817,7 +860,13 @@
       ctx.inform(saved.committed ? `Saved: ${saved.message}.` : `Saved ${saved.name}; nothing had changed, so there was nothing to commit.`);
       pending = saved.push || null;
       await showList();
-      if (pending && pending.commits) body().prepend(card('Push to the brands repository?', el('p', pushWords(pending)), pushOffer(pending)));
+      if (pending && pending.commits) {
+        body().querySelector('.brand-push')?.remove();
+        const offer = card('Push to the brands repository?', pushOffer(pending));
+        offer.classList.add('brand-push');
+        const intro = body().querySelector('.intro');
+        if (intro) intro.after(offer); else body().prepend(offer);
+      }
     }), button('Discard', 'button-quiet', node => discard(work, node))));
     return node;
   }
@@ -837,31 +886,53 @@
   }
 
   // --- wiring --------------------------------------------------------------------------
-  let wired = false;
+  let wired = false, sheetBusy = false;
+  function hasUnsaved() {
+    return key !== null && [...body().querySelectorAll('.brand-part textarea[id]:not([maxlength])')].some(node => node.value !== node.defaultValue);
+  }
   function wire() {
     if (wired) return; wired = true;
-    $('#brands-back').addEventListener('click', () => showList().catch(error => ctx.problem(error)));
+    $('#brands-back').addEventListener('click', async () => {
+      try {
+        if (hasUnsaved()) {
+          const anchor = body().firstElementChild;
+          if (anchor && !await ask(anchor, 'Leave this working copy without saving your part edits?', 'Leave without saving', {keepControl: true, returnFocus: $('#brands-back')})) return;
+        }
+        await showList();
+      } catch (error) { ctx.problem(error); }
+    });
     $('#brands-new').addEventListener('click', () => openSheet('brand', $('#brands-new')));
     $('#brands-new-library').addEventListener('click', () => openSheet('library', $('#brands-new-library')));
     const sheet = $('#brands-sheet'), name = $('#brands-new-name'), id = $('#brands-new-id');
     let typed = false;
     name.addEventListener('input', () => { if (!typed) id.value = slug(name.value); });
     id.addEventListener('input', () => { typed = Boolean(id.value); });
-    for (const close of ['#brands-sheet-close', '#brands-sheet-cancel']) $(close).addEventListener('click', () => sheet.close());
-    sheet.addEventListener('close', () => { typed = false; const back = sheet.returnTo; if (back && !back.hidden) back.focus(); });
+    sheet.addEventListener('cancel', event => { if (sheetBusy) event.preventDefault(); });
+    for (const close of ['#brands-sheet-close', '#brands-sheet-cancel']) $(close).addEventListener('click', () => { if (!sheetBusy) sheet.close(); });
+    sheet.addEventListener('close', () => { typed = false; const back = sheet.returnTo; sheet.returnTo = null; if (!key && back && !back.hidden) back.focus(); });
     $('#brands-sheet-form').addEventListener('submit', async event => {
       event.preventDefault();
-      const submit = $('#brands-sheet-start');
-      if (ctx.isBusy(submit)) return;
+      const submit = $('#brands-sheet-start'), problemNode = $('#brands-sheet-problem');
+      if (sheetBusy || ctx.isBusy(submit)) return;
+      if (problemNode) { problemNode.hidden = true; problemNode.textContent = ''; }
+      sheetBusy = true;
       const done = ctx.busy(submit, 'Starting…');
       try {
         const kind = sheetKind === 'library' ? 'library' : 'brand';
         const libraryKind = kind === 'library' ? $('#brands-sheet-form').elements.kind.value : null;
         const work = await ctx.api('brand-start', {kind, id: id.value.trim(), name: name.value.trim(), libraryKind});
+        key = work.key;
         sheet.close();
         await openWork(work.key, work);
-      } catch (error) { ctx.problem(error); }
-      finally { done(); }
+      } catch (error) {
+        if (problemNode) {
+          problemNode.textContent = error.message;
+          problemNode.hidden = false;
+          problemNode.tabIndex = -1;
+          problemNode.focus({preventScroll: true});
+        } else ctx.problem(error);
+      }
+      finally { sheetBusy = false; done(); }
     });
   }
 
@@ -871,6 +942,7 @@
       const again = key ? openWork(key) : showList();
       again.catch(error => { ctx.problem(error); if (key) { key = null; showList().catch(() => {}); } });
     },
+    hasUnsaved,
     leave() { clearTimeout(timer); clearTimeout(rebrandTimer); forget(); lastBasis = null; },
   };
 })();
