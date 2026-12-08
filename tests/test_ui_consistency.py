@@ -392,8 +392,7 @@ class SharedLookTests(unittest.TestCase):
                 self.assertIn('aria-hidden="true"', backdrop)
                 untyped = [tag for tag in re.findall(r'<button\b[^>]*>', html) if 'type=' not in tag]
                 self.assertEqual(untyped, [])
-                if page != APP_PAGES[0]:
-                    self.assertIn('<noscript>', html)
+                self.assertIn('<noscript>', html)
 
     def test_blog_studio_announces_a_summary_not_its_whole_table(self):
         # A live region around the whole results table read every row again on each change.

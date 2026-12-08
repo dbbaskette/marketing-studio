@@ -116,12 +116,28 @@ const StudioActivity = (() => {
       held = null;
     }
     if (!held) {
-      held = {started, lines: [], count: 0, start: 0, list: make('ol', 'activity-lines'), scroll: 0, loading: false};
+      held = {started, lines: [], count: 0, start: 0, list: make('ol', 'activity-lines'), status: null, scroll: 0, loading: false, problem: '', onRetry: null};
       held.key = key;
       held.list.addEventListener('scroll', () => { held.scroll = held.list.scrollTop; });
       jobs.set(key, held);
     }
     return held;
+  }
+
+  function syncHeldStatus(held) {
+    if (!held.status) { held.status = make('div', 'activity-live-status'); }
+    if (held.problem) {
+      const prob = make('p', 'problem', held.problem); prob.setAttribute('role', 'alert');
+      const retry = make('button', 'button button-quiet', 'Try again'); retry.type = 'button';
+      retry.addEventListener('click', () => { held.problem = ''; if (held.onRetry) held.onRetry(); });
+      held.status.replaceChildren(prob, retry); held.status.hidden = false;
+    } else if (held.loading && !held.lines.length) {
+      held.status.replaceChildren(make('p', 'quiet', 'Reading what it did…'));
+      held.status.hidden = false;
+    } else {
+      held.status.replaceChildren(); held.status.hidden = true;
+    }
+    return held.status;
   }
 
   function took(held, found) {
@@ -148,7 +164,8 @@ const StudioActivity = (() => {
 
   async function fetchLines(held, worker, load) {
     if (held.loading || !load) return;
-    held.loading = true;
+    held.loading = true; held.problem = '';
+    syncHeldStatus(held);
     try {
       const found = await load(worker.id, held.count);
       if (jobs.get(held.key) === held) took(held, found);   // not for a try since let go
@@ -156,6 +173,7 @@ const StudioActivity = (() => {
       held.problem = (failure && failure.message) || 'What it did could not be read.';
     } finally {
       held.loading = false;
+      syncHeldStatus(held);
     }
   }
 
@@ -180,9 +198,10 @@ const StudioActivity = (() => {
     }
     const held = heldLines(scopeOf(load) + '\n' + (worker.id || worker.label), worker.started_at || null, count);
     held.label = worker.label || 'An assistant job';
-    const ask = () => { if (count > held.count) fetchLines(held, worker, load); };
+    const ask = () => { if (count > held.count || held.problem) fetchLines(held, worker, load); };
+    held.onRetry = () => fetchLines(held, worker, load);
     const shown = disclosure('activity-more', key, 'Show activity (' + steps(count) + ')', ask);
-    shown.append(held.list);
+    shown.append(syncHeldStatus(held), held.list);
     if (held.start > 0) shown.append(make('p', 'quiet activity-note', 'Showing the latest '
       + held.lines.length + '. The Activity log keeps them when the job ends.'));
     if (shown.open) {
@@ -261,7 +280,14 @@ const StudioActivity = (() => {
       parts.push(lines.length ? lineList(lines) : make('p', 'quiet', 'It said nothing it did.'));
       if (given.dropped) parts.push(make('p', 'quiet activity-note', given.dropped + ' earlier steps are not kept.'));
     } else if (held.problem) {
-      parts.push(make('p', 'problem', held.problem));
+      const prob = make('p', 'problem', held.problem);
+      prob.setAttribute('role', 'alert');
+      parts.push(prob);
+      const again = make('button', 'button button-quiet', 'Try again');
+      again.type = 'button';
+      again.dataset.key = 'activity-entry-retry-' + (entry.id || entry.ended_at);
+      again.addEventListener('click', () => { readEntry(body, entry, logKey); });
+      parts.push(again);
     } else {
       parts.push(make('p', 'quiet', 'Reading what it did…'));
     }
@@ -273,7 +299,8 @@ const StudioActivity = (() => {
     const key = logKey + ' ' + entry.id;
     const held = entries.get(key) || {};
     if (entry.lines !== undefined || held.lines || held.loading || !kept || !kept.entry) return;
-    held.loading = true; entries.set(key, held);
+    held.loading = true; held.problem = ''; entries.set(key, held);
+    entryBody(body, entry, logKey);
     try {
       const found = await kept.entry(entry.id);
       held.lines = array(found && found.lines); held.dropped = found && found.dropped; held.problem = '';
@@ -281,7 +308,12 @@ const StudioActivity = (() => {
       held.problem = (failure && failure.message) || 'What it did could not be read.';
     } finally {
       held.loading = false;
-      entryBody(body, entry, logKey);
+      const entryId = String(entry.id || entry.ended_at);
+      const targets = new Set([body]);
+      for (const node of document.querySelectorAll('.activity-entry-body')) {
+        if (node.dataset && node.dataset.log === logKey && node.dataset.entry === entryId) targets.add(node);
+      }
+      for (const node of targets) entryBody(node, entry, logKey);
     }
   }
 
@@ -290,6 +322,8 @@ const StudioActivity = (() => {
     const count = Number.isInteger(entry.steps) ? entry.steps : array(entry.lines).length;
     const times = [clock(entry.started_at, false), clock(entry.ended_at, false)].filter(Boolean);
     const body = make('div', 'activity-entry-body');
+    body.dataset.log = logKey;
+    body.dataset.entry = String(entry.id || entry.ended_at);
     const node = disclosure('activity-entry-lines', 'activity-log ' + (entry.id || entry.ended_at), '',
       () => readEntry(body, entry, logKey));
     const head = node.querySelector('summary');
@@ -334,10 +368,11 @@ const StudioActivity = (() => {
     } else {
       parts.push(make('p', 'activity-empty', view.empty || 'No activity recorded yet.'));
     }
-    const refresh = make('button', 'button button-quiet', 'Refresh');
+    const refresh = make('button', 'button button-quiet', kept.loading ? 'Refreshing…' : 'Refresh');
     refresh.type = 'button';
     refresh.dataset.key = key + ' refresh';
-    refresh.addEventListener('click', () => read(key, true));
+    if (kept.loading) refresh.setAttribute('aria-disabled', 'true');
+    refresh.addEventListener('click', () => { if (!kept.loading) read(key, true); });
     parts.push(add(make('div', 'bar'), refresh));
     // Redrawn in place: the control that had the focus has it again.
     const active = document.activeElement;
@@ -382,6 +417,7 @@ const StudioActivity = (() => {
     if (!kept || kept.loading) return;
     if (!fresh && kept.view && Date.now() - kept.at < STALE) return;
     kept.loading = true;
+    paint(key);
     try {
       kept.view = await kept.load();
       kept.problem = '';

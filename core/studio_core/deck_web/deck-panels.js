@@ -71,16 +71,23 @@
       option.dataset.look = look.id;
       option.dataset.key = 'look-' + look.id;
       const named = make('span', 'deck-look-name', look.name);
+      const described = [];
       if (look.id === spec.defaultId) {
         // Said with the look's name, which its label alone would leave out.
         const marked = make('span', 'quiet', ' · the brand’s default');
         marked.id = 'look-default-' + scope;
-        option.setAttribute('aria-describedby', marked.id);
+        described.push(marked.id);
         named.append(marked);
       }
       option.append(named);
       if (spec.picture) option.append(spec.picture(look.number, look.name));
-      if (look.useWhen) option.append(make('span', 'quiet deck-look-use', look.useWhen));
+      if (look.useWhen) {
+        const use = make('span', 'quiet deck-look-use', look.useWhen);
+        use.id = 'look-use-' + scope + '-' + index;
+        described.push(use.id);
+        option.append(use);
+      }
+      if (described.length) option.setAttribute('aria-describedby', described.join(' '));
       option.addEventListener('click', () => pick(look.id));
       option.addEventListener('keydown', (event) => {
         const by = KEYS[event.key];

@@ -171,7 +171,7 @@ async function api(path, body) {
     const failure = new Error(`This page has lost touch with ${product}, so it cannot read or save anything. Run ${standalone ? 'the studio command' : 'marketing-studio'} again in your terminal and use the new link.`);
     failure.where = where; throw failure;
   }
-  const result = await response.json();
+  const result = await response.json().catch(() => ({}));
   if (!response.ok) {
     // The refusal's other words, such as which settings conflict, stay with it.
     const failure = new Error(result.error || 'This request could not be completed.');
@@ -194,6 +194,7 @@ function stateLine(kind, text) {
   mark.dataset.state = kind; mark.setAttribute('aria-hidden', 'true');
   node.append(mark, element('span', text)); return node;
 }
+let announceTimer = null;
 function show(next) {
   window.scrollTo(0, 0);
   const previousView=view;
@@ -205,6 +206,7 @@ function show(next) {
   if(view==='home'&&previousView!=='home'&&snapshot)void refreshHomeStatus();
   // Leaving the form keeps what was typed on it; say so, since nothing was saved.
   if (previousView === 'settings' && view !== 'settings' && unsaved()) inform('Your shared settings changes are not saved yet. They stay on the Shared settings page until you save or reload.');
+  if (previousView === 'brands' && view !== 'brands' && window.StudioBrands?.hasUnsaved?.()) inform('Your brand changes are not saved yet. Reopen Brands to save them.');
   if (view === 'computer' && snapshot?.computer) renderComputer(snapshot.computer);
   if (view === 'library') void openLibrary();
   if (view === 'brands') void openBrands(); else window.StudioBrands?.leave();
@@ -264,7 +266,8 @@ function show(next) {
   // As in every studio, focus moves to the toolbar title. The step is announced.
   if (snapshot) $('#view-title').focus({preventScroll: true});
   // A moment after the focus move, so a screen reader does not drop it behind the title.
-  setTimeout(() => { $('#announce').textContent = setup ? `Step ${step + 1} of 3: ${labels[step]}` : ''; }, 150);
+  clearTimeout(announceTimer);
+  if (setup) announceTimer = setTimeout(() => { if (setup) $('#announce').textContent = `Step ${step + 1} of 3: ${labels[step]}`; }, 150);
 }
 // What Save says on this step: Continue, Finish setup, or Save settings.
 function saveWords() {
@@ -316,11 +319,12 @@ function renderCatalogStatus(result) {
     ? `${result.source}. Reference choices; availability depends on your account.`
     : `${result.source}. You can also enter a model ID.`);
 }
+let finishModelsBusy = null;
 async function loadModels(refresh = false) {
   const agent = form.elements['assistant.agent'].value;
   if (!refresh && catalogs[agent]) { renderCatalogStatus(catalogs[agent]); return; }
   const request = ++modelRequest;
-  $('#refresh-models').disabled = true;
+  if (!finishModelsBusy) finishModelsBusy = busy($('#refresh-models'), refresh ? 'Refreshing…' : 'Loading…');
   $('#model-catalog-status').textContent = 'Loading model choices… You can keep working.';
   try {
     const result = await api(refresh ? 'models' : `models?agent=${encodeURIComponent(agent)}`, refresh ? {agent} : undefined);
@@ -331,7 +335,9 @@ async function loadModels(refresh = false) {
   } catch (error) {
     if (request !== modelRequest) return;
     $('#model-catalog-status').textContent = 'Model choices could not be loaded. Your selections are kept; use Enter a model ID or Refresh models.';
-  } finally { if (request === modelRequest) $('#refresh-models').disabled = false; }
+  } finally {
+    if (request === modelRequest) { finishModelsBusy?.(); finishModelsBusy = null; }
+  }
 }
 function validateModelChoices() {
   for (const picker of modelPickers.values()) {
@@ -339,7 +345,7 @@ function validateModelChoices() {
     if (name.startsWith('models.') && (form.elements['models.mode'].value !== 'by_task'
       || form.elements[name.replace(/model$/, 'selection')].value !== 'explicit')) continue;
     const model = catalogModel(picker.input.value), effort = form.elements[name.replace(/model$/, 'effort')].value;
-    if (model && effort && !model.levels.includes(effort)) throw new Error(`Choose a supported reasoning level for ${picker.title}, or use the assistant’s default.`);
+    if (model && effort && !model.levels.includes(effort)) throw fieldProblem(name.replace(/model$/, 'effort'), `Choose a supported reasoning level for ${picker.title}, or use the assistant’s default.`);
   }
 }
 
@@ -415,7 +421,7 @@ function goToPart(id) {
   const part = $('#' + id); if (!part) return;
   selectSettingsPart(id);
   const target = part.querySelector('summary') || part.querySelector('.card-title');
-  if (target) { target.setAttribute('tabindex', '-1'); target.focus({preventScroll: true}); }
+  if (target) { if (target.tagName !== 'SUMMARY') target.setAttribute('tabindex', '-1'); target.focus({preventScroll: true}); }
 }
 document.querySelectorAll('[data-part]').forEach(button => button.addEventListener('click', () => goToPart(button.dataset.part)));
 $('#settings-section').addEventListener('change', event => goToPart(event.target.value));
@@ -425,7 +431,7 @@ form.addEventListener('change', () => saveState());
 $('#models-more').addEventListener('toggle', () => { if ($('#models-more').open && snapshot) loadModels(); });
 $('#done-settings').addEventListener('click', () => show('home'));
 // A reload or a closed tab would lose typed changes: the browser asks first.
-window.addEventListener('beforeunload', event => { if (unsaved()) { event.preventDefault(); event.returnValue = ''; } });
+window.addEventListener('beforeunload', event => { if (unsaved() || Boolean(window.StudioBrands?.hasUnsaved?.())) { event.preventDefault(); event.returnValue = ''; } });
 
 function storage() {
   const local = form.elements.storage.value === 'local';
@@ -473,7 +479,8 @@ function renderGraphics(said = '') {
 }
 async function listGraphicsModels() {
   const button = $('#graphics-models-refresh'), hint = $('#graphics-model-hint');
-  button.disabled = true; hint.textContent = 'Asking Gemini for its picture models…';
+  if (isBusy(button)) return;
+  const finish = busy(button, 'Listing…'); hint.textContent = 'Asking Gemini for its picture models…';
   try {
     const found = await api('graphics', {models: 'gemini'});
     snapshot.graphics = {...(snapshot.graphics || {}), key: found.key};
@@ -482,19 +489,21 @@ async function listGraphicsModels() {
     renderGraphics(found.problem || `${found.models.length} picture ${found.models.length === 1 ? 'model' : 'models'} listed from your key. Choose one, then Save settings.`);
     if (!found.problem && !form.elements['graphics.model'].value && found.models.length === 1) form.elements['graphics.model'].value = found.models[0].name;
   } catch (error) { hint.textContent = error.message; }
-  finally { button.disabled = false; saveState(); }
+  finally { finish(); saveState(); }
 }
 async function saveGraphicsKey(clear) {
   const input = $('#graphics-key'), state = $('#graphics-key-state');
   if (!clear && !input.value.trim()) { state.textContent = 'Paste the key first.'; input.focus(); return; }
-  const button = clear ? $('#graphics-key-clear') : $('#graphics-key-save'); button.disabled = true;
+  const button = clear ? $('#graphics-key-clear') : $('#graphics-key-save');
+  if (isBusy(button)) return;
+  const finish = busy(button, clear ? 'Removing…' : 'Saving…');
   try {
     const answer = await api('graphics', clear ? {clear: true} : {key: input.value.trim()});
     snapshot.graphics = {...(snapshot.graphics || {}), key: answer.key}; input.value = '';
     renderGraphics();
     if (!clear) { state.textContent = 'Key saved on this computer.'; await listGraphicsModels(); }
   } catch (error) { state.textContent = error.message; }
-  finally { button.disabled = false; }
+  finally { finish(); }
 }
 form.elements['graphics.provider'].addEventListener('change', () => renderGraphics());
 $('#graphics-models-refresh').addEventListener('click', listGraphicsModels);
@@ -527,9 +536,10 @@ function renderSites() {
 }
 async function addSite() {
   const input = $('#research-site-input'), button = $('#research-site-add');
+  if (isBusy(button)) return;
   const typed = input.value.trim();
   if (!typed) { $('#research-site-hint').textContent = 'Type a site first, such as docs.example.com/guide.'; input.focus(); return; }
-  button.disabled = true;
+  const finish = busy(button, 'Adding…');
   try {
     const {site} = await api('research-site', {site: typed});
     if (researchSites.includes(site)) throw new Error(`${siteShown(site)} is already in your list.`);
@@ -537,7 +547,7 @@ async function addSite() {
     researchSites.push(site); renderSites(); input.value = '';
     $('#research-site-hint').textContent = `${siteShown(site)} added. Save settings to keep the list.`;
   } catch (error) { $('#research-site-hint').textContent = error.message; }
-  finally { button.disabled = false; }
+  finally { finish(); }
   input.focus();
 }
 $('#research-site-add').addEventListener('click', addSite);
@@ -596,7 +606,15 @@ $('#apply-quick').addEventListener('click', () => {
   form.elements['models.mode'].value = 'by_task';
   profilesChanged();$('#models-more').open = true;saveState();describeQuick();
 });
-$('#review-quick').addEventListener('click', () => { $('#models-more').open = true;form.elements['models.mode'].value = 'by_task';profilesChanged();saveState();form.elements['models.quick.selection']?.focus(); });
+$('#review-quick').addEventListener('click', () => {
+  if (!setup) selectSettingsPart('models-part');
+  $('#models-more').open = true;
+  form.elements['models.mode'].value = 'by_task';
+  profilesChanged();
+  saveState();
+  if (snapshot) void loadModels();
+  form.elements['models.quick.selection']?.focus();
+});
 
 function fillProfiles() {
   profileAgent = snapshot.shared.models?.agent || form.elements['assistant.agent'].value;
@@ -787,7 +805,7 @@ async function refreshHomeStatus(){
       if(line&&line.dataset.ready!==JSON.stringify(studioReadiness(studio)))line.replaceWith(readinessBlock(studio));
       readinessDetails(card.querySelector('.studio-repository'),studioReadiness(studio));
       const running=card.querySelector('.studio-running');if(running)running.textContent=`${studio.running?'Running · ':''}${studio.version||''}`;
-      const button=card.querySelector('.studio-open');if(studio.installed&&button&&!button.disabled){button.textContent=studio.running?'Return':'Open';button.setAttribute('aria-label',studio.running?`Return to ${studio.name}`:`Open ${studio.name}`);}
+      const button=card.querySelector('.studio-open');if(studio.installed&&button&&!isBusy(button)){button.textContent=studio.running?'Return':'Open';button.setAttribute('aria-label',studio.running?`Return to ${studio.name}`:`Open ${studio.name}`);}
     }
   }catch(failure){
     workOverviewStale=true;renderWorkOverview();
@@ -798,15 +816,16 @@ async function refreshHomeStatus(){
   }finally{homeRefreshing=false;}
 }
 async function resumeWork(studio, item, button) {
+  if (isBusy(button)) return;
   const sameTab=inThisTab(query=>window.matchMedia(query).matches);
   const tab=sameTab?null:window.open('about:blank',`marketing-${studio.id}`);
-  button.disabled=true;button.textContent='Opening…';
+  const finish=busy(button,'Opening…');
   try {
     const result=await api('open',{studio:studio.id,resume:item.id});
     if(sameTab)location.href=withHome(result.link,true);
     else if(tab)tab.location.href=withHome(result.link);
     else{const link=element('a','Open saved work','button');link.href=withHome(result.link);link.target=`marketing-${studio.id}`;$('#message').replaceChildren(link);$('#message').hidden=false;link.focus();}
-  }catch(error){if(tab)tab.close();problem(error);button.disabled=false;button.textContent=item.action;}
+  }catch(error){if(tab)tab.close();problem(error);finish();}
 }
 let workOverviewStale=false;
 function renderWorkOverview(){
@@ -833,13 +852,13 @@ function renderWorkOverview(){
       const row=old.get(id)||element('article','','paper work-summary');row.dataset.workKey=id;row.resumeStudio=studio;row.resumeItem=item;
       if(row.dataset.summary!==JSON.stringify(item)){
         let copy=row.querySelector('.work-summary-copy'),button=row.querySelector('button');
-        if(!copy){copy=element('div','','stack work-summary-copy');button=element('button','','button button-quiet');button.addEventListener('click',()=>resumeWork(row.resumeStudio,row.resumeItem,button));row.append(copy,button);}
+        if(!copy){copy=element('div','','stack work-summary-copy');button=element('button','','button button-quiet');button.type='button';button.addEventListener('click',()=>resumeWork(row.resumeStudio,row.resumeItem,button));row.append(copy,button);}
         // In its studio's colour, and amber where it is the person's move, as on every desk.
         row.dataset.studio=studio.id;row.dataset.state=state;
         copy.replaceChildren(state==='needs-you'?element('p','Your move · '+studio.name,'move-label'):element('p',studio.name,'field-hint'),element('h3',item.title,'card-title'));
         if(state==='in-progress')copy.append(element('p','Saved as in progress. Open to check current activity.','quiet'));
         if(item.kind==='intake')copy.append(element('p','Step '+(item.step+1)+' · Saved '+item.observed_at.slice(0,16).replace('T',' ')+' UTC','quiet'));
-        if(!button.disabled)button.textContent=item.action;
+        if(!isBusy(button))button.textContent=item.action;
         row.dataset.summary=JSON.stringify(item);
       }
       wanted.push(row);
@@ -901,13 +920,14 @@ function renderHome(refreshPaths = true) {
       const connect = element('button', 'Connect', 'button studio-connect button-filled'); connect.type = 'button';
       connect.setAttribute('aria-label', `Connect ${studio.name} to the shared storage`);
       connect.addEventListener('click', async () => {
-        connect.disabled = true; connect.textContent = 'Connecting…'; clearProblem(); $('#message').hidden = true;
+        if (isBusy(connect)) return;
+        const finish = busy(connect, 'Connecting…'); clearProblem(); $('#message').hidden = true;
         try {
           snapshot = await api('connect', {studio: studio.id});
           const done = snapshot.connected; renderHome();
           const message = $('#message'); message.textContent = connectedWords(done); message.hidden = false;
           $(`#studio-list [data-studio="${studio.id}"] .button`)?.focus();
-        } catch (error) { problem(error); connect.disabled = false; connect.textContent = 'Connect'; }
+        } catch (error) { problem(error); finish(); }
       });
       actions.append(connect);
     }
@@ -915,18 +935,20 @@ function renderHome(refreshPaths = true) {
       const label = studio.running ? `Return to ${studio.name}` : `Open ${studio.name}`;
       const words = studio.running ? 'Return' : 'Open';
       const button = element('button', words, (link?.connect ? 'button' : 'button button-filled')+' studio-open');
+      button.type = 'button';
       button.setAttribute('aria-label',label);
       button.addEventListener('click', async () => {
+        if (isBusy(button)) return;
         if (inThisTab((query) => window.matchMedia(query).matches)) {
-          button.disabled = true; button.textContent = 'Opening…'; clearProblem();
+          const finish = busy(button, 'Opening…'); clearProblem();
           try { location.href = withHome((await api('open', {studio: studio.id})).link, true); }
-          catch (error) { problem(error); button.disabled = false; button.textContent = words; }
+          catch (error) { problem(error); finish(); }
           return;
         }
         let blocked = false;
         // Reserve the named tab during the click so popup protection does not lose it.
         const tab = window.open('about:blank', `marketing-${studio.id}`);
-        button.disabled = true; button.textContent = 'Opening…'; clearProblem(); $('#message').hidden = true;
+        const finish = busy(button, 'Opening…'); clearProblem(); $('#message').hidden = true;
         try {
           const result = await api('open', {studio: studio.id});
           if (tab) tab.location.href = withHome(result.link);
@@ -939,7 +961,7 @@ function renderHome(refreshPaths = true) {
           // The card was rebuilt, so put focus back on its button, unless the link above has it.
           if (!blocked) $(`#studio-list [data-studio="${studio.id}"] .button`)?.focus();
         } catch (error) { if (tab && tab.location.href === 'about:blank') tab.close(); problem(error); }
-        finally { button.disabled = false; button.textContent = words; }
+        finally { finish(); }
       }); actions.append(button);
     } else {
       const link = element('a', 'Install', 'button studio-open'); link.setAttribute('aria-label',`Install ${studio.name}`);link.href = studio.repository; link.target = '_blank'; link.rel = 'noreferrer'; actions.append(link);
@@ -1465,7 +1487,7 @@ function brandsKit() {
 // template (brand-document), as a URL for this page.
 async function brandFile(body, route = 'brand-file') {
   const response = await fetch(`/api/${route}`, {method: 'POST', headers: {[tokenHeader]: token, 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-  if (!response.ok) throw new Error((await response.json()).error || (route === 'brand-file' ? 'The picture could not be shown.' : 'The file could not be downloaded.'));
+  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || (route === 'brand-file' ? 'The picture could not be shown.' : 'The file could not be downloaded.'));
   return URL.createObjectURL(await response.blob());
 }
 async function openBrands() {
@@ -1573,12 +1595,14 @@ function closeLibrarySheet(dialog) { if (!librarySheets.busy) dialog.close(); }
 for (const dialog of [$('#library-add-sheet'), $('#library-existing')]) {
   dialog.addEventListener('cancel', event => { if (librarySheets.busy) event.preventDefault(); });
   dialog.addEventListener('close', () => {
+    if (dialog.id === 'library-add-sheet') { libraryRetryFiles = null; libraryBatch.clear(); $('#library-files').value = ''; }
     const back = dialog.returnTo;
     if (back && document.body.contains(back) && !back.hidden) back.focus();
   });
 }
 $('#library-existing-open').addEventListener('click', () => {
   $('#library-existing-result').replaceChildren();
+  const foot = $('#library-existing-foot'); if (foot) { foot.replaceChildren(); foot.hidden = true; }
   openLibrarySheet($('#library-existing'), $('#library-existing-open'), $('#library-existing-preview'));
 });
 $('#library-existing-close').addEventListener('click', () => closeLibrarySheet($('#library-existing')));
@@ -1607,11 +1631,11 @@ function showExisting(found) {
     : found.total ? 'Everything found is already in the library.' : 'No existing work was found to add.', 'quiet');
   said.setAttribute('role', 'status');
   said.tabIndex = -1; said.id = 'library-existing-said';
-  const parts = [said, element('h4', 'Workspaces', 'card-subtitle'), places];
+  const parts = [said, element('h3', 'Workspaces', 'card-subtitle'), places];
   if (found.total) {
     const counts = [found.new && `${found.new} new`, found.changed && `${found.changed} with a newer revision`,
       found.kept && `${found.kept} already in the library`].filter(Boolean).join(', ');
-    parts.push(element('h4', `${found.total === 1 ? '1 item' : `${found.total} items`} found: ${counts}`, 'card-subtitle'));
+    parts.push(element('h3', `${found.total === 1 ? '1 item' : `${found.total} items`} found: ${counts}`, 'card-subtitle'));
     const items = element('ul', '', 'library-list');
     items.setAttribute('aria-label', 'Existing work found');
     for (const item of found.items) {
@@ -1621,6 +1645,7 @@ function showExisting(found) {
     parts.push(items);
     if (found.total > found.items.length) parts.push(element('p', `${found.total - found.items.length} more are not listed here; adding includes them.`, 'quiet'));
   }
+  const foot = $('#library-existing-foot');
   const bar = element('div', '', 'bar');
   if (found.adding) {
     const go = element('button', found.adding === 1 ? 'Add 1 to library' : `Add ${found.adding} to library`, 'button button-filled');
@@ -1630,14 +1655,16 @@ function showExisting(found) {
   }
   const cancel = element('button', found.adding ? 'Cancel' : 'Close', 'button button-quiet');
   cancel.type = 'button';
-  cancel.addEventListener('click', () => { box.replaceChildren(); $('#library-existing-preview').focus(); });
+  cancel.addEventListener('click', () => { box.replaceChildren(); if (foot) { foot.replaceChildren(); foot.hidden = true; } $('#library-existing-preview').focus(); });
   bar.append(cancel);
-  parts.push(element('p', 'Adding keeps a local copy in the Document Library. Nothing is shared with your team or changed in a studio.', 'field-hint quiet'), bar);
+  parts.push(element('p', 'Adding keeps a local copy in the Document Library. Nothing is shared with your team or changed in a studio.', 'field-hint quiet'));
   box.replaceChildren(...parts);
+  if (foot) { foot.replaceChildren(bar); foot.hidden = false; } else box.append(bar);
 }
 async function adoptExisting(signature, button) {
-  const box = $('#library-existing-result'), label = button.textContent;
-  button.disabled = true; button.textContent = 'Adding…'; librarySheets.busy = true;
+  const box = $('#library-existing-result'), foot = $('#library-existing-foot');
+  if (librarySheets.busy || isBusy(button)) return;
+  const finish = busy(button, 'Adding…'); librarySheets.busy = true;
   try {
     const done = await api('library-adopt', {signature});
     const said = [done.added && `${done.added} added`, done.revised && `${done.revised} with a new revision`,
@@ -1647,6 +1674,7 @@ async function adoptExisting(signature, button) {
     for (const failed of done.failed) parts.push(element('p', `${failed.title}: ${failed.problem}`, 'problem'));
     if (done.failed.length) parts.push(element('p', 'Preview again to try those once more; what was added is not added twice.', 'quiet'));
     box.replaceChildren(...parts);
+    if (foot) { foot.replaceChildren(); foot.hidden = true; }
     inform(done.failed.length ? 'Some existing work could not be added.' : 'Existing work was added to the library.');
     if (libraryCatalog) void libraryCatalog.load();
     $('#library-existing-preview').focus();
@@ -1654,20 +1682,22 @@ async function adoptExisting(signature, button) {
     const problem = element('p', error.message, 'problem');
     problem.setAttribute('role', 'alert');
     box.prepend(problem);
-    button.disabled = false; button.textContent = label;
+    finish();
   } finally { librarySheets.busy = false; }
 }
-// The button is disabled while the preview loads, so focus moves to what it found.
+// The button stays focusable while the preview loads, so focus moves to what it found.
 $('#library-existing-preview').addEventListener('click', async () => {
   const button = $('#library-existing-preview');
-  button.disabled = true;
+  if (isBusy(button)) return;
+  const finish = busy(button, 'Checking…');
   try { showExisting(await api('library-existing', {})); }
   catch (error) {
+    const foot = $('#library-existing-foot'); if (foot) { foot.replaceChildren(); foot.hidden = true; }
     const problem = element('p', error.message, 'problem');
     problem.setAttribute('role', 'alert'); problem.tabIndex = -1; problem.id = 'library-existing-said';
     $('#library-existing-result').replaceChildren(problem);
   }
-  finally { button.disabled = false; }
+  finally { finish(); }
   const result = $('#library-existing-said');
   if (result) result.focus();
 });
@@ -1708,6 +1738,7 @@ async function uploadOne(file) {
   } catch (error) { return {state: 'refused', detail: error.message}; }
 }
 $('#library-add-open').addEventListener('click', () => {
+  libraryRetryFiles = null; libraryBatch.clear(); $('#library-files').value = '';
   $('#library-add-results').replaceChildren();
   $('#library-add-cancel').textContent = 'Cancel';
   openLibrarySheet($('#library-add-sheet'), $('#library-add-open'), $('#library-files'));
@@ -1719,7 +1750,7 @@ $('#library-files').addEventListener('change', () => { libraryRetryFiles = null;
 $('#library-add').addEventListener('click', async () => {
   const input = $('#library-files'), box = $('#library-add-results'), button = $('#library-add');
   const files = libraryRetryFiles || [...input.files];
-  if (librarySheets.busy) return;
+  if (librarySheets.busy || isBusy(button)) return;
   if (!files.length) {
     const said = element('p','Choose one or more files first.','problem');said.setAttribute('role','alert');
     box.replaceChildren(said);input.focus();return;
@@ -1730,13 +1761,13 @@ $('#library-add').addEventListener('click', async () => {
   const list = element('ul','','library-list');list.setAttribute('aria-label','Files');
   let stopRemaining=false;
   const stop=element('button','Stop after this file','button button-quiet');stop.type='button';
-  stop.addEventListener('click',()=>{stopRemaining=true;stop.disabled=true;stop.textContent='Finishing the current file…';});
+  stop.addEventListener('click',()=>{if(isBusy(stop))return;stopRemaining=true;busy(stop,'Finishing the current file…');});
   box.replaceChildren(said,notice,stop,list);
   const draw = () => list.replaceChildren(...[...libraryBatch.values()].map(one => existingRow(one.file.name,
     [[one.detail,one.state === 'refused' ? 'problem' : 'quiet']],
     ({queued:'Queued',reading:'Reading',added:'Added',already:'Already there',refused:'Not added'})[one.state])));
   const closures = ['#library-add-close','#library-add-cancel'].map(id => $(id));
-  librarySheets.busy=true;button.disabled=true;input.disabled=true;button.textContent='Adding…';
+  librarySheets.busy=true;const finishAdd = busy(button,'Adding…');input.disabled=true;
   for(const control of closures)control.disabled=true;
   let completed=0;
   try {
@@ -1749,7 +1780,7 @@ $('#library-add').addEventListener('click', async () => {
       said.textContent=`${completed} of ${files.length} processed.`;draw();
     }
   } finally {
-    librarySheets.busy=false;button.disabled=false;input.disabled=false;button.textContent='Add to library';
+    librarySheets.busy=false;finishAdd();input.disabled=false;
     for(const control of closures)control.disabled=false;
     stop.remove();
   }
@@ -1767,7 +1798,7 @@ $('#library-add').addEventListener('click', async () => {
   if(libraryCatalog)void libraryCatalog.load();
 });
 modelPicker(form.elements['assistant.model'], 'Shared model');
-$('#refresh-models').addEventListener('click', () => loadModels(true));
+$('#refresh-models').addEventListener('click', () => { if (!isBusy($('#refresh-models'))) loadModels(true); });
 (async () => {
   try {
     if (!token) { $('#loading').hidden = true; inform(`This page needs its private link. Run ${standalone ? 'the studio command' : 'marketing-studio'} in your terminal to open it again.`, true); return; }

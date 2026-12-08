@@ -27,6 +27,7 @@
     <div id="problem" class="notice problem-notice" hidden><p id="problem-text" role="alert"></p><div class="problem-actions"><button type="button" id="problem-newer" class="button" hidden>Load newer settings</button><button type="button" id="problem-dismiss" class="button button-quiet">Dismiss</button></div></div>
     <main id="content" class="page" tabindex="-1">
       <p id="announce" class="offscreen" role="status" aria-live="polite"></p>
+      <noscript><p class="paper callout" role="alert">Marketing Studio needs JavaScript enabled in this browser to manage your studios and settings.</p></noscript>
       <div id="message" class="paper callout" role="status" hidden></div>
       <section id="loading"><p class="large-title">Opening your studios…</p></section>
       <section id="home" class="stack" hidden>
@@ -69,7 +70,7 @@
             <li><button type="button" class="button button-quiet" data-part="research-sites">Research sites</button></li>
             <li id="nav-installations"><button type="button" class="button button-quiet" data-part="installations">Installations</button></li></ul></div>
         </nav>
-        <label id="settings-section-picker" class="field settings-section-picker" for="settings-section"><span class="field-label">Settings section</span><select id="settings-section" class="input" aria-label="Settings section"><optgroup label="Everyday"><option value="assistant-part">Assistant</option><option value="workspace-part">Workspace</option><option value="brand-part">Brand</option><option value="delivery-part">Delivery</option><option value="graphics-part">Document graphics</option></optgroup><optgroup label="Advanced"><option value="models-part">Models</option><option value="research-sites">Research sites</option><option value="installations">Installations</option></optgroup></select></label>
+        <label id="settings-section-picker" class="field settings-section-picker" for="settings-section"><span class="field-label">Settings section</span><select id="settings-section" class="input"><optgroup label="Everyday"><option value="assistant-part">Assistant</option><option value="workspace-part">Workspace</option><option value="brand-part">Brand</option><option value="delivery-part">Delivery</option><option value="graphics-part">Document graphics</option></optgroup><optgroup label="Advanced"><option value="models-part">Models</option><option value="research-sites">Research sites</option><option value="installations">Installations</option></optgroup></select></label>
         <details id="settings-owners" class="field-hint quiet owners"><summary>About shared and project settings</summary><p><strong>Shared</strong> choices apply to new work in every studio. An <strong>Override</strong> replaces an automatic choice. A <strong>Project</strong> keeps its own saved settings.</p></details>
         <form id="settings-form" class="setup-form stack">
           <section id="assistant-part" class="card" data-step="0"><div class="part-head"><h3 class="card-title">You and your assistant</h3><span class="tag">Shared</span></div><p class="quiet">Use your signed-in assistant for research, writing, and slide work.</p>
@@ -81,7 +82,7 @@
               <p class="field-label">Quick scan speed</p>
               <p class="quiet field-hint">Use less reasoning for an earlier outline you can refine. Applies to new work after saving.</p>
               <p id="quick-effective" class="field-hint" role="status"></p>
-              <div class="bar quick-scan-controls"><label class="field" for="quick-effort"><span class="field-label">Quick scan reasoning</span><select aria-label="Quick scan reasoning" id="quick-effort" class="input"><option value="low">Low · earlier outline</option><option value="medium">Medium · more detail</option><option value="high">High · more detail</option></select></label><button type="button" id="apply-quick" class="button">Use this Quick choice</button><button type="button" id="review-quick" class="button button-quiet">Choose Quick model</button></div>
+              <div class="bar quick-scan-controls"><label class="field" for="quick-effort"><span class="field-label">Quick scan reasoning</span><select id="quick-effort" class="input"><option value="low">Low · earlier outline</option><option value="medium">Medium · more detail</option><option value="high">High · more detail</option></select></label><button type="button" id="apply-quick" class="button">Use this Quick choice</button><button type="button" id="review-quick" class="button button-quiet">Choose Quick model</button></div>
               <details><summary>How this choice works</summary><p class="quiet field-hint">Quick scans use your supplied excerpts to draft an outline. Detailed research follows approval. Lower reasoning can help, but response times vary.</p><p class="quiet field-hint">Using this choice switches to models by task. Review those choices under Models, then save. Existing work keeps its model settings until you explicitly change them.</p></details>
             </div>
             <p id="models-pointer" class="field-hint quiet">Uses the assistant’s default model and reasoning. Change them under Advanced: Models and reasoning.</p>
@@ -186,6 +187,7 @@
             <div class="bar"><button type="button" id="library-existing-preview" class="button">Preview existing work</button></div>
             <div id="library-existing-result" class="stack library-existing"></div>
           </div>
+          <div id="library-existing-foot" class="create-foot bar" hidden></div>
         </dialog>
       </section>
       <section id="brands" class="stack" hidden>
@@ -202,6 +204,7 @@
               <label class="check"><input type="radio" name="kind" value="picture"><span>Picture: artwork kept in its own colours, for blogs and infographics</span></label>
             </fieldset>
             <p class="field-hint quiet">Nothing is added to storage until you save. Sources come next.</p>
+            <p id="brands-sheet-problem" class="problem" role="alert" hidden></p>
             <div class="create-foot bar"><button type="submit" id="brands-sheet-start" class="button button-filled">Start</button><button type="button" id="brands-sheet-cancel" class="button button-quiet">Cancel</button></div>
           </form>
         </dialog>

@@ -187,6 +187,15 @@
       this.load();
     }
 
+    clearFilters() {
+      this.filters = { query: '', kind: '', studio: '', origin: '', state: '', author: '' };
+      this.typed = { query: '', author: '' };
+      this.offset = 0;
+      this.focusAfter = 'library-query';
+      this.a.post('library-filters', { filters: {} }).catch(() => {});
+      this.load();
+    }
+
     // Preview opens below its row, and pressing Preview again closes it.
     async show(row) {
       if (this.preview && this.preview.row.id === row.id) { this.closePreview(); return; }
@@ -534,7 +543,7 @@
       const formats = (found && found.formats) || row.formats || [];
       if (!this.selectable && this.a.download && formats.length) {
         part.append(add(make('div', 'bar library-preview-actions'), ...formats.map((format) =>
-          button('Download ' + FORMATS[format], 'button button-quiet', () => this.a.download(row, format), 'library-download-' + format + '-' + row.id))));
+          button('Download ' + (FORMATS[format] || format), 'button button-quiet', () => this.a.download(row, format), 'library-download-' + format + '-' + row.id))));
       }
       if (this.manage && !loading) part.append(this.removal(held));
       return part;
@@ -578,14 +587,19 @@
       const focused = document.activeElement && this.node.contains(document.activeElement) ? document.activeElement.dataset.key : null;
       const answer = this.answer;
       const parts = [this.filterRow()];
-      if (this.problem) parts.push(add(make('div', 'notice problem'), make('span', '', this.problem), ' ',
-        button('Try again', 'button button-quiet', () => this.load(), 'library-retry')));
+      if (this.problem) {
+        const notice = add(make('div', 'notice problem'), make('span', '', this.problem), ' ',
+          button('Try again', 'button button-quiet', () => this.load(), 'library-retry'));
+        notice.setAttribute('role', 'alert');
+        parts.push(notice);
+      }
       const items = (answer && answer.items) || [];
       const heading = make('div', 'panel-heading');
       const total = answer ? answer.total : 0;
       const count = make('h3', '', answer ? (total === 1 ? '1 document' : total + ' documents') : 'Documents');
       count.tabIndex = -1;
       count.dataset.key = 'library-count';
+      count.setAttribute('role', 'status');
       heading.append(count);
       // Show hidden lists what Remove from library hid, so it can be restored.
       if (this.manage && answer && (answer.hidden || this.showHidden)) {
@@ -613,12 +627,18 @@
       parts.push(heading);
       const list = make('ul', 'library-list');
       list.setAttribute('aria-busy', String(this.loading));
-      if (this.loading && !answer) list.append(make('li', 'quiet', 'Loading the library…'));
-      else if (answer && !answer.available) list.append(make('li', answer.problem ? 'problem' : 'quiet', answer.problem || 'Nothing has been kept in the Document Library yet. Uploads, finished blogs and delivered decks appear here.'));
-      else if (answer && !items.length) list.append(make('li', 'quiet', 'No documents match these filters.'));
       const preview = this.previewPart();
+      const pinned = Boolean(preview && this.preview.pinned);
+      const filtered = Object.values(this.filters).some(Boolean);
+      if (this.loading && !answer) list.append(make('li', 'quiet', 'Loading the library…'));
+      else if (answer && !answer.available && !pinned) list.append(make('li', answer.problem ? 'problem' : 'quiet', answer.problem || 'Nothing has been kept in the Document Library yet. Uploads, finished blogs and delivered decks appear here.'));
+      else if (answer && !items.length && !pinned) {
+        const empty = make('li', 'quiet library-empty', 'No documents match these filters.');
+        if (filtered) empty.append(' ', button('Clear filters', 'button button-quiet', () => this.clearFilters(), 'library-clear-filters'));
+        list.append(empty);
+      }
       // A document continueWith opened that this page leaves out is shown first.
-      if (preview && this.preview.pinned && !items.some((row) => row.id === this.preview.row.id)) {
+      if (pinned && !items.some((row) => row.id === this.preview.row.id)) {
         list.prepend(add(make('li', 'library-preview-item'), preview));
         list.prepend(this.row(this.preview.row));
       }
@@ -637,7 +657,14 @@
         parts[parts.length - 1].querySelector('[data-key="library-next"]').disabled = end >= total;
       }
       this.node.replaceChildren(...parts);
-      if (focused) { const again = this.node.querySelector('[data-key="' + focused + '"]'); if (again) again.focus({ preventScroll: true }); }
+      if (focused) {
+        let again = this.node.querySelector('[data-key="' + focused + '"]');
+        if ((!again || again.disabled) && (focused === 'library-previous' || focused === 'library-next')) {
+          const other = this.node.querySelector('[data-key="' + (focused === 'library-previous' ? 'library-next' : 'library-previous') + '"]');
+          again = (other && !other.disabled) ? other : this.node.querySelector('[data-key="library-count"]');
+        }
+        if (again && !again.disabled) again.focus({ preventScroll: true });
+      }
     }
 
     shownIds() { return ((this.answer && this.answer.items) || []).map((row) => row.id); }
@@ -693,12 +720,18 @@
           count.setAttribute('role', 'status');
           if (out) count.append(' ', make('span', 'quiet', out === 1 ? '1 of them is not in this view.' : out + ' of them are not in this view.'));
           count.append(' ', make('span', 'quiet', 'Ticks stay when you change the filters or the page.'));
-          parts.push(add(make('section', 'selection-bar glass'), count,
+          const selBar = add(make('section', 'selection-bar glass'), count,
             add(make('div', 'bar selection-picks'),
               catalog.answer && catalog.answer.total ? button('Select all ' + catalog.answer.total + ' matching', 'button button-quiet', () => catalog.allMatching(), 'library-all-matching') : null,
-              button('Clear', 'button button-quiet', () => { ticked.clear(); catalog.render(); draw(); }, 'library-clear'))));
+              button('Clear', 'button button-quiet', () => { ticked.clear(); catalog.render(); draw(); }, 'library-clear')));
+          selBar.setAttribute('aria-label', 'Selected documents');
+          parts.push(selBar);
         }
-        if (problem) parts.push(make('p', 'problem', problem));
+        if (problem) {
+          const said = make('p', 'problem', problem);
+          said.setAttribute('role', 'alert');
+          parts.push(said);
+        }
         const go = button(busy ? 'Adding…' : 'Use selected', 'button button-filled', use, 'library-use');
         go.disabled = busy || !ticked.size;
         const cancel = button('Cancel', 'button button-quiet', dismiss, 'library-cancel');
