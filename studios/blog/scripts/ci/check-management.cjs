@@ -62,7 +62,7 @@ async function check(){
   assert.equal(f.get('notice').textContent,'');
   dialog.open=false;
   f.set('result',{receipts:[{label:'Reference',message:'Shared with the Team Hub.'},{label:'Blog',message:'Saved locally; Hub sync needs attention.'}]});
-  f.run('savedNotice(result)');assert.match(f.get('notice').textContent,/Blog: Saved locally/);
+  f.run('savedNotice(result)');assert.match((f.get('notice').querySelector('.notice-text')||f.get('notice')).textContent,/Blog: Saved locally/);
   const pending=fixture(()=>({items:[{id:'fixture',label:'Blog',sharing:'pending-review',message:'Waiting for contribution review.',retry:true}]}));
   pending.run('access.actions.edit=true');await pending.run('loadReceipts()');assert.equal(pending.get('sync-status').hidden,false);
   assert.equal(pending.get('sync-status').children[0].children[1].textContent,'Retry sync');
@@ -1089,7 +1089,7 @@ async function librarySelectAll(){
   await f.run("selectAllMatching(document.getElementById('library-select-matching'))");
   assert.equal(requests.filter(r=>r.url.startsWith('/api/library-matching?')).length,before+1);
   assert.equal(f.run('librarySelection.size'),521,'nothing is added');
-  assert.match(f.get('notice').textContent,/at most 500/);
+  assert.match((f.get('notice').querySelector('.notice-text')||f.get('notice')).textContent,/at most 500/);
   await assert.rejects(f.run("sLibrarySelection('style-learn',[...librarySelection.values()])"),/at most 500 items, and 521 are ticked/);
   f.run("librarySelection.clear();librarySelectionBar()");assert.equal(bar.hidden,true);
 }
@@ -2650,8 +2650,11 @@ async function voiceGuides(){
   for(const said of ['Avery','Short direct sentences, with one dry joke per post.','Provisional','Plain','Plain words.','Launch voice','Ready to read and save.','Retired (1)'])assert.ok(text().includes(said),said+' on the screen: '+text().join('|'));
   assert.equal(text().includes('Learning voices'),false,'the older tools are not offered while off');
   assert.equal(page().find(e=>e.attributes['aria-label']==='Open Avery')?.textContent,'Open');
-  // A guide being made that is not wanted (failed, or never saved) is discarded from the list.
-  await page().find(e=>e.attributes['aria-label']==='Discard Launch voice').listeners.click();
+  // A guide being made that is not wanted (failed, or never saved) asks before discarding from the list.
+  const discarding=page().find(e=>e.attributes['aria-label']==='Discard Launch voice').listeners.click();
+  await new Promise(r=>setImmediate(r));
+  page().find(e=>e.dataset&&e.dataset.key==='confirm-yes').listeners.click();
+  await discarding;
   assert.deepEqual(requests.filter(r=>r.url==='/api/tool-action').at(-1).data,{action:'guide-discard',job:'d'.repeat(32)});
   // By hand: a name and the text, saved confirmed with no samples.
   await f.get('actions').children[0].listeners.click();
@@ -3014,7 +3017,7 @@ function firstRouteFixture(responder,hash,ran=PAGE_SCRIPTS.slice(0,3)){
   for(const name of ran)f.run(fs.readFileSync('skills/blog-studio/assets/management/'+name,'utf8').split('// Keep initialization below this marker')[0]);
   assert.equal(f.run('typeof sDesk'),'undefined','desk.js has not run yet');
   assert.equal(typeof f.run('window.scriptsRan'),'function','app.js listens for DOMContentLoaded when it runs');
-  return {f,said:()=>descendants(f.get('studio-page')).map(n=>n.textContent).join('|')+'|'+f.get('notice').textContent};
+  return {f,said:()=>descendants(f.get('studio-page')).map(n=>n.textContent).join('|')+'|'+(f.get('notice').querySelector('.notice-text')||f.get('notice')).textContent};
 }
 // Every start-up step that calls into a later script waits the same way: runner.js's start with a
 // Document Library item (library=) and with an address, and app.js's resume of the desk start.
@@ -3442,7 +3445,7 @@ async function geoReportJourney(){
   assert.ok(t.nodes().some(n=>n.className==='pick-card'&&/^Get a GEO report for a published post/.test(n.textContent+(n.children[0]?.textContent||''))||n.textContent==='Get a GEO report for a published post'));
   assert.ok(t.nodes().some(n=>n.className==='card-title'&&n.textContent==='GEO reports'));
   await t.f.run("sRoute('blogs')");
-  assert.ok(t.nodes().some(n=>n.className==='badge geo-report-badge'&&n.textContent==='GEO report'));
+  assert.ok(t.nodes().some(n=>n.className==='tag geo-report-badge'&&n.textContent==='GEO report'));
   // New blog offers it too.
   await t.replacing("sDeskBegin({have:'topic'})");
   assert.ok(t.nodes().some(n=>n.textContent==='Only want recommendations for a published post? Get a GEO report'));

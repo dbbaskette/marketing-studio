@@ -18,7 +18,7 @@ if(typeof StudioShell!=='undefined')StudioShell.connect({header:'X-Infographic-S
 // always there.
 let listedProjects=[];
 function infographicCommands(){
-  return [...(screen==='home'?listedProjects:[]).map(p=>({title:p.title||'Unreadable infographic',group:'Infographics',hint:p.problem?'Needs attention':workingNow(p)?'Working now':p.readiness?.summary||'Saved',keywords:'infographic project work',run:()=>openProject(p.id)})),
+  return [...listedProjects.map(p=>({title:p.title||'Unreadable infographic',group:'Infographics',hint:p.problem?'Needs attention':workingNow(p)?'Working now':p.readiness?.summary||'Saved',keywords:'infographic project work',run:()=>openProject(p.id)})),
     {title:'New infographic',group:'Start',keywords:'create start new infographic',run:()=>startNewIntake(null,$('ig-column')||$('main'))}];
 }
 if(typeof StudioShell!=='undefined')StudioShell.commands(infographicCommands);
@@ -462,7 +462,12 @@ async function action(verb, values={}, revision=null, options={}) {
   }
   finally { clearInterval(polling); endWork(owner);unlock(); }
 }
-function heading(title, ...actions) { for(const id of ['home','settings']){if((id==='settings')===title.startsWith('Settings'))$(id).setAttribute('aria-current','page');else $(id).removeAttribute('aria-current');} $('title').textContent = title; $('actions').replaceChildren(...actions); $('title').focus({preventScroll:true}); }
+function heading(title, ...actions) {
+  for(const id of ['home','settings']){if((id==='settings')===(screen==='settings'))$(id).setAttribute('aria-current','page');else $(id).removeAttribute('aria-current');}
+  const lead=$('toolbar-lead');
+  if(lead)lead.replaceChildren(...(screen==='project'?[actions.shift()].filter(Boolean):[]));
+  $('title').textContent = title; $('actions').replaceChildren(...actions.filter(Boolean)); $('title').focus({preventScroll:true});
+}
 function resetPicture() { if (picture) URL.revokeObjectURL(picture); picture = null; pictureFor = ''; }
 function reviewCapturedSources(){
   const section=[...$('main').querySelectorAll('details')].find(node=>node.firstElementChild?.textContent==='Sources and facts');
@@ -561,7 +566,7 @@ async function newSheet() {
   stepRow.append(...Drafting.Intake.steps(['Information','Direction and page'],draft.step,new Set(draft.step?[0]:[]),says,async index=>{
     if(index===draft.step)return;
     if(index>draft.step){form.requestSubmit();return;}
-    try{draft.step=index;await keepIntake();closeSheet();await newSheet();}catch(failure){problem.textContent=failure.message;}
+    try{draft.step=index;await keepIntake();await newSheet();}catch(failure){problem.textContent=failure.message;}
   }));
   const retell=()=>stepRow.querySelectorAll('.intake-step-summary').forEach((node,index)=>{node.textContent=says(index);});
   form.addEventListener('input',retell);form.addEventListener('change',retell);
@@ -596,23 +601,26 @@ async function newSheet() {
           prepared.push({preview, acknowledged:false});
         }
         draft.materials.push(...prepared);
-        closeSheet(); await newSheet();
+        await newSheet();
       } catch (failure) { problem.textContent = failure.message; }
     });
     add(form,upload.wrap,make('p','quiet',draft.upload?'Selected: '+draft.upload.name:'Files are read locally. No OCR, linked-resource fetch or assistant work starts during this preview.'));
     const researchFirst=make('input');researchFirst.type='checkbox';researchFirst.checked=!!draft.research_first;researchFirst.addEventListener('change',()=>{draft.research_first=researchFirst.checked;});
     form.append(add(make('label','check'),researchFirst,document.createTextNode('Research this topic first')),make('p','quiet','You can save a topic and brief without source material, then choose references and optional external search.'));
-    form.append(button('Add a folder',()=>folderSheet(found=>{draft.materials.push(...found.map(preview=>({preview,acknowledged:false})));newSheet();})));
-    form.append(button('Import selected studio material',()=>handoffSheet(preview=>{draft.materials.push({preview,acknowledged:false});newSheet();})));
-    const fromLibrary=button('Add from Document Library',()=>libraryPick(draftLibrary).then(done=>{if(done){closeSheet();newSheet();}}));fromLibrary.dataset.key='ig-new-library';form.append(fromLibrary);
+    const fromLibrary=button('Add from Document Library',()=>libraryPick(draftLibrary).then(done=>{if(done)void newSheet();}));fromLibrary.dataset.key='ig-new-library';
+    const sourceBar=add(make('div','bar'),
+      button('Add a folder',()=>folderSheet(found=>{draft.materials.push(...found.map(preview=>({preview,acknowledged:false})));void newSheet();})),
+      button('Import selected studio material',()=>handoffSheet(preview=>{draft.materials.push({preview,acknowledged:false});void newSheet();})),
+      fromLibrary,
+      button('Add a Google Doc, Slides, public page or a file of links',()=>remoteSheet(preview=>{draft.materials.push({preview,acknowledged:false});void newSheet();},previews=>{for(const preview of previews)draft.materials.push({preview,acknowledged:false});void newSheet();})));
+    form.append(sourceBar);
     for(const chosen of draft.library){
       const kept=card(chosen.title,make('p','quiet','From the Document Library, revision '+chosen.revision+' · '+chosen.characters+' readable characters. It becomes a source when you save the brief.'),list(chosen.gaps));
       if(chosen.gaps.length){const ack=make('input');ack.type='checkbox';ack.checked=chosen.acknowledged;ack.addEventListener('change',()=>{chosen.acknowledged=ack.checked;});kept.append(add(make('label','check'),ack,document.createTextNode('I reviewed these gaps. Use only the readable text.')));}
-      kept.append(button('Remove '+chosen.title,()=>{draft.library=draft.library.filter(one=>one!==chosen);closeSheet();newSheet();}));
+      kept.append(button('Remove '+chosen.title,()=>{draft.library=draft.library.filter(one=>one!==chosen);void newSheet();}));
       form.append(kept);
     }
-    form.append(button('Add a Google Doc, Slides, public page or a file of links',()=>remoteSheet(preview=>{draft.materials.push({preview,acknowledged:false});newSheet();},previews=>{for(const preview of previews)draft.materials.push({preview,acknowledged:false});newSheet();})));
-    if(draft.upload)form.append(button('Remove selected CSV',()=>{draft.upload=null;draft.csv=null;draft.selection=null;draft.upload_added=false;newSheet();}));
+    if(draft.upload)form.append(button('Remove selected CSV',()=>{draft.upload=null;draft.csv=null;draft.selection=null;draft.upload_added=false;void newSheet();}));
     for (const material of draft.materials) {
       const preview = material.preview;
       const coverage = card(preview.name,make('p','quiet',preview.characters+' readable characters · '+preview.locations.length+' located parts'),
@@ -624,7 +632,7 @@ async function newSheet() {
         ack.addEventListener('change',()=>{material.acknowledged=ack.checked;});
         coverage.append(add(make('label','check'),ack,document.createTextNode('I reviewed these gaps. Use only the readable text.')));
       }
-      coverage.append(button('Remove '+preview.name,()=>{draft.materials=draft.materials.filter(m=>m!==material);closeSheet();newSheet();}));
+      coverage.append(button('Remove '+preview.name,()=>{draft.materials=draft.materials.filter(m=>m!==material);void newSheet();}));
       form.append(coverage);
     }
   } else if(draft.step===1) {
@@ -640,14 +648,15 @@ async function newSheet() {
     try { preferences=await request('/api/preferences'); const capability=await request('/api/computer'); add(form,make('p','',capability.disclosure),make('p','quiet','Brand: '+(preferences.brand.brand || 'Choose in shared settings before composing.')),make('p','quiet','Saving this brief starts no assistant, image generation or installation.')); } catch(failure) {problem.textContent=failure.message;}
   }
   const go=button(draft.step===1?'Save brief':'Continue',()=>{},true);go.type='submit';
-  form.addEventListener('submit',async event=>{event.preventDefault();problem.textContent='';
+  const recoverSlot=make('div','bar');
+  form.addEventListener('submit',async event=>{event.preventDefault();problem.textContent='';recoverSlot.replaceChildren();
     if(draft.step===0 && !draft.title.trim()) {invalid(title,'Give this infographic a working title.');return;}
     if(draft.step===0 && !draft.research_first && !draft.text.trim() && !draft.upload && !draft.materials.length && !draft.library.length) {problem.textContent='Add some information: paste notes, upload a file, add a document, or choose Research this topic first.';return;}
     if(draft.materials.some(m=>!m.preview.readable || (m.preview.warnings.length&&!m.acknowledged)) || draft.library.some(one=>one.gaps.length&&!one.acknowledged)) {problem.textContent='Review the file previews and acknowledge readable-only coverage, or remove unreadable files.';return;}
     if(draft.step===0 && draft.materials.reduce((n,m)=>n+m.preview.characters, draft.library.reduce((n,one)=>n+one.characters,draft.text.length))>120000){problem.textContent='Choose smaller files or explicit excerpts within 120,000 readable characters for one story-planning job. Nothing was sent to an assistant.';return;}
     if(draft.upload?.kind==='csv' && !draft.selection) {problem.textContent='Preview and confirm the CSV selection first.';return;}
     if(missingCaptures.length){problem.textContent='A saved source capture is unavailable. Return to Information, remove it and add the source again.';return;}
-    if(draft.step<1) {try{draft.step++;await keepIntake();closeSheet();await newSheet();}catch(failure){problem.textContent=failure.message;}return;}
+    if(draft.step<1) {try{draft.step++;await keepIntake();await newSheet();}catch(failure){problem.textContent=failure.message;}return;}
     const controls=[...form.querySelectorAll('input,textarea,select,button')], disabled=controls.map(node=>node.disabled);controls.forEach(node=>node.disabled=true);
     try { draft.request_id=draft.request_id||requestId();await keepIntake();
       let p=draft.created;
@@ -674,13 +683,13 @@ async function newSheet() {
       const researchFirst=draft.research_first;
       if(!await privateIntake.discard())throw Error(privateIntake.problem);
       closeSheet();resetIntake();await openProject(p.id);if(researchFirst)await researchSheet();else toast('Brief saved. Choose Find the story when you are ready to use your assistant.');
-    }catch(failure){problem.textContent=failure.message+' Your answers are still here.';if(draft.created)problem.append(button('Open the kept infographic',()=>{closeSheet();openProject(draft.created.id);}));}finally{controls.forEach((node,index)=>node.disabled=disabled[index]);}
+    }catch(failure){problem.textContent=failure.message+' Your answers are still here.';if(draft.created)recoverSlot.replaceChildren(button('Open the kept infographic',()=>{closeSheet();openProject(draft.created.id);}));}finally{controls.forEach((node,index)=>node.disabled=disabled[index]);}
   });
   const saved=make('p','quiet field-hint');saved.dataset.intakeStatus='true';saved.setAttribute('role','status');
   for(const event of ['input','change'])form.addEventListener(event,()=>privateIntake.queue(draft));
   const discard=button('Discard draft',async()=>{if(!await Drafting.confirmInPlace(discard,{message:'Discard this unfinished form? Captured sources and any saved infographic stay in place.',action:'Discard draft'}))return;if(await privateIntake.discard()){resetIntake();closeSheet();void home();}else problem.textContent=privateIntake.problem;});
-  add(form,problem,saved,draft.created||draft.request_id?button('Open the saved draft',async()=>{await keepIntake(false);closeSheet();void home();openProject(draft.created?.id||draft.request_id);}):null,
-    foot(go,draft.step?button('Back',async()=>{draft.step--;await keepIntake();closeSheet();newSheet();}):null,
+  add(form,problem,recoverSlot,saved,draft.created||draft.request_id?button('Open the saved draft',async()=>{await keepIntake(false);closeSheet();void home();openProject(draft.created?.id||draft.request_id);}):null,
+    foot(go,draft.step?button('Back',async()=>{draft.step--;await keepIntake();await newSheet();}):null,
       button('Save and close',async()=>{try{await keepIntake(false);closeSheet();void home();}catch(failure){problem.textContent=failure.message;}}),discard));
   sheet('New infographic',form);privateIntake.status();
 
@@ -715,6 +724,7 @@ function csvSheet() {
 async function openProject(id) {
   try { if(held?.project.id!==id)resetPicture(); const found=await request('/api/desk?id='+encodeURIComponent(id));
     clearTimeout(homeTimer);held=found;remember('project');renderProject();
+    if(!listedProjects.length)void request('/api/projects').then(data=>{if(data?.projects)listedProjects=data.projects;}).catch(()=>{});
     try{sessionStorage.setItem('infographic-studio-project',id);}catch(f){}
     // Work this tab is already waiting on shows its own progress; work found running after a
     // reload, or started elsewhere, is followed without being started again.
@@ -768,7 +778,7 @@ function renderProject() {
   if(held.recovery.length) parts.push(card('Image work needs attention',...held.recovery.map(r=>add(make('div','stack'),make('p','',r.message),r.local_artwork_available?button('Recover saved artwork',()=>action('image-recover',{request_id:r.attempt_id})):button('Cancel uncertain request',()=>action('image-cancel',{request_id:r.attempt_id}))))));
   if(selected&&((p.scene&&!p.scene.visual_version)||!nativeReady)){
     parts.push(card('Make this a visual infographic',make('p','','Earlier versions and captured facts are kept. A visual plan uses concise labels, diagrams and comparisons rather than paragraph blocks.'),
-      button('Make this story visual',()=>reviseStorySheet(selected,true),true),
+      button('Make this story visual',()=>reviseStorySheet(selected,true)),
       nativeReady?button('Rebuild visual layout',()=>action('visual-layout')):make('p','quiet','This older plan uses sentence-length labels. Make a visual plan first so the diagrams remain readable.')));
   }
   if(!p.stories.length)parts.push(partAt('story',savedPlan?card('Planning response saved',make('p','','Check the saved response locally, without using assistant allowance. Asking for a new plan starts a new assistant request.'),held.planning_response.detail?detail('What needs attention',make('p','',held.planning_response.detail)):null,button('Check saved proposal',()=>action('suggest')),button('Review source material',reviewCapturedSources),button('Ask for a new plan',()=>action('suggest',{fresh:true}))):card('Find a useful story',make('p','','Your supplied information is saved. The assistant proposes source-backed explanations; generation is a later explicit action.'),button('Find the story',()=>action('suggest')),detail('Advanced: author in your conversation',make('p','','Your assistant can save located facts and story proposals directly from a conversation, using Infographic Studio’s action JSON, without this page or a nested planning assistant. See docs/conversation.md.')))));
@@ -802,7 +812,9 @@ function renderProject() {
   // What the assistant did in each job, newest first, read only when it is opened.
   if(typeof StudioActivity!=='undefined')parts.push(StudioActivity.logCard({key:'activity-log '+p.id,load:()=>request('/api/activity-log?id='+encodeURIComponent(p.id)),
     entry:entry=>request('/api/activity-log?'+new URLSearchParams({id:p.id,entry}))}));
-  parts.push(partAt('history',detail('History',make('p','quiet','Each saved revision is kept. Restoring makes new work and never brings back an approval.'),add(make('div','desk-versions'),...historyGroups(held.history).map((g,i)=>historyGroup(g,i===0))),held.history.length>=100&&held.history.at(-1).revision>0?button('Older revisions',olderHistory):null)));
+  let moreHistory=null;
+  if(held.history.length>=100&&held.history.at(-1).revision>0)moreHistory=button('Older revisions',()=>olderHistory(moreHistory));
+  parts.push(partAt('history',detail('History',make('p','quiet','Each saved revision is kept. Restoring makes new work and never brings back an approval.'),add(make('div','desk-versions'),...historyGroups(held.history).map((g,i)=>historyGroup(g,i===0))),moreHistory)));
   // Where this stands is this studio's one status surface: the route, Needs you, the
   // revisions and the downloads. The shell adds only the line of light above it; the page
   // itself takes the middle and everything else the rail beside it. paintWork keeps the
@@ -941,11 +953,11 @@ function workbench(p,delivery){
     if(!p.scene)view.append(make('p','','Your current work, revision '+n+', has no page yet. '+again),make('p','quiet','This is revision '+pageOf(delivery)+(delivery.draft?', a draft.':'. Its approved files stay downloadable and unchanged.')));
     else if(kept)add(view,make('p','quiet','Shows approved revision '+pageOf(delivery)+'. Prepare the approved files for revision '+n+' on this computer so they carry its title. Nothing is sent anywhere.'),primary==='Prepare approved files'?null:button('Prepare approved files',()=>action('export',{draft:false}),true));
     else view.append(make('p','quiet',delivery.current?'Shows revision '+pageOf(delivery)+'. Select words on the page to edit them.':'Shows revision '+pageOf(delivery)+'. Your current work is revision '+n+'.'));
-    if(!delivery.current&&p.scene&&!kept&&primary!=='Update preview')view.append(button('Update preview',()=>action('preview'),!p.stale));
+    if(!delivery.current&&p.scene&&!kept&&primary!=='Update preview')view.append(button('Update preview',()=>action('preview')));
     view.append(zooming,scroll,tools);
     if(library)view.append(library);
     showPicture(delivery,img,p.id);
-  }else if(p.scene)add(view,make('p','','No preview yet. Rendering is local and starts no assistant or image request.'),primary==='Create preview'?null:button('Create preview',()=>action('preview'),true));
+  }else if(p.scene)add(view,make('p','','No preview yet. Rendering is local and starts no assistant or image request.'),primary==='Create preview'?null:button('Create preview',()=>action('preview')));
   const parts=[view];
   if(p.scene&&names.length)parts.push(inspector(p,names,img,mark));
   return add(make('div','ig-workbench'),...parts);
@@ -959,7 +971,7 @@ function inspector(p,names,img,mark){
   const words=field('Words','','textarea');words.input.id='ig-words';words.wrap.htmlFor='ig-words';words.input.rows=4;words.input.setAttribute('aria-describedby','ig-element-where ig-save-state');
   const state=make('p','ig-save-state');state.id='ig-save-state';state.setAttribute('role','status');state.setAttribute('aria-live','polite');
   const advanced=make('p','quiet');
-  const save=button('Save words',()=>saveWords(),true);save.id='ig-save-words';
+  const save=button('Save words',()=>saveWords());save.id='ig-save-words';
   function options(){choice.input.replaceChildren(...names.map(n=>{const o=make('option','',n.label+(bench.drafts[n.id]!==undefined&&bench.drafts[n.id]!==n.text?' (unsaved)':''));o.value=n.id;return o;}));choice.input.value=bench.element;}
   function show(){
     const chosen=names.find(n=>n.id===bench.element);
@@ -1078,7 +1090,7 @@ function finishCard(p,delivery,checked,approved){
     again('A new review, or running the checks again, withdraws this approval until you approve again. The approved files stay unchanged in Saved files.'));
   if(checked)return card('Review and finish',stateLine('done','Reviewed and checked: revision '+n+'. The checks passed against your latest review.'),
     again('Review the page again or rerun the checks if something changed outside this page. Approval still waits for you.'),
-    step('Approve (your decision)','Approval applies to revision '+n+' only. Its final files are prepared on this computer straight after; a later change needs a new review.',button('Approve revision '+n,approveRevision,true)));
+    step('Approve (your decision)','Approval applies to revision '+n+' only. Its final files are prepared on this computer straight after; a later change needs a new review.',button('Approve revision '+n,approveRevision)));
   return card('Review and finish',
     step('1. Review the page (required)','Look at the actual page for revision '+n+' at its intended size: facts and qualifications, objects and relationships, crop and resolution, label clearance and brand. Recording your review runs the checks straight after. Asking your assistant to inspect it is optional.',reviewing()),
     step('2. Checks (on this computer)','Required content, factual support, page layout, brand and accessibility, and your latest review. They start no assistant or image request.',checking()),
@@ -1508,7 +1520,21 @@ function storyThumbnail(story){
 }
 
 async function imageRequestSheet(id){try{const saved=await request('/api/image-request?id='+encodeURIComponent(held.project.id)+'&request='+encodeURIComponent(id));sheet('Saved image request',make('p','',saved.provider+' · '+saved.operation),make('pre','ig-csv-preview',saved.brief.prompt),make('p','quiet','Remote cancellation and cost remain unknown unless the provider reported them.'),button('Done',closeSheet));}catch(f){error(f.message);}}
-async function olderHistory(){try{const last=held.history.at(-1);const result=await request('/api/history-before?id='+encodeURIComponent(held.project.id)+'&before='+last.revision);held.history.push(...result.history);renderProject();document.querySelectorAll('details').forEach(d=>{if(d.firstChild.textContent==='History')d.open=true;});}catch(f){error(f.message);}}
+async function olderHistory(btn){
+  try{
+    const last=held.history.at(-1);
+    const result=await request('/api/history-before?id='+encodeURIComponent(held.project.id)+'&before='+last.revision);
+    held.history.push(...result.history);
+    const box=btn?.closest?.('details')?.querySelector('.desk-versions')||$('main')?.querySelector('[data-ig-part="history"] .desk-versions');
+    if(box){
+      box.replaceChildren(...historyGroups(held.history).map((g,i)=>historyGroup(g,i===0)));
+      if(btn&&(!result.history.length||held.history.at(-1).revision<=0))btn.remove();
+    }else{
+      renderProject();
+      document.querySelectorAll('details').forEach(d=>{if(d.firstChild.textContent==='History')d.open=true;});
+    }
+  }catch(f){error(f.message);}
+}
 
 // The working title alone is a rename that marks nothing. Any other change keeps the story and
 // page built from the earlier brief, marks them out of date and clears the approval, so it
@@ -1534,7 +1560,7 @@ function briefSheet(typed=null){
     const typedNow=Object.fromEntries(Object.entries(fields).map(([key,f])=>[key,f.input.value]));
     clearsConfirm('Save the brief','Save brief',{clears,marks,kept:p.facts.length?'Captured facts stay.':'',run:send,back:'ig-edit-brief',cancel:()=>briefSheet(typedNow)});
   };
-  sheet('Edit brief and requirements',make('p','','Renaming keeps the story, page and approval. Changing anything else clears the story, page and approval built from the earlier brief, and asks first. Captured facts, earlier versions and saved files are kept.'),...Object.values(fields).map(f=>f.wrap),add(make('div','bar'),button('Save brief',save,true),button('Cancel',()=>{closeSheet();refocus('ig-edit-brief');})));
+  sheet('Edit brief and requirements',make('p','','Renaming keeps the story, page and approval. Changing anything else keeps the story and page, marks them out of date, and clears the approval built from the earlier brief after asking first. Captured facts, earlier versions and saved files are kept.'),...Object.values(fields).map(f=>f.wrap),add(make('div','bar'),button('Save brief',save,true),button('Cancel',()=>{closeSheet();refocus('ig-edit-brief');})));
 }
 
 function googleLink(url,label){const link=make('a','button',label);link.href=url;link.target='_blank';link.rel='noopener noreferrer';return link;}
@@ -1577,7 +1603,7 @@ async function remoteSheet(done,many){
 }
 
 function sourceImportSheet(preview,replaceId,back='ig-research',acknowledgedBefore=false){
-  let acknowledged=acknowledgedBefore;const problem=make('p','problem'),ack=make('input');ack.type='checkbox';ack.checked=acknowledged;ack.addEventListener('change',()=>{acknowledged=ack.checked;});
+  let acknowledged=acknowledgedBefore;const problem=make('p','problem');problem.setAttribute('role','alert');const ack=make('input');ack.type='checkbox';ack.checked=acknowledged;ack.addEventListener('change',()=>{acknowledged=ack.checked;});
   const madeFor=preview.made_for&&preview.different?add(make('section','callout stack ig-made-for'),make('strong','','This research was made for something else'),
     make('p','','It was made for '+(preview.made_for.purpose||'another purpose')+(preview.made_for.audience?', for '+preview.made_for.audience:'')+'. Its findings are used as they are; check they fit this infographic.')):null;
   sheet('Review captured information',make('p','',preview.name+' · '+preview.characters+' readable characters'),madeFor,documentText(preview.excerpt,preview.kind),list(preview.warnings),preview.warnings.length?add(make('label','check'),ack,document.createTextNode('I reviewed these gaps. Use only readable text.')):make('p','quiet','Captured text is stored locally; import does not read the remote document again.'),problem,add(make('div','bar'),button('Import this capture',()=>{if(!preview.readable||(preview.warnings.length&&!acknowledged)){problem.textContent='Review readable coverage and acknowledge gaps before import.';return;}const sent={capture_id:preview.id,acknowledge_warnings:acknowledged,...(replaceId?{replace_id:replaceId}:{})};sourceConfirm(preview.name,replaceId||'',()=>action('source-import',sent),back,()=>sourceImportSheet(preview,replaceId,back,acknowledged));},true),button('Cancel',()=>{closeSheet();refocus(back);})));
@@ -1586,8 +1612,10 @@ async function deliverySheet(delivery){
   try{preferences=await request('/api/preferences');}catch(f){error(f.message);return;}
   const format=field('Output',preferences.delivery_default||'pdf','select');for(const[value,label]of[['both','Google Doc and PDF'],['google','Google Doc'],['pdf','PDF']]){const option=make('option','',label);option.value=value;format.input.append(option);}format.input.value=preferences.delivery_default||'pdf';
   const folder=field('Destination folder ID (optional)',preferences.google?.folder||'');
-  const problem=make('p','problem'),savedRequest=requestId();
-  format.input.addEventListener('change',()=>{folder.wrap.hidden=format.input.value==='pdf';});
+  const folderDetails=detail('Choose a destination folder',folder.wrap);
+  const problem=make('p','problem');problem.setAttribute('role','alert');const savedRequest=requestId();
+  const syncFolder=()=>{folderDetails.hidden=format.input.value==='pdf';};
+  format.input.addEventListener('change',syncFolder);syncFolder();
   const go=button('Deliver approved page',async()=>{go.disabled=true;problem.textContent='';
     const choice=format.input.value,receipts=[];
     try{
@@ -1595,13 +1623,13 @@ async function deliverySheet(delivery){
       if(choice!=='pdf'){const result=await action('google-deliver',{export_id:delivery.id,request_id:savedRequest,folder:folder.input.value},null,{quiet:true});receipts.push({kind:'google',result,request_id:savedRequest,folder:folder.input.value,problem:result?null:lastError});}
       receiptSheet(delivery,receipts);
     }finally{go.disabled=false;}},true);
-  sheet('Deliver approved page',make('p','','Approved revision '+pageOf(delivery)+'. To download its PNG, SVG or text instead, use the Download buttons beside the page.'),make('p','','PDF preserves the exact approved one-page render. A new Google Doc contains that page as an image, plus editable text and source notes. Your original document is kept. Google conversion layout requires visual review in Docs.'),make('p','quiet','Starts with your shared Marketing Studio delivery choice and existing Google sign-in.'),format.wrap,detail('Choose a destination folder',folder.wrap),problem,add(make('div','bar'),go,button('Cancel',closeSheet)));
+  sheet('Deliver approved page',make('p','','Approved revision '+pageOf(delivery)+'. To download its PNG, SVG or text instead, use the Download buttons beside the page.'),make('p','','PDF preserves the exact approved one-page render. A new Google Doc contains that page as an image, plus editable text and source notes. Your original document is kept. Google conversion layout requires visual review in Docs.'),make('p','quiet','Starts with your shared Marketing Studio delivery choice and existing Google sign-in.'),format.wrap,folderDetails,problem,add(make('div','bar'),go,button('Cancel',closeSheet)));
 }
 
 async function handoffSheet(done){
   try{preferences=await request('/api/preferences');}catch(f){error(f.message);return;}
   const studio=field('Originating studio','blog','select');for(const[value,label]of[['blog','Blog Studio'],['presentation','Presentation Studio'],['training','Training Studio']]){const option=make('option','',label);option.value=value;studio.input.append(option);}studio.input.value='blog';
-  const root=field('Studio materials folder',preferences.material_folders.blog),results=make('div','stack'),problem=make('p','problem');
+  const root=field('Studio materials folder',preferences.material_folders.blog),results=make('div','stack'),problem=make('p','problem');problem.setAttribute('role','alert');
   studio.input.addEventListener('change',()=>{root.input.value=preferences.material_folders[studio.input.value];results.replaceChildren();});
   const scan=button('List available materials',async()=>{scan.disabled=true;problem.textContent='';try{
     const found=await request('/api/handoff-inventory',{root:root.input.value,studio:studio.input.value});
@@ -1612,7 +1640,7 @@ async function handoffSheet(done){
 }
 async function researchSheet(){
   const ident=held.project.id,revision=held.project.revision;
-  const problem=make('p','problem'),status=make('div','stack');
+  const problem=make('p','problem');problem.setAttribute('role','alert');const status=make('div','stack');
   const primary=held.project.sources.length>0;
   const editor=new StudioResearch.Editor({request:sent=>request('/api/research-sources',sent),primarySummary:primary?'Your captured infographic material is included. Add any additional references here.':''});
   const control=async action=>{try{const result=await request('/api/research-control',{id:ident,action});if(action==='preview'){sourceImportSheet(result);return;}await poll();}catch(f){problem.textContent=f.message;}};
@@ -1668,7 +1696,7 @@ async function researchSheet(){
 }
 async function researchImportSheet(){
   const mode=field('Research source mode','selected','select');for(const[value,label]of[['selected','Supplied documents only'],['mixed','Supplied documents and public sources'],['public','Public sources']]){const option=make('option','',label);option.value=value;mode.input.append(option);}mode.input.value='selected';
-  const task=make('pre','ig-csv-preview'),path=field('Reviewed Harness Research case folder'),problem=make('p','problem');
+  const task=make('pre','ig-csv-preview'),path=field('Reviewed Harness Research case folder'),problem=make('p','problem');problem.setAttribute('role','alert');
   async function show(){try{task.textContent=JSON.stringify(await request('/api/research-task?id='+encodeURIComponent(held.project.id)+'&source_mode='+mode.input.value),null,2);}catch(f){problem.textContent=f.message;}}
   mode.input.addEventListener('change',show);await show();
   const go=button('Verify and preview reviewed research',async()=>{go.disabled=true;try{const preview=await request('/api/research-preview',{id:held.project.id,expected_revision:held.project.revision,case:path.input.value,source_mode:mode.input.value});sourceImportSheet(preview);}catch(f){problem.textContent=f.message;}finally{go.disabled=false;}},true);
@@ -1755,12 +1783,14 @@ async function shareSheet(delivery){
   const editable=make('input');editable.type='checkbox';const include=add(make('label','check'),editable,document.createTextNode('Include editable project (private brief, facts and source metadata)'));
   const picks=make('div','stack'),sourceIds=new Set(),assetIds=new Set();
   for(const[kind,records,selected]of[['source',held.project.sources,sourceIds],['artwork',held.project.assets,assetIds]])for(const record of records){const check=make('input');check.type='checkbox';check.disabled=true;editable.addEventListener('change',()=>{check.disabled=!editable.checked;if(!editable.checked){check.checked=false;selected.clear();}});check.addEventListener('change',()=>{if(check.checked)selected.add(record.id);else selected.delete(record.id);});picks.append(add(make('label','check'),check,document.createTextNode('Include private '+kind+': '+(record.name||record.id))));}
-  const problem=make('p','problem');const preview=button('Review exact files to share',async()=>{preview.disabled=true;try{
+  const problem=make('p','problem');problem.setAttribute('role','alert');const preview=button('Review exact files to share',async()=>{preview.disabled=true;try{
     const selection={export_id:delivery.id,include_editable:editable.checked,source_ids:[...sourceIds],asset_ids:[...assetIds]};
     const result=(await request('/api/action',{action:'team-preview',id:held.project.id,expected_revision:held.project.revision,...selection})).result;
-    const confirm=make('input');confirm.type='checkbox';const send=button('Share these files',()=>{if(selection.include_editable&&!confirm.checked){error('Confirm the displayed private inventory before sharing.');return;}action('team-share',{...selection,inventory_digest:result.inventory_digest,expected_head:result.expected_head,expected_claim:result.expected_claim,expected_connection:result.expected_connection,confirm_private:confirm.checked});},true);
-    sheet('Confirm team sharing',make('p','','Only these files are committed and pushed to the configured team repository. Prompts and image job records are excluded.'),list(result.files.map(f=>f.file+' · '+f.bytes+' bytes')),selection.include_editable?add(make('label','check'),confirm,document.createTextNode('I am allowed to share the selected private project, sources and artwork.')):make('p','quiet','Approved delivery and title only.'),add(make('div','bar'),send,button('Cancel',closeSheet)));
+    const confirmProblem=make('p','problem');confirmProblem.setAttribute('role','alert');
+    const confirm=make('input');confirm.type='checkbox';confirm.addEventListener('change',()=>{if(confirm.checked)confirmProblem.textContent='';});
+    const send=button('Share these files',async()=>{if(selection.include_editable&&!confirm.checked){confirmProblem.textContent='Confirm the displayed private inventory before sharing.';confirm.focus();return;}send.disabled=true;confirmProblem.textContent='';try{await action('team-share',{...selection,inventory_digest:result.inventory_digest,expected_head:result.expected_head,expected_claim:result.expected_claim,expected_connection:result.expected_connection,confirm_private:confirm.checked});}finally{send.disabled=false;}},true);
+    sheet('Confirm team sharing',make('p','','Only these files are committed and pushed to the configured team repository. Prompts and image job records are excluded.'),list(result.files.map(f=>f.file+' · '+f.bytes+' bytes')),selection.include_editable?add(make('label','check'),confirm,document.createTextNode('I am allowed to share the selected private project, sources and artwork.')):make('p','quiet','Approved delivery and title only.'),confirmProblem,add(make('div','bar'),send,button('Cancel',closeSheet)));
   }catch(f){problem.textContent=f.message;}finally{preview.disabled=false;}},true);
   sheet('Share to team repository',make('p','','Default: the approved delivery and its title, shared to '+state.repository+'. Optional editable content needs separate selection.'),include,picks,problem,detail('More team repository actions',button('Open team repository',teamSheet)),add(make('div','bar'),preview,button('Cancel',closeSheet)));
 }
-async function downloadShared(entry,format){try{const response=await fetch('/api/team-download?id='+encodeURIComponent(entry.id)+'&format='+format,{headers:{'X-Infographic-Studio-Token':token}});if(!response.ok)throw Error('This shared delivery is unavailable.');const url=URL.createObjectURL(await response.blob());const link=make('a');link.href=url;link.download=entry.title+'.'+format;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(f){error(f.message);}}
+async function downloadShared(entry,format){try{const response=await fetch('/api/team-download?id='+encodeURIComponent(entry.id)+'&format='+format,{headers:{'X-Infographic-Studio-Token':token}});if(!response.ok)throw Error('This shared delivery is unavailable.');const url=URL.createObjectURL(await response.blob());const link=make('a');link.href=url;const safeTitle=(String(entry.title||'infographic').replace(/[^A-Za-z0-9._-]+/g,'-').replace(/^-+|-+$/g,'')||'infographic');link.download=safeTitle+'.'+format;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(f){error(f.message);}}

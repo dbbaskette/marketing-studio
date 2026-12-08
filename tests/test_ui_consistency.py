@@ -562,7 +562,7 @@ class SharedLookTests(unittest.TestCase):
         self.assertIn('var(--tab-bar-room)', deck[PHONE]['.toasts'].get('bottom', ''))
 
     def test_studio_stylesheets_take_the_kits_narrow_breakpoints(self):
-        for sheet in (PAGE_STYLES[0], PAGE_STYLES[2], PAGE_STYLES[4]):
+        for sheet in (PAGE_STYLES[0], PAGE_STYLES[1], PAGE_STYLES[2], PAGE_STYLES[4]):
             with self.subTest(sheet=sheet.relative_to(ROOT).as_posix()):
                 narrow = re.findall(r'max-width:\s*([\d.]+(?:rem|px))\)', uncommented(sheet.read_text()))
                 self.assertTrue(narrow)

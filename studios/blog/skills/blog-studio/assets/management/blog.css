@@ -3,7 +3,10 @@
 .source-choices{display:grid;gap:.5rem;max-height:20rem;overflow:auto}
 .source-choice{display:flex;gap:.7rem;align-items:flex-start;padding:.7rem;border:1px solid var(--hair);border-radius:12px;background:var(--paper)}
 .source-choice input{width:1.2rem;height:1.2rem;flex:none;margin-top:.2rem}
-.decision-notice{padding:1rem;border:1px solid var(--yours);border-radius:10px;background:var(--yours-wash)}
+#notice{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 1rem}
+#notice[hidden]{display:none}
+.notice-text{flex:1 1 18rem;min-width:0;overflow-wrap:anywhere}
+#notice.error{color:var(--late)}
 .sheet .input{max-width:none}.sheet-error{color:var(--late)}
 .studio-loading{padding:2rem;color:var(--quiet)}
 /* The reference library and team tools keep their existing operations in the same shell. */
@@ -13,8 +16,7 @@
 .access-panel{padding:1rem 0;justify-content:space-between;align-items:flex-start;border-bottom:1px solid var(--hair)}
 .access-lines{flex-direction:column;max-width:70ch}
 .desk-panel{overflow:hidden}
-.pagination{display:flex;justify-content:space-between;gap:1rem;align-items:center}
-.pagination{padding-top:.8rem}
+.pagination{display:flex;justify-content:space-between;gap:1rem;align-items:center;padding-top:.8rem}
 #editorial-screen td p{font-size:.9rem;color:var(--quiet);margin-top:.3rem}
 #results .table td:last-child{text-align:left}
 .title-button{background:none;border:0;color:var(--link);font:inherit;font-weight:650;text-align:left;cursor:pointer;padding:.3rem 0}
@@ -28,39 +30,15 @@
 .detail-list,.import-post-list{padding:0;list-style:none}.detail-list li,.import-post-list li{padding:.8rem 0;border-bottom:1px solid var(--hair)}
 .import-post-list label{display:flex;align-items:start;gap:.7rem}.import-post-list input{width:auto}.import-post-list a{display:block}
 .import-selection-tools,.import-actions{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin:1rem 0}
-@media(min-width:1100px){.gate{grid-template-columns:minmax(0,1fr) 18rem}}
-@media(max-width:600px){.pagination{flex-wrap:wrap}}
-
-.manuscript-input { width:100%; min-height:22rem; resize:vertical; font:inherit; line-height:1.6; box-sizing:border-box; }
-
-/* Task-first writing: quiet reading surfaces, one next action per step. */
-.writing-changes{background:var(--paper);border:1px solid var(--hair);border-radius:12px;overflow:hidden}
-.writing-change{padding:1.2rem;border-bottom:1px solid var(--hair);overflow-wrap:anywhere}
-.writing-change:last-child{border-bottom:0}
-.change-select{display:flex;align-items:center;gap:.65rem;font-weight:650;min-height:44px;margin-bottom:.5rem}
-.change-select input{width:1.25rem;height:1.25rem;flex:none}
-.change-caption{font-size:.8rem;color:var(--quiet);margin:.8rem 0 .3rem}
-.change-before{margin:0;padding:.5rem .8rem;border-left:3px solid var(--hair);white-space:pre-wrap}
-.change-after{padding:.65rem .8rem;background:var(--selection);border-radius:6px;white-space:pre-wrap}
-.change-reason{margin-top:.75rem;font-size:.95rem}
-@media(max-width:600px){.writing-change{padding:1rem}}
-.finish-selection{display:grid;gap:.8rem}.finish-change{padding:.8rem 0;border-bottom:1px solid var(--hair);overflow-wrap:anywhere}
-.writing-change details{margin-top:.8rem}.finish-change:last-child{border-bottom:0}
-
-/* The existing toolbar owns the review action, even while reading a long list. */
-.review-continue{white-space:normal}
-.review-selection{justify-content:flex-end;gap:.3rem .65rem}
-.review-selection>p{margin-right:auto}
-.writing-change[data-selected=false]{background:var(--solid)}
-.writing-change[data-selected=false] .change-select{color:var(--quiet)}
-@media(max-width:600px){
+@media(min-width:68.75rem){.gate{grid-template-columns:minmax(0,1fr) 18rem}}
+@media(max-width:37.5rem){
+  .pagination{flex-wrap:wrap}
+  .writing-change{padding:1rem}
   #studio-toolbar[data-workflow=review] .toolbar-actions{flex-basis:100%;width:100%}
   #studio-toolbar[data-workflow=review] .review-continue{width:100%;min-height:44px}
-  .review-selection .button{padding-inline:.65rem}
-}
-@media(max-width:360px){
   .review-selection{display:grid;grid-template-columns:1fr 1fr}
   .review-selection>p{grid-column:1/-1;margin:0}
+  .review-selection .button{padding-inline:.65rem}
 }
 
 .check-items .check-detail{margin:.35rem 0 0 1.5rem;padding-left:1rem;font-size:.9rem}
@@ -236,7 +214,6 @@
 /* Asking the assistant where a page built by scripts gets its text: part of the opaque form. */
 .find-text{display:grid;gap:.6rem;min-width:0;overflow-wrap:anywhere}
 .find-text>p{margin:0}
-.find-text[hidden]{display:none}
 .geo-report-paper{gap:1.6rem;overflow-wrap:anywhere}
 .geo-report-head{display:grid;gap:.35rem}
 .geo-report-head>p{margin:0}
@@ -286,8 +263,7 @@
 .workbench-head>.move-card{flex:0 1 24rem;min-width:min(100%,15rem)}
 /* A draft to read and no pressing move: the band is one quiet row, so the writing starts higher. */
 .workbench-quiet .workbench-head{gap:.4rem 1.2rem}
-.workbench-quiet .workbench-head>.move-card{flex:0 1 auto;min-width:0}
-.workbench-quiet .workbench-head>.move-card{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .8rem;padding:.4rem .8rem}
+.workbench-quiet .workbench-head>.move-card{flex:0 1 auto;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .8rem;padding:.4rem .8rem}
 .workbench-quiet .move-card>p:not(.move-label){display:none}
 .workbench-quiet .move-card .move-title{font-size:1rem;margin:0}
 .workbench-quiet .move-card .bar{margin:0}

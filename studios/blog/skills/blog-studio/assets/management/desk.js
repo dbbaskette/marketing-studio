@@ -874,7 +874,8 @@ function sDeskGoogleActions(held,flat=false){
   if(!view.google_suggestions){const open=link(view.google.url,'Google Doc ↗');open.className='button';return [open];}
   // A choice closes the menu it was made in.
   const menu=sNode('details','menu desk-google-menu'),shut=go=>()=>{menu.open=false;return go(held);};
-  const open=link(view.google.url,'Open the Google Doc ↗'),check=sButton('Review changes to send',()=>sDeskGoogleSend(held),'filled'),bring=sButton('Bring accepted changes',shut(sDeskGoogleBring));
+  const open=link(view.google.url,'Open the Google Doc ↗'),check=sButton('Review changes to send',()=>sDeskGoogleSend(held)),bring=sButton('Bring accepted changes',shut(sDeskGoogleBring));
+  check.dataset.lead='true';
   // Verify the last send: offered once something has gone, and a reading only.
   const last=view.google_state?.last?.plan,verify=last?sButton('Verify the last send',shut(()=>sDeskGoogleVerifyAgain(held,last))):null;
   check.disabled=bring.disabled=!editable;
@@ -984,7 +985,7 @@ async function sDeskGoogleBring(held){
 }
 function sDeskToolbar(held){
   const view=held.view;
-  const finishing=sButton('Finishing',()=>held.finish?sDeskFinishClose(held):sDeskFinishOpen(held),'filled');finishing.setAttribute('aria-pressed',String(!!held.finish));
+  const finishing=sButton('Finishing',()=>held.finish?sDeskFinishClose(held):sDeskFinishOpen(held),held.tab==='outline'?'':'filled');finishing.setAttribute('aria-pressed',String(!!held.finish));
   const review=held.review||sDeskHasReview(view)?sButton('Review fixes',async()=>{await sDeskFlush(held);await sDeskOutlineFlush(held);sReviewEnter(held);sDeskRender(held);sDeskWatch(held);}):null;
   const stop=held.view.working?sButton('Stop',async button=>{await busy(button,'Stopping…',async()=>{const before=held.view;held.view=await api('desk-stop',{id:held.id,job:held.view.working.id});sDeskRefresh(held,before);});}):null;
   const team=sDeskTeam(view);
@@ -1096,7 +1097,7 @@ function sDeskBench(held){
     move?StudioShell.move(move):busyCard?StudioShell.move(busyCard):StudioShell.move({calm:true,title:finished?'Published':'Nothing is yours right now'}));
   // With a draft to read and nothing but the standing next step, the band is one quiet row
   // and the writing starts higher.
-  const quiet=(hasText&&!stopped&&!working&&!fixes)||check;  // a check has its own status box
+  const quiet=(hasText&&!stopped&&!working&&!fixes&&!unchecked)||check;  // a check has its own status box
   const bench=sNode('div','workbench-top'+(quiet?' workbench-quiet':''));bench.dataset.zone='top';bench.append(...[StudioShell.pulse(move?'yours':working?'working':'still'),head,sDeskGeoPointer(held)].filter(Boolean));
   return bench;
 }
@@ -1296,14 +1297,14 @@ function sDeskHistory(held,part){return DESK_KIT.history(held,part);}
 // then sends its later wording to it as suggestions, from Before publishing.
 function sDeskMakeDoc(held){
   const problem=sNode('p','sheet-error');problem.setAttribute('role','alert');
-  const make=sButton('Make the Doc',async button=>{await busy(button,'Making…',async()=>{try{await sDeskFlush(held);await api('desk-google-open',{id:held.id,expected:held.view.expected,confirmed:true});sCloseSheet();sToast('Google Doc made. Later desk changes are sent to it as suggestions.');await sDesk(held.id);}catch(error){problem.textContent=error.message;}});},'filled');
+  const make=sButton('Make the Doc',async button=>{await busy(button,'Making…',async()=>{try{await sDeskFlush(held);await api('desk-google-open',{id:held.id,expected:held.view.expected,confirmed:true});sCloseSheet();sToast('Google Doc made. Later desk changes are sent to it as suggestions.');await sDeskReread(held);}catch(error){problem.textContent=error.message;}});},'filled');
   make.disabled=!sDeskCan(held);
   sOpenSheet('Make a Google Doc?',sNode('p','','A private Google Doc of this draft is made in your Drive. Later desk changes are sent to it as suggestions.'),problem,sAdd(sNode('div','bar'),make,sButton('Cancel',sCloseSheet)));
 }
 // Mark as published: where it went, said by the person. Nothing is posted.
 function sDeskPublish(held){
   const draft={url:held.view.publication||''},problem=sNode('p','sheet-error');problem.setAttribute('role','alert');
-  const save=sButton('Mark as published',async button=>{const url=draft.url.trim();if(!/^https:\/\/\S+$/.test(url)){problem.textContent='Add the public https address where it was published.';return;}await busy(button,'Saving…',async()=>{try{await sDeskFlush(held);const result=await api('schedule',{id:held.id,expected:held.view.expected,stage:'published',confirm_stage:true,publication_url:url}),kept=result?.library,copy=result?.document_library;sCloseSheet();sToast('Recorded as published. Nothing was posted anywhere.'+(kept?.reason?' Not kept in the team library: '+kept.reason:kept?.id?' Its draft is kept in the team library.':'')+(copy?.state==='kept'?' A copy is in the Document Library on this computer.':copy?.state==='failed'?' Not kept in the Document Library: '+copy.reason:''));await sDesk(held.id);}catch(error){problem.textContent=error.message;}});},'filled');
+  const save=sButton('Mark as published',async button=>{const url=draft.url.trim();if(!/^https:\/\/\S+$/.test(url)){problem.textContent='Add the public https address where it was published.';return;}await busy(button,'Saving…',async()=>{try{await sDeskFlush(held);const result=await api('schedule',{id:held.id,expected:held.view.expected,stage:'published',confirm_stage:true,publication_url:url}),kept=result?.library,copy=result?.document_library;sCloseSheet();sToast('Recorded as published. Nothing was posted anywhere.'+(kept?.reason?' Not kept in the team library: '+kept.reason:kept?.id?' Its draft is kept in the team library.':'')+(copy?.state==='kept'?' A copy is in the Document Library on this computer.':copy?.state==='failed'?' Not kept in the Document Library: '+copy.reason:''));await sDeskReread(held);}catch(error){problem.textContent=error.message;}});},'filled');
   const team=studio.team?.joined?'':' Without a Team Hub, the team library is on this computer only.';
   sOpenSheet('Mark as published',sNode('p','','Record where this blog was published. The current text is the published one. Its draft is kept in the team library, as a reference and an example of its kind of post, and a copy goes to the Document Library on this computer, for any studio. Marking it again updates both.'+team),sField('desk-publication','Public address',draft,'url',{max:2000,required:true}),problem,sAdd(sNode('div','bar'),save,sButton('Cancel',sCloseSheet)));
 }
@@ -1712,7 +1713,7 @@ function sDeskRepurposeCard(held,p){
     if(p.content===null)p.content=job.result?.content||'';
     if(!p.title)p.title=held.view.title+' ('+((DESK_FORMATS.find(([key])=>key===job.metadata?.format)||[])[1]||'copy')+')';
     const make=sButton('Make it a new blog',async button=>{await busy(button,'Making…',async()=>{try{const shown=await api('desk-repurpose',{id:held.id,job:job.id,title:p.title.trim(),content:p.content});p.made=shown.made;p.copyProblem='';held.view=shown;sToast('Made a new blog on the desk. Nothing was posted.'+(shown.made?.share_problem?' '+shown.made.share_problem:''));}catch(error){p.copyProblem=error.message;}sDeskPanelShow(held);});},'filled');make.disabled=!sDeskCan(held);
-    sAdd(card,sField('desk-copy','The prepared copy',p,'content',{long:true,max:200000}),sField('desk-copy-title','Title for the new blog',p,'title',{max:500}),job.result?.notes?sNode('p','quiet',job.result.notes):null,sAdd(sNode('div','bar'),make,sButton('Discard',()=>{Object.assign(p,{job:null,content:null,title:''});sDeskPanelShow(held);})));
+    sAdd(card,sField('desk-copy','The prepared copy',p,'content',{long:true,max:200000}),sField('desk-copy-title','Title for the new blog',p,'title',{max:500}),job.result?.notes?sNode('p','quiet',job.result.notes):null,sAdd(sNode('div','bar'),make,sButton('Discard',async btn=>{if(!await Drafting.confirmInPlace(btn,{message:'Discard this prepared copy?',action:'Discard copy',keep:'Keep copy'}))return;Object.assign(p,{job:null,content:null,title:''});sDeskPanelShow(held);})));
     return card;
   }
   if(job&&job.error)card.append(sNode('p','problem',job.error));
@@ -1740,7 +1741,7 @@ function sDeskMetaReady(held,p,card,job){
   keep.disabled=!sDeskCan(held)||over();
   const field=sField('desk-meta','The meta description',p,'content',{long:true,max:1000,changed:()=>{count.textContent=sDeskMetaCount(p.content);keep.disabled=!sDeskCan(held)||over();}});
   const copy=sButton('Copy',async()=>{if(typeof navigator==='undefined'||!navigator.clipboard?.writeText)throw new Error('Select the description and copy it.');await navigator.clipboard.writeText(String(p.content||'').trim());sToast('Meta description copied.');});
-  return sAdd(card,field,count,job.result?.notes?sNode('p','quiet',job.result.notes):null,sAdd(sNode('div','bar'),keep,copy,sButton('Discard',()=>{Object.assign(p,{job:null,content:null});sDeskPanelShow(held);})));
+  return sAdd(card,field,count,job.result?.notes?sNode('p','quiet',job.result.notes):null,sAdd(sNode('div','bar'),keep,copy,sButton('Discard',async btn=>{if(!await Drafting.confirmInPlace(btn,{message:'Discard this meta description?',action:'Discard description',keep:'Keep description'}))return;Object.assign(p,{job:null,content:null});sDeskPanelShow(held);})));
 }
 function sDeskRepurposeFollow(held,p){
   if(p.following)return;p.following=true;
@@ -1847,10 +1848,11 @@ function sDocPendingLine(count){const line=sNode('p','quiet doc-pending',(count=
 // The key to the Doc's marks, shown beside the count: no hover needed, on a phone too.
 function sDocKey(){const key=sAdd(sNode('p','quiet doc-key'),sAdd(sNode('span','doc-suggestion doc-key-mark'),sNode('ins','doc-inserted','Marked like this')),document.createTextNode(': waiting in the Google Doc. Decide it there.'));key.dataset.doc='key';return key;}
 function sDocMark(text,mark){
-  const node=sNode('span','doc-suggestion');node.title=DOC_NOTE;node.tabIndex=0;node.dataset.doc=mark.id||'';node.setAttribute('aria-label',DOC_NOTE);
+  const node=sNode('span','doc-suggestion');node.title=DOC_NOTE;node.tabIndex=0;node.dataset.doc=mark.id||'';
   const removed=text.slice(mark.at,mark.at+mark.length);
   if(removed)node.append(sNode('del','doc-removed',removed));
   if(mark.inserted)node.append(sNode('ins','doc-inserted',mark.inserted));
+  node.append(sNode('span','offscreen',' ('+DOC_NOTE+')'));
   return node;
 }
 function sDocInline(view,part,text,from,to){
@@ -2156,7 +2158,7 @@ function sReviewBlock(held,part,block,marks){
     }
     if(at<block.end)shown.append(...sDocInline(view,part,text,at,block.end));
     if(!block.text)shown.append(sNode('span','quiet',part==='title'?'No title yet':'Nothing written yet'));
-    if(sDeskCan(held)){shown.tabIndex=0;shown.title='Click to edit';shown.addEventListener('click',()=>sReviewEdit(held,part,block));shown.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault?.();sReviewEdit(held,part,block);}});}
+    if(sDeskCan(held)){shown.tabIndex=0;shown.setAttribute('role','button');shown.setAttribute('aria-label',(part==='title'?'Edit title: ':'Edit paragraph: ')+(shown.textContent||(part==='title'?'empty':'empty paragraph')));shown.title='Click to edit';shown.addEventListener('click',()=>sReviewEdit(held,part,block));shown.addEventListener('keydown',event=>{if((event.key==='Enter'||event.key===' ')&&!event.shiftKey){event.preventDefault?.();sReviewEdit(held,part,block);}});}
     wrap.append(shown);
   }
   if(part!=='title'){const thumbs=sDeskThumbsFor(view,block.text);if(thumbs)wrap.append(thumbs);}
@@ -2533,7 +2535,7 @@ function sGeoReportRender(held){
 // The report itself: an opaque, typeset reading document.
 function sGeoPaper(view){
   const paper=sNode('article','paper review-paper geo-report-paper');paper.setAttribute('aria-label','GEO report: '+view.title);
-  const head=sAdd(sNode('header','geo-report-head'),sNode('p','quiet geo-report-kind','GEO report'),sNode('h1','review-title',view.title));
+  const head=sAdd(sNode('header','geo-report-head'),sNode('p','quiet geo-report-kind','GEO report'),sNode('h2','review-title',view.title));
   if(view.url){const a=link(view.url,view.url);a.className='geo-report-link';head.append(sAdd(sNode('p',''),a));}
   else if(view.collection_item)head.append(sNode('p','quiet','From a team collection'));
   head.append(sNode('p','quiet','Read '+sGeoDate(view.read_at)+'. Recommendations only: nothing on the page was changed. These are not ranking promises.'));
@@ -2625,5 +2627,5 @@ async function sGeoAgain(held,button){
 }
 // In Blogs and on Home: each report marked a GEO report, never a draft.
 function sGeoCurrent(){return (studio.reports||[]).filter(row=>!row.newer);}
-function sGeoReportCard(row){return sCard(row.title,sAdd(sNode('p','quiet'),sNode('span','badge geo-report-badge','GEO report'),document.createTextNode((row.newer?' An earlier report, read ':' Read ')+sGeoDate(row.read_at))),sStatus(row.status==='ready'?'done':row.status==='working'?'current':'review',row.status==='ready'?'Ready to read':row.status==='working'?'Being written':'Did not finish'),sAdd(sNode('div','bar'),sButton('Open report',()=>sRoute('geo-report',row.id),'filled')));}
+function sGeoReportCard(row){return sCard(row.title,sAdd(sNode('p','quiet'),sNode('span','tag geo-report-badge','GEO report'),document.createTextNode((row.newer?' An earlier report, read ':' Read ')+sGeoDate(row.read_at))),sStatus(row.status==='ready'?'done':row.status==='working'?'current':'review',row.status==='ready'?'Ready to read':row.status==='working'?'Being written':'Did not finish'),sAdd(sNode('div','bar'),sButton('Open report',()=>sRoute('geo-report',row.id))));}
 function sGeoReportsCard(){const rows=sGeoCurrent().slice(0,5);if(!rows.length)return null;const list=sNode('ul','rows');for(const row of rows)list.append(sAdd(sNode('li','row'),sBead(row.status==='ready'?'done':row.status==='working'?'current':'review'),sAdd(sNode('div','row-text'),sNode('h3','row-title',row.title),sNode('p','row-says','GEO report · read '+sGeoDate(row.read_at))),sButton('Open report',()=>sRoute('geo-report',row.id))));return sCard('GEO reports',list);}

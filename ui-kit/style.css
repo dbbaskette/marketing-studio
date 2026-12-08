@@ -3995,10 +3995,6 @@ input.desk-text {
 .ig-work { border-radius: 18px; background: var(--paper); }
 .ig-story-grid .card { box-shadow: none; }
 .ig-story-grid .ig-thumbnail { height: 10rem; }
-.ig-outline-link { stroke: var(--studio-color); stroke-width: 2; }
-.ig-outline-node { fill: var(--paper); stroke: var(--studio-color); stroke-width: 1; }
-.ig-outline-dot { fill: var(--studio-color); }
-.ig-outline-value { fill: var(--studio-color); font: 20px var(--plain); }
 @media (max-width: 52rem) {
   .ig-preview-scroll { padding: .75rem; }
 }
