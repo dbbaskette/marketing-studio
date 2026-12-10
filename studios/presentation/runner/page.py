@@ -69,7 +69,8 @@ What a caller needs to know
     main branch as this person, and answers the set-up; it is 400, with a sentence, when it
     cannot be read. An empty repository forgets it. A `release` sent by an older page is
     not read. `/api/brand/install` {"commit"} installs the brand skill from main at that
-    revision with its own installer, in the background, and answers {"upkeep"}; it is 409
+    revision with its own installer, in the background, and answers {"upkeep"}; it is 403
+    for a phone on Marketing Studio's private link (`caller.settings_refused`), and 409
     while a deck is working, while anything else is in hand, while a companion waits for
     Update, and when main is no longer at the revision shown in `upkeep.versions.brand`.
   - `/api/computer` {}: look at this computer again, and at the skills, and wake the decks
@@ -497,7 +498,8 @@ class RunnerPage(server.Page):
             # A phone through the network bridge sets nothing up here, and gives the brand
             # skill's repository only as a web address on another computer (GitHub issue
             # #539): no folder here is checked or set for it, and the set-up it is shown
-            # names no folder (`caller.shown`). A caller on this computer is answered as before.
+            # names no folder (`caller.shown`). It does not start a brand skill install or
+            # upgrade either (GitHub issue #552). A caller on this computer is answered as before.
             refused = caller.settings_refused(path, sent)
             if refused:
                 raise server.Refusal(HTTPStatus.FORBIDDEN, refused)

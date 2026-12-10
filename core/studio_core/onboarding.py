@@ -32,29 +32,41 @@ REPOSITORIES = (('brand', 'brands'), ('brand', 'repository'), ('team', 'reposito
 REMOTE_FAILED = 'That could not be done here. See why on the computer the studios run on.'
 
 
+# What a phone is given in place of a folder on the computer the studios run on (GitHub issue
+# #552, the owner's decision: a phone is no longer shown this computer's folder paths). The
+# settings form's fields say SET_THERE, a folder a card or a report names says FOLDER_THERE,
+# and a sentence that names one says FOLDER_SAID. None of them names a folder.
+SET_THERE = 'Set on the computer'
+FOLDER_THERE = 'a folder on the computer'
+FOLDER_SAID = ('The details name a folder on the computer the studios run on, so they are '
+               'shown only there.')
+
 # What a phone may do with each route of this page, decided route by route; a route added
 # without a decision here fails tests/test_onboarding_phone.py.
-SAVED = ' It still shows the saved folders PHONE_SHOWS names.'
+HIDDEN = ' The saved folders PHONE_HIDES names are not shown.'
 PHONE = {
-    '/onboarding/api/home': 'Allowed: the saved settings, as the page shows them; nothing is looked up.' + SAVED,
+    '/onboarding/api/home': 'Allowed: the saved settings, as the page shows them; nothing is looked up.' + HIDDEN,
     '/onboarding/api/models': 'Allowed: an assistant’s models, read or looked up again; no folder.',
-    '/onboarding/api/shared': 'Allowed, except a change to a setting holding a folder (for_phone).' + SAVED,
-    '/onboarding/api/setup': 'Allowed: finishes setup with the saved settings; it takes no folder.' + SAVED,
+    '/onboarding/api/shared': 'Allowed, except a change to a setting holding a folder (for_phone).' + HIDDEN,
+    '/onboarding/api/setup': 'Allowed: finishes setup with the saved settings; it takes no folder.' + HIDDEN,
     '/onboarding/api/graphics': 'Allowed: models listed; a key is refused (graphics.act).',
     '/onboarding/api/brands': 'Names and states only; a skill folder is refused unread.',
     '/onboarding/api/brands-repository': 'Allowed: the saved setting is got, answered without folders.',
     '/onboarding/api/research-site': 'Allowed: a web address is checked; no folder.',
 }
-# The saved folder values on this computer each route still shows a phone, by where they are in
-# its answer: the shared settings the page is filled from. Showing them is the owner's separate
-# decision; tests/test_onboarding_phone.py walks every route and keeps this list true.
-PHONE_SHOWS = {route: ('shared.local.root', 'shared.brand.skill', 'shared.brand.brands',
-                       'shared.brand.repository', 'shared.team.repository')
+# The shared settings that hold a folder, by where they are in an answer filled from them.
+SHARED_FOLDERS = {f'shared.{group}.{key}': SET_THERE for group, key in (*FOLDERS, *REPOSITORIES)}
+# Where each route's answer holds a folder on this computer, and what a phone is given in its
+# place (phone_answer): here, the shared settings the page is filled from. A phone is shown
+# none of them (GitHub issue #552); tests/test_onboarding_phone.py walks every route and keeps
+# this list complete and true. A repository given as an https or ssh address of another
+# computer is no folder, and stays shown.
+PHONE_HIDES = {route: SHARED_FOLDERS
                for route in ('/onboarding/api/home', '/onboarding/api/shared', '/onboarding/api/setup')}
 
 
 def shown_at(path, patterns) -> bool:
-    """Whether an answer's field, written as in PHONE_SHOWS ('a.b[].c'), is one `patterns`
+    """Whether an answer's field, written as in PHONE_HIDES ('a.b[].c'), is one `patterns`
     name; a `*` part stands for any one key, such as a studio's."""
     parts = path.split('.')
     return any(len(parts) == len(wanted) and all(want in ('*', part) for want, part in zip(wanted, parts))
@@ -78,18 +90,90 @@ def _sentence(key) -> bool:
     return key in SENTENCES or key.endswith(('_problem', '_error', '_notice', '_failure'))
 
 
-def phone_answer(value, shows=(), at=''):
-    """An answer as a phone is given it. Every problem or failure sentence in it, wherever it
-    is (`shared_problem`, `prepare_problem`, a `problem`, `error` or `detail` at any depth),
-    goes through said_to_phone, except the saved folder values the route still shows a phone
-    (`shows`, its PHONE_SHOWS), which are the owner's separate decision."""
+def elsewhere(address) -> bool:
+    """Whether a saved value is a repository address of another computer, which names no
+    folder here and so stays shown to a phone: one a phone may give
+    (repository_address.web_repository), or the same over http."""
+    if not isinstance(address, str):
+        return False
+    return repository_address.web_repository(address) or (
+        address[:7].lower() == 'http://' and repository_address.web_repository('https://' + address[7:]))
+
+
+def _folder(value, key) -> bool:
+    """Whether the text at a place PHONE_HIDES names is the folder itself, not a sentence
+    about it: anything but an address of another computer in a field that is no sentence; in
+    one that is (`detail`), text that starts as a folder and does not go on as a sentence."""
+    text = value.strip()
+    if not text or elsewhere(text):
+        return False
+    if not _sentence(key):
+        return True
+    return text[0] in '/~' and not (text.endswith('.') and ' ' in text)
+
+
+def _hidden(value, hides, at=''):
+    """Every folder itself that phone_answer will put a placeholder for, as it is written."""
     if isinstance(value, dict):
-        return {key: phone_answer(part, shows, f'{at}.{key}' if at else key) for key, part in value.items()}
+        return set().union(*(_hidden(part, hides, f'{at}.{key}' if at else key) for key, part in value.items()))
     if isinstance(value, list):
-        return [phone_answer(part, shows, at + '[]') for part in value]
-    if isinstance(value, str) and _sentence(at.rpartition('.')[2]) and not shown_at(at, shows):
-        return said_to_phone(value)
+        return set().union(*(_hidden(part, hides, at + '[]') for part in value))
+    held = isinstance(value, str) and shown_at(at, hides) and _folder(value, at.rpartition('.')[2])
+    return {value.strip()} if held else set()
+
+
+def _told(value, hides, folders, at=''):
+    if isinstance(value, dict):
+        return {key: _told(part, hides, folders, f'{at}.{key}' if at else key) for key, part in value.items()}
+    if isinstance(value, list):
+        return [_told(part, hides, folders, at + '[]') for part in value]
+    if not isinstance(value, str):
+        return value
+    key = at.rpartition('.')[2]
+    words = next((said for pattern, said in hides.items() if shown_at(at, (pattern,))), None)
+    if words is None:
+        return said_to_phone(value) if _sentence(key) else value
+    if _folder(value, key):
+        return words
+    if _sentence(key) and (brand_data.names_a_folder(value) or any(folder in value for folder in folders)):
+        return FOLDER_SAID
     return value
+
+
+def phone_answer(value, hides=None):
+    """An answer as a phone is given it, with no folder of this computer in it (GitHub issues
+    #539 and #552). `hides` is the route's PHONE_HIDES: where its answer holds a folder, and
+    the words a phone is given in its place, so the answer keeps its shape and the page still
+    draws. A sentence at one of those places that names a folder, or repeats one hidden
+    elsewhere in the same answer, is said as FOLDER_SAID. Every other problem or failure
+    sentence, wherever it is (`shared_problem`, `prepare_problem`, a `problem`, `error` or
+    `detail` at any depth), goes through said_to_phone. An address of another computer is
+    left as it is (elsewhere)."""
+    hides = hides or {}
+    return _told(value, hides, _hidden(value, hides))
+
+
+def from_phone(sent, held):
+    """Shared settings a phone sent back, a save's `changes` or the `seen` beside them, as the
+    settings file would write them: a setting the phone was shown only as SET_THERE, sent back
+    so, stands for the value held, which it never saw. So the fields a phone did not touch
+    are no change, the rest of its form saves, and an outdated form is still refused: a
+    setting someone has since changed to an address the phone would be shown no longer
+    matches the placeholder."""
+    if not isinstance(sent, dict):
+        return sent
+    out = dict(sent)
+    for group, key in (*FOLDERS, *REPOSITORIES):
+        part, kept = sent.get(group), _leaf(held, group, key)
+        if isinstance(part, dict) and part.get(key) == SET_THERE and _set(kept) and not elsewhere(kept):
+            out[group] = {**out[group], key: kept}
+    return out
+
+
+def skill_from_phone(skill, saved):
+    """The installed skill folder a phone asks about: SET_THERE, which is all it was shown of
+    the saved one, stands for the saved one."""
+    return saved if skill == SET_THERE and _set(saved) else skill
 
 
 def carried(headers) -> bool:
@@ -233,7 +317,10 @@ class Controller:
                     values, problem = owner.store.read()
                     brand = {} if problem else (values.get('brand') or {})
                     store = brand_data.lookup(brand.get('brands'), remote=remote)
-                    # A phone may look up the saved installed skill folder, exactly as saved.
+                    # A phone may look up the saved installed skill folder, exactly as saved
+                    # or as the placeholder it was shown for it.
+                    if remote:
+                        skill = skill_from_phone(skill, brand.get('skill'))
                     return protocol.as_json(200, {**brand_catalog.listed(skill, remote=remote,
                                                                          saved=brand.get('skill')),
                                                   'store': store})
@@ -245,9 +332,13 @@ class Controller:
                 with owner.lock:
                     if path.endswith('/shared'):
                         before = owner.store.read()[0]
+                        changes, seen = sent.get('changes'), sent.get('seen')
+                        if remote:
+                            # The placeholder a phone was shown for a folder is no change.
+                            changes, seen = from_phone(changes, before), from_phone(seen, before)
                         # A phone's save is checked for folder settings under the file's lock.
                         preferences.save(for_phone(owner.store) if remote else owner.store,
-                                         sent.get('changes'), sent.get('seen'))
+                                         changes, seen)
                         after, problem = owner.store.read()
                         # A brands folder on this computer is read by Harness Brand from this save on.
                         done = None if problem else brand_data.saved(before, after)
@@ -303,11 +394,11 @@ class Controller:
                     html = html.replace('"/' + name + '"', '"/onboarding/' + name + '"')
                 data = html.encode()
             elif self.remote() and kind == self.protocol.JSON:
-                # A phone's answer: each sentence naming a folder here said plainly, the
-                # saved folders this route still shows left as they are.
+                # A phone's answer: each sentence naming a folder here said plainly, and a
+                # placeholder for each saved folder the route's answer holds.
                 path = urlsplit(target).path
                 status, kind, data = self.protocol.as_json(
-                    status, phone_answer(json.loads(data), PHONE_SHOWS.get(path, ())))
+                    status, phone_answer(json.loads(data), PHONE_HIDES.get(path)))
             return (status, kind, data, *reply[3:])
         except self.protocol.Refusal as failure:
             return self.protocol.as_json(failure.status, {'error': str(failure)})

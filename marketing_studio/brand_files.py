@@ -209,14 +209,25 @@ def checked(found, folder, env=None) -> dict:
             'problems': problems or ([] if isinstance(said, dict) else ['pack check gave no answer.'])}
 
 
+def unpacked(opened: zipfile.ZipFile, member, limit: int) -> bytes | None:
+    """One member of an open archive, unpacked, or None when it holds more than `limit`
+    bytes. The size an archive gives for a member is whatever its maker wrote there, and a
+    crafted one unpacks to far more than it says: so never more than `limit` + 1 bytes are
+    unpacked, and what was unpacked is what is counted."""
+    with opened.open(member) as stream:
+        data = stream.read(limit + 1)
+    return None if len(data) > limit else data
+
+
 def library_summary(archive: Path) -> dict:
     try:
         no_links(archive)
         with zipfile.ZipFile(archive) as opened:
-            if any(opened.getinfo(name).file_size > 4_000_000 for name in ('library.json', 'icons.json')):
+            library, icons = (unpacked(opened, name, 4_000_000) for name in ('library.json', 'icons.json'))
+            if library is None or icons is None:
                 raise WorkspaceError('Icon library metadata is too large to read.')
-            library = json.loads(opened.read('library.json'))
-            icons = json.loads(opened.read('icons.json')).get('icons') or []
+            library = json.loads(library)
+            icons = json.loads(icons).get('icons') or []
         return {'name': str(library.get('name') or archive.parent.name),
                 'kind': library.get('kind'), 'count': len(icons)}
     except (OSError, KeyError, ValueError, zipfile.BadZipFile, AttributeError):

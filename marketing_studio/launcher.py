@@ -38,6 +38,7 @@ TIMEOUT = 90
 CONNECT_TIMEOUT = 600  # joining, carrying work over and pushing it
 LOG_LINES = 12     # lines of a launch log shown with a failure
 LOG_TAIL = 64_000  # bytes read from its end to find them
+REAP = 5           # seconds to read what a stopped bridge left in its pipes
 # A studio started from here is told the home page's port, so its page can link back to it.
 HOME_PORT = 'MARKETING_STUDIO_HOME_PORT'
 
@@ -354,7 +355,13 @@ class Launcher:
             output, _ = process.communicate(timeout=timeout)
         except BaseException as failure:
             self.stop_process(process)
-            process.communicate()
+            try:
+                # Bounded: something the bridge started outside its group can still hold
+                # the pipes open, and reading them to their end would never return.
+                process.communicate(timeout=REAP)
+            except subprocess.TimeoutExpired:
+                for pipe in (process.stdout, process.stderr):
+                    pipe.close()
             if isinstance(failure, subprocess.TimeoutExpired):
                 raise WorkspaceError(slow) from failure
             raise
@@ -370,6 +377,16 @@ class Launcher:
     def stop_process(process):
         """Stop a child studio and every process left in its group."""
         if process.poll() is not None:
+            # The studio itself has ended and been collected; what it left running in its
+            # group is ended too. A group's id is given to no new process while the group
+            # has members, so when a process has this id now, the group is long gone and
+            # that process is someone else's: nothing is signalled.
+            try:
+                os.kill(process.pid, 0)
+            except ProcessLookupError:
+                stop_group(process.pid)
+            except PermissionError:
+                pass
             return
         with _live():
             try:

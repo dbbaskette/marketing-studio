@@ -214,6 +214,7 @@ def fetch_main(name: str, pin: dict, root: Path) -> tuple[Path, dict]:
         return kept, {**pin, 'version': _checked(name, pin, kept), 'commit': commit, 'sha256': digest}
     kept.parent.mkdir(parents=True, exist_ok=True)
     pending = Path(tempfile.mkdtemp(prefix='.pending-', dir=kept.parent))
+    fresh = None
     try:
         fetched = fetch_revision(pin['repository'], 'refs/heads/' + pin.get('branch', BRANCH), pending)
         if fetched != commit:   # main moved while it was fetched: what was fetched is used
@@ -221,11 +222,19 @@ def fetch_main(name: str, pin: dict, root: Path) -> tuple[Path, dict]:
             record = kept.with_name(kept.name + '.sha256')
         digest = tree_digest(pending)   # refuses a link before anything is read
         version = _checked(name, pin, pending)
+        # A record is only ever beside the folder it was made from: an old one goes before
+        # the folder does, and the new one is put in place whole, once the folder is. A run
+        # cut short in between leaves a folder with no record, which is fetched again.
+        record.unlink(missing_ok=True)
         shutil.rmtree(kept, ignore_errors=True)
         os.replace(pending, kept)
-        record.write_text(digest + '\n', encoding='utf-8')
+        fresh = record.with_name(f'.{record.name}.pending')
+        fresh.write_text(digest + '\n', encoding='utf-8')
+        os.replace(fresh, record)
     finally:
         shutil.rmtree(pending, ignore_errors=True)
+        if fresh is not None:
+            fresh.unlink(missing_ok=True)
     return kept, {**pin, 'version': version, 'commit': commit, 'sha256': digest}
 
 

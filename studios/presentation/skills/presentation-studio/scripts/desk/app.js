@@ -1783,6 +1783,13 @@ function limitsSays(limits) {
 }
 
 const SETUP_ELSEWHERE = 'The set-up is changed on the computer that runs Presentation Studio.';
+// What a phone is told where an action would lead it into set-up, or start an install: each is
+// refused to a phone (#539, #552), so it is not offered there, and the page says where it is done.
+const JOIN_ELSEWHERE = 'Joining it is done on the computer that runs Presentation Studio.';
+const FIRST_ELSEWHERE = 'Presentation Studio is not set up yet. Set it up on the computer that '
+  + 'runs it, where its decks are kept. This page goes on by itself once that is done.';
+const BRAND_ELSEWHERE = 'The brand skill is installed and upgraded on the computer that runs '
+  + 'Presentation Studio.';
 
 // Settings: where the decks are kept, who can see them, and the way in to change any of it.
 function workspaceCard() {
@@ -1821,8 +1828,9 @@ function studiosCard() {
   if (held.shared_problem) parts.push(make('p', 'problem', held.shared_problem));
   const moved = held.team_moved;
   if (moved && moved.says) {
-    parts.push(make('p', '', moved.says), add(make('div', 'bar'),
-      capsule('Join it', '', joinShared, 'join-shared')));
+    // Joining is set-up, which a phone is refused: it is told where joining is done.
+    parts.push(make('p', '', moved.says), held.remote ? make('p', 'quiet', JOIN_ELSEWHERE)
+      : add(make('div', 'bar'), capsule('Join it', '', joinShared, 'join-shared')));
   }
   if (held.shared_notice) {
     parts.push(make('p', '', held.shared_notice), add(make('div', 'bar'),
@@ -2474,7 +2482,26 @@ function paintSetup(fresh) {
   paintAgents();
 }
 
+// Set-up on a phone: no form, as nothing in it could be checked or saved from there. It says
+// where set-up is done, and follows the set-up: once the computer has set Presentation Studio
+// up, a phone that was waiting on the first set-up goes on to Home.
+function paintSetupElsewhere(fresh) {
+  const first = !view.setup.configured;
+  const drawn = first ? 'setup-first-elsewhere' : 'setup-elsewhere';
+  if (!fresh && view.drawn === drawn) return;
+  if (!first && view.drawn === 'setup-first-elsewhere') {
+    show('home', null, true);
+    return;
+  }
+  view.drawn = drawn;
+  place({ title: first ? 'Set up Presentation Studio' : 'Set-up', name: 'Set-up',
+    above: first ? [] : [make('span', '', 'Settings')], back: !first },
+  [add(card(first ? 'Set up on the computer' : 'Set-up'),
+    make('p', '', first ? FIRST_ELSEWHERE : SETUP_ELSEWHERE))], fresh);
+}
+
 function drawSetup(fresh) {
+  if (view.setup.remote) return paintSetupElsewhere(fresh);
   if (!fresh && view.drawn === 'setup') return;
   if (!view.form) view.form = setupForm();
   paintSetup(true);
@@ -5006,6 +5033,11 @@ async function settleUpgrade(problem, pressed) {
 function brandSheet() {
   const brand = brandOf(versionsOf());
   const cancel = capsule('Cancel', 'quiet', closeSheet, 'cancel');
+  // A phone does not start an install or an upgrade (#552): it is told where one is done.
+  if (view.setup && view.setup.remote) {
+    return [sheetTitle('Install the brand skill?'), make('p', '', BRAND_ELSEWHERE),
+      add(make('div', 'bar'), cancel)];
+  }
   if (!brand.offered) {
     return [sheetTitle('Install the brand skill?'), make('p', '', brand.says
       || 'There is nothing to install now.'), add(make('div', 'bar'), cancel)];
@@ -5555,8 +5587,10 @@ async function catchUp(compact = false) {
     } else if (['deck', 'published'].includes(view.screen)) {
       await draw(false);
     } else if (view.screen === 'setup') {
-      // A form is drawn once and never again under the person filling it in.
+      // A form is drawn once and never again under the person filling it in. A phone has
+      // no form there: what it is told follows the set-up.
       if (!view.drawn) draw(true);
+      else if (view.setup && view.setup.remote) draw(false);
     } else if (!view.busy && !view.checking && !view.notifying && !view.turningLook
         && !view.savingBrand && !typing()
         && view.drawn !== signature()) {

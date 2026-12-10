@@ -2,6 +2,7 @@
 
 Nothing here contacts the network: the connection and the certificate check are stand-ins.
 """
+import base64
 import ssl
 import sys
 import time
@@ -56,6 +57,18 @@ class BlockedTests(unittest.TestCase):
         failure.verify_message = 'self-signed certificate in certificate chain'
         found, _ = self.look(wrap=failure)
         self.assertEqual(found, ('intercepted', 'self-signed certificate in certificate chain'))
+
+    def test_a_proxy_s_name_and_password_are_sent_as_they_are_not_as_its_address_encodes_them(self):
+        link = mock.Mock()
+        proxy = 'http://user%40corp.example:p%40ss%3Aw%2Frd@proxy.example.invalid:3128'
+        with mock.patch.object(reachability.urllib.request, 'getproxies', return_value={'https': proxy}), \
+                mock.patch.object(reachability.urllib.request, 'proxy_bypass', return_value=False), \
+                mock.patch.object(reachability.http.client, 'HTTPSConnection', return_value=link) as made:
+            self.assertIsNone(reachability.blocked('service.example.com', 1))
+        self.assertEqual(made.call_args.args, ('proxy.example.invalid', 3128))
+        sent = link.set_tunnel.call_args.kwargs['headers']['Proxy-Authorization']
+        self.assertEqual(base64.b64decode(sent.removeprefix('Basic ')), b'user@corp.example:p@ss:w/rd')
+        link.connect.assert_called_once_with()
 
     def test_a_look_that_fails_in_another_way_never_raises(self):
         found, _ = self.look(connect=RuntimeError('synthetic'))

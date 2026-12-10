@@ -17,12 +17,13 @@ import sys
 import tempfile
 import threading
 import time
+import tracemalloc
 import unittest
 import zipfile
 from pathlib import Path
 from unittest import mock
 
-from marketing_studio import brand_job, brand_skill, brand_store, shared, workspaces
+from marketing_studio import brand_files, brand_job, brand_skill, brand_store, shared, workspaces
 from marketing_studio.errors import WorkspaceError
 from marketing_studio.launcher import Launcher
 from marketing_studio.page import Home
@@ -497,6 +498,30 @@ class Interpret(BrandsCase):
         self.assertIn('--restricted', given)
         self.assertIn('# Building a brand pack (stand-in)', given[given.index('--append-system-prompt') + 1])
 
+    def test_guidance_too_long_for_one_argument_is_given_in_the_message(self):
+        # An operating system refuses a command with an argument past its limit (E2BIG), so
+        # long guidance is not put on the command line at all.
+        ran = {}
+
+        def run(full, **given):
+            ran.update(command=full, stdin=given['stdin'])
+            given['each'](json.dumps({'type': 'result', 'subtype': 'success', 'result': 'Done.'}) + '\n')
+            return 0, '', ''
+
+        for limit, apart in ((brand_job.GUIDANCE_LIMIT, True), (10, False)):
+            folder = self.root / f'job-{limit}'
+            folder.mkdir()
+            with mock.patch.object(brand_job, 'GUIDANCE_LIMIT', limit), \
+                    mock.patch.object(brand_job.runtime, 'assistant_command', return_value='claude'), \
+                    mock.patch.object(brand_job.brand_skill, 'run', run):
+                said = brand_job.run_assistant('claude', 'How a pack is built.', 'This pack.', folder,
+                                               None, None, lambda _: None, threading.Event())
+            self.assertEqual(said, 'Done.')
+            self.assertEqual('--append-system-prompt' in ran['command'], apart)
+            self.assertEqual(ran['stdin'], 'This pack.' if apart else
+                             'Instructions for this job:\n\nHow a pack is built.\n\nThe job:\n\nThis pack.')
+            self.assertEqual('How a pack is built.' in ran['command'], apart)
+
     def test_codex_features_switched_off_match_the_shared_runner(self):
         source = (ROOT / 'core/studio_core/shared_runner/agents.py').read_text()
         start = source.index('CODEX_OFF = (')
@@ -688,6 +713,95 @@ class PdfBrandBooks(BrandsCase):
 BRIEF = {'id': 'solution-brief', 'name': 'Solution brief', 'useWhen': 'A two-page overview of one solution.',
          'page': 'US Letter', 'notes': 'Needs the brand fonts installed. The cover photo is a placeholder; not an official template.',
          'file': 'templates/documents/solution-brief.dotx'}
+
+
+def forged_zip(name, real, said):
+    """A ZIP archive whose one member unpacks to `real` and says it holds `said` bytes: the
+    size in its local and its central header is written over, as a crafted archive's is."""
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, 'w', zipfile.ZIP_DEFLATED) as made:
+        made.writestr(name, real)
+    raw = bytearray(data.getvalue())
+    for signature, at in ((b'PK\x03\x04', 22), (b'PK\x01\x02', 24)):
+        found = raw.find(signature)
+        raw[found + at:found + at + 4] = said.to_bytes(4, 'little')
+    return bytes(raw)
+
+
+class ArchiveSizes(unittest.TestCase):
+    """A member of an uploaded archive is never unpacked past the limit of what reads it,
+    whatever size the archive says it has."""
+    BOMB = 64_000_000     # bytes a 62 KB archive unpacks to, behind a size of 10
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        (self.root / 'sources').mkdir()
+        whole = mock.patch.object(zipfile.ZipFile, 'read', side_effect=AssertionError('unpacked whole'))
+        whole.start()
+        self.addCleanup(whole.stop)
+
+    def peak(self, call):
+        """What `call` answers, and the most memory it held at once."""
+        tracemalloc.start()
+        try:
+            return call(), tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+    def test_the_size_an_archive_gives_is_not_what_is_unpacked(self):
+        archive = self.root / 'bomb.zip'
+        archive.write_bytes(forged_zip('big.bin', b'\0' * self.BOMB, 10))
+        self.assertLess(archive.stat().st_size, 100_000)
+
+        def read():
+            with zipfile.ZipFile(archive) as opened:
+                self.assertEqual(opened.getinfo('big.bin').file_size, 10)
+                with self.assertRaises(zipfile.BadZipFile):
+                    brand_files.unpacked(opened, 'big.bin', 1_000_000)
+        self.assertLess(self.peak(read)[1], 16_000_000)
+        honest = zipped({'small.txt': 'x' * 100, 'large.txt': 'x' * 101})
+        with zipfile.ZipFile(io.BytesIO(honest)) as opened:
+            self.assertEqual(brand_files.unpacked(opened, 'small.txt', 100), b'x' * 100)
+            self.assertIsNone(brand_files.unpacked(opened, 'large.txt', 100))
+
+    def test_a_forged_asset_is_refused_without_being_unpacked_whole(self):
+        (self.root / 'sources/kit.zip').write_bytes(forged_zip('logo.svg', b'\0' * self.BOMB, 10))
+        (self.root / 'sources/honest.zip').write_bytes(zipped({'logo.svg': '<svg/>', 'huge.svg': 'x' * 2000}))
+        with mock.patch.object(brand_store, 'inside', return_value=self.root), \
+                mock.patch.object(brand_job, 'ASSET_LIMIT', 1000):
+            def forged():
+                with self.assertRaises(WorkspaceError):
+                    brand_job.asset({}, {'from': 'sources/kit.zip!logo.svg', 'to': 'assets/logo.svg'})
+            self.assertLess(self.peak(forged)[1], 16_000_000)
+            with self.assertRaisesRegex(WorkspaceError, 'too large for assets'):
+                brand_job.asset({}, {'from': 'sources/honest.zip!huge.svg', 'to': 'assets/logo.svg'})
+            self.assertEqual(brand_job.asset({}, {'from': 'sources/honest.zip!logo.svg', 'to': 'assets/logo.svg'}),
+                             ('assets/logo.svg', b'<svg/>'))
+
+    def test_a_forged_pdf_in_an_archive_is_named_unreadable_without_being_unpacked_whole(self):
+        (self.root / 'sources/kit.zip').write_bytes(forged_zip('book.pdf', b'%PDF-' + b'\0' * self.BOMB, 10))
+        with mock.patch.object(brand_job, 'PDF_LIMIT', 1_000_000), \
+                mock.patch.object(brand_job.source_documents, 'pdf_text', side_effect=AssertionError('read')):
+            (given, named), most = self.peak(lambda: brand_job.source_texts(self.root / 'sources'))
+        self.assertEqual(given, [])
+        self.assertEqual(len(named), 1)
+        self.assertTrue(named[0].startswith('kit.zip!book.pdf (not readable: '), named)
+        self.assertLess(most, 16_000_000)
+
+    def test_forged_icon_library_metadata_is_not_unpacked_whole(self):
+        library = self.root / 'shapes'
+        library.mkdir()
+        (library / 'library.zip').write_bytes(forged_zip('library.json', b' ' * self.BOMB, 10))
+        found, most = self.peak(lambda: brand_store.library_summary(library / 'library.zip'))
+        self.assertEqual(found, {'name': 'shapes', 'kind': None, 'count': None})
+        self.assertLess(most, 16_000_000)
+        with zipfile.ZipFile(library / 'library.zip', 'w') as made:
+            made.writestr('library.json', json.dumps({'name': 'Shapes', 'kind': 'glyph'}))
+            made.writestr('icons.json', json.dumps({'icons': [{'slug': 'a'}]}))
+        self.assertEqual(brand_store.library_summary(library / 'library.zip'),
+                         {'name': 'Shapes', 'kind': 'glyph', 'count': 1})
 
 
 def brand_pack(brands: Path, ident, documents=()):

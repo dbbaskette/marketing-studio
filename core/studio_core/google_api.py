@@ -14,6 +14,7 @@ keeps its own sentences and error type.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import http.client
 import json
 import os
 import re
@@ -332,10 +333,15 @@ def allowed(url, method, routes):
         or parsed.password is not None
         or port is not None
         or parsed.fragment
-        or "\\" in parsed.path
-        or any(part in (".", "..") for part in parsed.path.split("/"))
     ):
         return False
+    # A dot segment or a backslash is one however it is written, so each segment is looked
+    # at as a server decodes it (`%2e%2e`, `%5c`). An encoded slash stays inside its segment,
+    # as it is sent: that is how a studio keeps an odd file ID from changing the address.
+    for part in parsed.path.split("/"):
+        decoded = urllib.parse.unquote(part)
+        if "\\" in decoded or decoded.split(";")[0] in (".", ".."):
+            return False
     return any(
         method in route.methods
         and _host(route.host, parsed.netloc)
@@ -385,7 +391,7 @@ def exchange(opening, method, url, headers, payload=None, *, timeout, limit=None
     except urllib.error.HTTPError as failure:
         try:
             body = failure.read() if error_limit is None else failure.read(error_limit)
-        except (OSError, ValueError):
+        except (OSError, ValueError, http.client.HTTPException):
             body = b""
         finally:
             failure.close()
@@ -497,14 +503,16 @@ class Client:
         except urllib.error.HTTPError as failure:
             try:
                 body = failure.read(ERROR_LIMIT)
-            except (OSError, ValueError):
+            except (OSError, ValueError, http.client.HTTPException):
                 body = b""
             finally:
                 failure.close()
             self.refuse(failure.code, method, body, account=self.account)
         except GoogleError:
             raise
-        except (OSError, ValueError, UnicodeError):
+        # An answer cut short or malformed (http.client.IncompleteRead, BadStatusLine) is not
+        # an OSError: a write it answered may have been made, so it is uncertain too.
+        except (OSError, ValueError, UnicodeError, http.client.HTTPException):
             raise GoogleError(
                 "Google response was unavailable or invalid. Reconcile this request before repeating any write.",
                 uncertain=method != "GET",

@@ -457,3 +457,41 @@ class FolderTests(unittest.TestCase):
                                          name='broken.pptx', content=base64.b64encode(b'not a deck').decode())
         self.assertEqual(self.value['sources'][-1]['problem'], research_sources.PPTX_UNREADABLE)
         self.assertNotIn('Google', research_sources.PPTX_UNREADABLE)
+
+
+class DocumentRefusalTests(unittest.TestCase):
+    """GitHub issue #567: the shared document reader refuses in the caller's own error, and
+    ending its PDF reader does not fail when the reader has just ended by itself."""
+
+    class Refused(Exception):
+        pass
+
+    def test_an_unreadable_word_file_and_text_are_refused_in_the_callers_error(self):
+        from studio_core import source_documents
+        with self.assertRaisesRegex(self.Refused, 'Word document could not be read'):
+            source_documents.extract(b'not a Word archive', 'docx', error=self.Refused)
+        with self.assertRaisesRegex(self.Refused, 'Use UTF-8 text'):
+            source_documents.extract(b'\xff\xfe\xfa', 'text', error=self.Refused)
+        # A caller that names no error still gets ValueError, as before.
+        with self.assertRaisesRegex(ValueError, 'Word document could not be read'):
+            source_documents.extract(b'not a Word archive', 'docx')
+
+    def test_a_pdf_reader_that_ended_as_it_was_being_ended_is_not_an_error(self):
+        import os
+        import signal
+        from studio_core import source_documents
+        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        reader = Path(temp.name) / 'pdftotext'
+        reader.write_text('#!/bin/sh\nexec sleep 30\n')     # a stand-in that never finishes
+        reader.chmod(0o755)
+        ended, kill = [], os.killpg
+
+        def gone_already(group, signalled):
+            kill(group, signal.SIGKILL)     # the reader this test started, and only it
+            ended.append(group)
+            raise ProcessLookupError(group)
+        with unittest.mock.patch.object(source_documents.os, 'killpg', gone_already):
+            with self.assertRaisesRegex(self.Refused, 'timed out'):
+                source_documents.pdf_text(b'%PDF-1.4 synthetic', executable=str(reader), timeout=.2,
+                                          error=self.Refused)
+        self.assertEqual(len(ended), 1)

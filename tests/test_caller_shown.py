@@ -1,5 +1,7 @@
 """What the deck studios' shared `caller.shown` gives a phone on the private link (GitHub issue
-#539): no folder of this computer, whether a value is the folder or a sentence names one."""
+#539): no folder of this computer, whether a value is the folder or a sentence names one. And
+what `caller.settings_refused` refuses it: a brand skill install or upgrade among them (GitHub
+issue #552)."""
 import unittest
 from email.message import Message
 
@@ -61,6 +63,19 @@ class ShownTests(unittest.TestCase):
         self.assertEqual(shown['upkeep']['versions']['brand'],
                          {'repository': caller.FOLDER_HERE, 'says': 'Up to date.'})
         self.assertEqual(shown['workspace'], {'name': 'Decks', 'path': None})
+
+    def test_a_phone_does_not_start_a_brand_skill_install_or_upgrade(self):
+        with self.phone():
+            for sent in ({'commit': 'a' * 40}, {}, None):
+                self.assertEqual(caller.settings_refused(caller.BRAND_INSTALL_ROUTE, sent),
+                                 caller.BRAND_INSTALL_HERE)
+            # The studio's own upkeep routes are not brand routes.
+            for route in ('/api/upgrade', '/api/companions', '/api/restart', '/api/versions'):
+                self.assertIsNone(caller.settings_refused(route, {}))
+        self.assertEqual(caller.BRAND_INSTALL_ROUTE, '/api/brand/install')
+        self.assertFalse(names_a_folder(caller.BRAND_INSTALL_HERE))
+        # A caller on this computer is never refused it.
+        self.assertIsNone(caller.settings_refused(caller.BRAND_INSTALL_ROUTE, {'commit': 'a' * 40}))
 
     def test_a_caller_on_this_computer_is_shown_everything_as_before(self):
         self.assertEqual(caller.shown(description()), description())

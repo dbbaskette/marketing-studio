@@ -151,7 +151,7 @@ def gemini_models(secret: str | None = None, transport=https) -> dict:
             status, body = transport('/v1beta/models?' + urlencode(query), secret)
         except Unavailable:
             raise
-        except (OSError, ValueError) as failure:
+        except (OSError, ValueError, http.client.HTTPException) as failure:   # an answer cut short too
             raise Unavailable('Gemini could not be reached to list its models. Enter a model '
                               'ID, or try again.') from failure
         if status in (400, 401, 403):

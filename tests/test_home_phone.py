@@ -1,7 +1,7 @@
-"""A phone on Marketing Studio's private link, on Marketing Studio's own page (GitHub issue
-#539): it cannot set or ask about a folder on this computer, and is not shown installed brand
-folder paths; it can still give a brand repository web address. A caller on the computer
-keeps today's behaviour.
+"""A phone on Marketing Studio's private link, on Marketing Studio's own page (GitHub issues
+#539 and #552): it cannot set or ask about a folder on this computer, and is shown none of
+this computer's folder paths, each said as a placeholder; it can still give a brand
+repository web address. A caller on the computer keeps today's behaviour.
 
 Every route the page answers is walked with the network bridge's header, and each has its
 decision in marketing_studio.page.PHONE, so a route added without one fails here. Disposable
@@ -105,12 +105,19 @@ class HomePhoneTests(BrandFolders):
                 self.assertIn('only on that computer', answer['error'])
                 self.assertEqual(shared.read()[0]['person']['name'], 'Ana', 'nothing of the save is kept')
         route('/api/shared')
-        # A folder this computer saved, sent as the form was shown, lets the rest save.
+        # A folder this computer saved, sent exactly as saved, lets the rest save.
         self.assertEqual(self.save({'local': {'root': str(self.root / 'work')}}, network=False)[0], 200)
         held = shared.read()[0]
         status, _ = self.ask('/api/shared', {'changes': {'local': {'root': str(self.root / 'work')},
                                                           'person': {'name': 'Cy'}}, 'seen': held})
         self.assertEqual((status, shared.read()[0]['person']['name']), (200, 'Cy'))
+        # So does the placeholder a phone is shown for it, which is what its form sends back.
+        shown = self.ask('/api/home')[1]['shared']
+        self.assertEqual(shown['local']['root'], onboarding.SET_THERE)
+        status, _ = self.ask('/api/shared', {'changes': {'local': {'root': onboarding.SET_THERE},
+                                                          'person': {'name': 'Cyd'}}, 'seen': shown})
+        self.assertEqual((status, shared.read()[0]['person']['name'], shared.read()[0]['local']['root']),
+                         (200, 'Cyd', str(self.root / 'work')))
         status, answer = self.save({'local': {'root': None}})
         self.assertEqual(status, 409)
         self.assertIn('“Workspace folder”', answer['error'])
@@ -139,6 +146,10 @@ class HomePhoneTests(BrandFolders):
                     self.assertEqual(self.ask(route('/api/paths'), {'paths': paths}), (409, {'error': getattr(home_page, 'REMOTE_PATHS', 'refused')}))
             located.assert_not_called()
             self.assertEqual(self.ask('/api/paths', {'paths': {'blog': str(install), 'training': ''}})[0], 200)
+            # The placeholder a phone is shown for a saved folder passes too, for that studio only.
+            self.assertEqual(self.ask('/api/paths', {'paths': {'blog': home_page.SET, 'training': ''}})[0], 200)
+            self.assertEqual(self.ask('/api/paths', {'paths': {'blog': str(install), 'training': home_page.SET}}),
+                             (409, {'error': home_page.REMOTE_PATHS}))
         # Nothing new is written from a phone, not even an empty entry (second review, item 7).
         self.assertEqual(state.read()['paths'], {'blog': str(install)})
 
@@ -168,10 +179,14 @@ class HomePhoneTests(BrandFolders):
         self.assertEqual(self.ask('/api/brands-repository', {}), (409, {'error': brand_data.REMOTE_UNGOT}))
         self.assertIn(str(gone), self.ask('/api/brands-repository', {}, network=False)[1]['error'])
 
-        # The Document Library: answered to a phone exactly as to this computer.
+        # The Document Library: answered to a phone as to this computer, but for its folder.
         for path in LIBRARY:
             with self.subTest(path=path):
-                self.assertEqual(self.ask(route(path), {}), self.ask(path, {}, network=False))
+                status, here = self.ask(path, {}, network=False)
+                if 'location' in here:
+                    self.assertTrue(brand_data.names_a_folder(here['location']))
+                    here = {**here, 'location': home_page.KEPT}
+                self.assertEqual(self.ask(route(path), {}), (status, here))
 
         # Brands is used on the computer.
         for name in BRAND_ROUTES:
@@ -277,10 +292,11 @@ class HomePhoneTests(BrandFolders):
         self.assertEqual(self.save({'brand': {'brands': 'https://example.com/b.git'}})[0], 200)
         self.assertEqual(self.save({'brand': {'brands': None}})[0], 200)
 
-    def test_what_each_route_still_shows_a_phone_of_saved_folders(self):
-        # Review item 5: the saved folder values each route answers a phone with, route by
-        # route, as page.PHONE_SHOWS records them. What is shown is the owner's separate
-        # decision; this keeps the record true.
+    def test_no_route_shows_a_phone_a_folder_on_this_computer(self):
+        # GitHub issue #552, the owner's decision: a phone is shown none of this computer's
+        # folders. Every route is walked from a phone, in each state that can name one. No
+        # answer names a folder, and page.PHONE_HIDES says where each answer held one before
+        # it was given to the phone, so the record is complete and true.
         folder = self.brands_folder(self.root / 'brands', 'acme')
         install = self.root / 'blog-install'
         tools = {'ready': True, 'items': [{'name': 'Git', 'ready': True, 'detail': '/usr/bin/git', 'optional': False}]}
@@ -363,8 +379,13 @@ class HomePhoneTests(BrandFolders):
             if identifier == 'training' and team:
                 return {'root': str(self.root / 'work' / 'training'), 'repository': team, 'branch': 'main'}
             return real_remembered(identifier)
-        shown = {}
+        shown, given, real = {}, [], onboarding.phone_answer
+
+        def answered(value, hides=None):
+            given.append(value)        # the answer as it was before a phone was given it
+            return real(value, hides)
         with mock.patch.object(computer, 'check', return_value=tools), \
+                mock.patch.object(onboarding, 'phone_answer', side_effect=answered), \
                 mock.patch.object(self.launcher, 'bridge', side_effect=bridge), \
                 mock.patch.object(self.launcher, 'process', return_value=None), \
                 mock.patch.object(self.launcher, 'open', return_value='http://192.168.1.9:1/#token=x'), \
@@ -384,21 +405,88 @@ class HomePhoneTests(BrandFolders):
                 self.assertEqual(self.save({'team': storage}, network=False)[0], 200)
                 for path, sent in asked:
                     with self.subTest(path=path, storage=storage):
+                        del given[:]
                         status, answer = self.ask(path, sent() if callable(sent) else sent)
-                        shown.setdefault(path, set()).update(folders_shown(answer))
+                        # Nothing a phone is given names a folder, or this test's own folder.
+                        self.assertEqual(folders_shown(answer), set())
+                        self.assertNotIn(str(self.root), json.dumps(answer))
+                        for before in given:
+                            shown.setdefault(path, set()).update(folders_shown(before))
+            # A caller on this computer is still shown each of them.
+            here = self.ask('/api/home', network=False)[1]
         shown = {path: found for path, found in shown.items() if found}
-        declared = home_page.PHONE_SHOWS
+        declared = home_page.PHONE_HIDES
         for path, found in shown.items():
             for field in found:
                 self.assertTrue(onboarding.shown_at(field, declared.get(path, ())),
-                                f'{path}: {field} is not in PHONE_SHOWS')
+                                f'{path}: {field} is not in PHONE_HIDES')
         for path, patterns in declared.items():
             for pattern in patterns:
                 self.assertTrue(any(onboarding.shown_at(field, (pattern,)) for field in shown.get(path, ())),
-                                f'{path}: {pattern} was never shown')
-        # Each route's written decision says whether it shows saved folders, and only then.
+                                f'{path}: {pattern} never held a folder')
+        # Each route's written decision says whether its answer holds folders, and only then.
         for path, why in home_page.PHONE.items():
-            self.assertEqual(home_page.SAVED in why, path in home_page.PHONE_SHOWS, path)
+            self.assertEqual(home_page.HIDDEN in why, path in home_page.PHONE_HIDES, path)
+        self.assertEqual((here['shared']['local']['root'], here['shared']['brand']['skill'],
+                          here['setup']['paths'], here['computer']['items'][0]['detail']),
+                         (str(self.root / 'work'), str(self.root / 'skill'), {'blog': str(install)},
+                          '/usr/bin/git'))
+        self.assertTrue({'shared.local.root', 'shared.brand.brands', 'studios[].path',
+                         'studios[].configured_path'} <= folders_shown(here))
+
+    def test_a_phone_is_given_words_in_place_of_each_folder_and_the_computer_the_folder(self):
+        # GitHub issue #552: what is said in each place, so the page still draws.
+        install, work = self.root / 'blog-install', self.root / 'work'
+        tools = {'ready': True, 'items': [{'name': 'Git', 'ready': True, 'detail': '/usr/bin/git', 'optional': False},
+                                          {'name': 'Python', 'ready': True, 'detail': '3.12.1', 'optional': False}]}
+        team = 'git@example.com:team/studios.git'
+        moved = {'connected': True, 'from': {'root': str(self.root / 'writing'), 'repository': None, 'branch': None},
+                 'to': {'root': str(work / 'blog'), 'repository': team, 'branch': 'main'}}
+
+        def remembered(identifier):
+            return {'root': str(work / identifier), 'repository': None, 'branch': 'main'} if identifier == 'blog' else None
+        with mock.patch.object(self.launcher, 'prepare', return_value={}), \
+                mock.patch.object(catalog, 'locate', return_value=install), \
+                mock.patch.object(computer, 'check', return_value=tools), \
+                mock.patch.object(workspaces, 'remembered', side_effect=remembered), \
+                mock.patch.object(self.launcher, 'connect', return_value=moved):
+            self.assertEqual(self.save({'local': {'root': str(work)}, 'team': {'repository': team}},
+                                       network=False)[0], 200)
+            self.assertEqual(self.ask('/api/setup', {'done': True}, network=False)[0], 200)
+            self.assertEqual(self.ask('/api/paths', {'paths': {'blog': str(install)}}, network=False)[0], 200)
+            self.assertEqual(self.ask('/api/computer', {}, network=False)[0], 200)
+            answers = {network: {'home': self.ask('/api/home', network=network)[1],
+                                 'connect': self.ask('/api/connect', {'studio': 'blog'}, network)[1],
+                                 'library': self.ask('/api/library', {}, network)[1]}
+                       for network in (True, False)}
+
+        def told(found):
+            home, blog = found['home'], next(one for one in found['home']['studios'] if one['id'] == 'blog')
+            link, done = blog['workspace'], found['connect']['connected']
+            return {'workspace folder': home['shared']['local']['root'],
+                    'team repository': home['shared']['team']['repository'],
+                    'installation, saved': (home['setup']['paths'], blog['configured_path']),
+                    'installation, found': blog['path'],
+                    'workspace': (link['workspace']['root'], link['to']['root'], link['to']['repository']),
+                    'card': (link['summary'], link['detail']),
+                    'tools': [item['detail'] for item in home['computer']['items']],
+                    'connect': (done['from']['root'], done['to']['root'], done['to']['repository']),
+                    'library': found['library']['location']}
+        set_there, folder, said = onboarding.SET_THERE, onboarding.FOLDER_THERE, onboarding.FOLDER_SAID
+        self.assertEqual(told(answers[True]), {
+            'workspace folder': set_there, 'team repository': team,   # an address of another computer
+            'installation, saved': ({'blog': set_there}, set_there), 'installation, found': folder,
+            'workspace': (folder, None, team),      # it would join the repository, not a folder
+            'card': ('Not connected to the shared repository', said),
+            'tools': ['Found on the computer', '3.12.1'],
+            'connect': (folder, folder, team), 'library': 'its folder'})
+        here = told(answers[False])
+        self.assertEqual((here['workspace folder'], here['installation, saved'], here['installation, found'],
+                          here['workspace'][0], here['tools'], here['connect'][:2], here['library']),
+                         (str(work), ({'blog': str(install)}, str(install)), str(install), str(work / 'blog'),
+                          ['/usr/bin/git', '3.12.1'], (str(self.root / 'writing'), str(work / 'blog')),
+                          str(self.root / 'library')))
+        self.assertIn(str(work / 'blog'), here['card'][1])
 
     def test_a_phone_looks_up_the_saved_skill_folder_by_name_and_no_other(self):
         # Review item 7: the saved installed skill folder, exactly as saved, is looked up.
@@ -410,8 +498,14 @@ class HomePhoneTests(BrandFolders):
                              (200, [{'name': 'synthetic-brand', 'brands': SKILLS['skills'][0]['brands']}], None))
             choices.assert_called_once_with(saved)
             self.assertNotIn('/opt/', json.dumps(answer))
+            # The form of a phone holds only the placeholder it was shown for that folder.
             choices.reset_mock()
-            for other in (saved + ' ', saved + '/', str(self.root / 'other-skill'), '/opt/synthetic-brand-skill'):
+            status, answer = self.ask('/api/brands', {'skill': onboarding.SET_THERE})
+            self.assertEqual((status, answer['problem']), (200, None))
+            choices.assert_called_once_with(saved)
+            choices.reset_mock()
+            for other in (saved + ' ', saved + '/', str(self.root / 'other-skill'), '/opt/synthetic-brand-skill',
+                          onboarding.SET_THERE + ' ', onboarding.FOLDER_THERE):
                 with self.subTest(skill=other):
                     self.assertEqual(self.ask('/api/brands', {'skill': other})[1]['problem'], brand_catalog.REMOTE_SKILL)
             choices.assert_not_called()

@@ -9,6 +9,7 @@ import json
 import socket
 import struct
 import subprocess
+import threading
 import unittest
 import urllib.request
 import warnings
@@ -255,6 +256,45 @@ class KindTests(Supplied):
         # The reader is given the copy that was kept, under a name of the runner's choosing.
         self.assertEqual(self.read, [self.root / entry['original']])
         self.assertEqual((self.root / entry['original']).read_bytes(), b'%PDF-1.7 pretend')
+
+
+    def test_a_long_read_into_one_item_keeps_no_other_item_waiting(self):
+        reading, finish = threading.Event(), threading.Event()
+
+        def slow(path):
+            reading.set()
+            finish.wait(60)
+            return 'Words read slowly.'
+
+        self.pdf(slow)
+        other = self.root.parent / 'another'
+        other.mkdir()
+        kept = {}
+        with mock.patch.object(documents, 'IS_ITEM', lambda root: True):
+            long = threading.Thread(target=lambda: kept.update(
+                long=documents.add(self.root, 'long.pdf', b'%PDF-1.7 pretend')))
+            long.start()
+            self.addCleanup(long.join)
+            self.addCleanup(finish.set)
+            self.assertTrue(reading.wait(30))
+            quick = threading.Thread(target=lambda: kept.update(
+                quick=documents.add(other, 'notes.md', b'Words to read.')))
+            quick.start()
+            quick.join(10)
+            self.assertFalse(quick.is_alive(), 'another item waited for this one\'s PDF')
+            # This item's own list still changes one document at a time.
+            same = threading.Thread(target=lambda: kept.update(
+                same=documents.add(self.root, 'more.md', b'More words.')))
+            same.start()
+            same.join(0.3)
+            self.assertTrue(same.is_alive())
+            finish.set()
+            for thread in (long, same):
+                thread.join(30)
+            self.assertEqual([entry['name'] for entry in documents.listed(self.root)],
+                             ['long.pdf', 'more.md'])
+            self.assertEqual([entry['name'] for entry in documents.listed(other)], ['notes.md'])
+        self.assertTrue(all(kept[which]['readable'] for which in ('long', 'quick', 'same')))
 
 
 # --- what is refused -----------------------------------------------------------------------

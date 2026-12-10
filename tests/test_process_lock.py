@@ -230,6 +230,33 @@ class BackoffTests(unittest.TestCase):
                     pass
         self.assert_backs_off(clock.waits, studios_config.WAIT)
 
+    def test_a_linked_studios_config_also_takes_the_lock_beside_the_real_file(self):
+        # GitHub issue #567: a write through a link replaces the file it leads to, so a
+        # studio naming that file directly must take turns with one naming the link.
+        real = self.root / 'dotfiles' / 'studios-config.json'
+        real.parent.mkdir()
+        real.write_text('{"schema": 1, "share": "never"}\n', encoding='utf-8')
+        link = self.root / 'config' / 'studios-config.json'
+        link.parent.mkdir()
+        link.symlink_to(real)
+        with mock.patch.dict(os.environ, {'STUDIOS_CONFIG': str(link)}):
+            # The lock every studio takes is still the one beside the path it names.
+            self.assertEqual(studios_config.lock_path(), link.with_name('studios-config.json.lock'))
+            self.held_by_another(real.with_name('studios-config.json.lock'))
+            with mock.patch.object(studios_config, 'WAIT', 0.2), \
+                    self.assertRaisesRegex(ValueError, 'Another studio is changing'):
+                studios_config.update({'share': 'asked'})
+        self.assertEqual(real.read_text(encoding='utf-8'), '{"schema": 1, "share": "never"}\n')
+        self.assertTrue(link.is_symlink())
+
+    def test_a_plain_studios_config_takes_only_the_lock_beside_it(self):
+        file = self.root / 'studios-config.json'
+        with mock.patch.dict(os.environ, {'STUDIOS_CONFIG': str(file)}):
+            self.assertIsNone(studios_config._real_lock_path())
+            studios_config.update({'share': 'asked'})
+        self.assertEqual(sorted(path.name for path in self.root.iterdir()),
+                         ['studios-config.json', 'studios-config.json.lock'])
+
     def test_backoff_steps(self):
         steps = process_lock.backoff()
         self.assertEqual([next(steps) for _ in range(7)],

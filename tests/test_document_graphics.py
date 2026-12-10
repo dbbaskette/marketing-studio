@@ -3,6 +3,7 @@
 Every key here is synthetic, every folder disposable, and no request leaves this computer:
 the transport is a stand-in.
 """
+import http.client
 import json
 import os
 import stat
@@ -92,6 +93,12 @@ class ModelTests(GraphicsCase):
         def down(path, secret):
             raise OSError('no route')
         self.assertIn('could not be reached', graphics.act({'models': 'gemini'}, transport=down)['problem'])
+
+        # An answer cut short or malformed is not an OSError, and is said the same way.
+        for failure in (http.client.IncompleteRead(b'{"models": ['), http.client.BadStatusLine('')):
+            def cut(path, secret, failure=failure):
+                raise failure
+            self.assertIn('could not be reached', graphics.act({'models': 'gemini'}, transport=cut)['problem'])
         self.assertEqual(graphics.act({'models': 'codex'})['models'], [])
 
 

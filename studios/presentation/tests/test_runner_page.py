@@ -948,6 +948,18 @@ class PhoneSettingsTests(PageCase):
         status, made = self.send('bring', {'path': str(known)}, remote=False)
         self.assertEqual((status, made['id']), (200, 'rolling-restarts-2'))
 
+    def test_a_phone_does_not_start_a_brand_skill_install_or_upgrade(self):
+        # GitHub issue #552, the owner's decision: it is done on the computer.
+        from studio_core.shared_runner import caller
+        keeper = self.engine.upkeep = Keeper()
+        for sent in ({'commit': 'abcdef012345'}, {}):
+            with self.subTest(sent=sent):
+                self.assertEqual(self.send('brand/install', sent, remote=True),
+                                 (403, {'error': caller.BRAND_INSTALL_HERE}))
+        self.assertEqual(keeper.asked, [])
+        status, _ = self.send('brand/install', {'commit': 'abcdef012345'}, remote=False)
+        self.assertEqual((status, [one[0] for one in keeper.asked]), (200, ['install_brand']))
+
     def test_the_shared_decision_answers_only_a_remote_caller_and_only_its_routes(self):
         from studio_core.shared_runner import caller
         phone = Message()
@@ -960,7 +972,14 @@ class PhoneSettingsTests(PageCase):
             self.assertIsNone(caller.settings_refused(
                 '/api/brand', {'repository': 'https://example.invalid/brand.git'}))
             self.assertIsNone(caller.settings_refused('/api/decks', {'path': '/x'}))
-        for route in (*caller.SETUP_ROUTES, caller.BRAND_ROUTE):
+            # A brand skill install or upgrade is not started from a phone (#552), whatever
+            # it sends; the studio's own upkeep routes are not brand routes.
+            for sent in ({'commit': 'a' * 40}, {}):
+                self.assertEqual(caller.settings_refused('/api/brand/install', sent),
+                                 caller.BRAND_INSTALL_HERE)
+            for route in ('/api/upgrade', '/api/companions', '/api/restart', '/api/versions'):
+                self.assertIsNone(caller.settings_refused(route, {}))
+        for route in (*caller.SETUP_ROUTES, caller.BRAND_ROUTE, caller.BRAND_INSTALL_ROUTE):
             self.assertIsNone(caller.settings_refused(route, {'repository': '/x', 'path': '/x'}))
 
 
@@ -1027,7 +1046,9 @@ class PhoneRouteWalkTests(PageCase):
                                                json.dumps(self.BODIES[target]).encode(),
                                                origin=self.origin, kind='application/json',
                                                remote=remote)
-                self.assertEqual(status, 200, (target, reply))
+                # A phone does not start a brand skill install or upgrade (#552).
+                refused = remote and target == '/api/brand/install'
+                self.assertEqual(status, 403 if refused else 200, (target, reply))
                 answered[('POST', target)] = reply
         return answered
 
@@ -1103,8 +1124,7 @@ class PhoneRouteWalkTests(PageCase):
         phone = self.walk(remote=True)
         for asked in (('GET', '/api/setup'), ('GET', '/api/status'),
                       *(('POST', target) for target in ('/api/companions', '/api/upgrade',
-                                                        '/api/restart', '/api/versions',
-                                                        '/api/brand/install'))):
+                                                        '/api/restart', '/api/versions'))):
             with self.subTest(asked=asked):
                 self.assertEqual(self.folders(phone[asked]), [])
                 self.assertEqual([link['says'] for link in phone[asked]['upkeep']['links']],

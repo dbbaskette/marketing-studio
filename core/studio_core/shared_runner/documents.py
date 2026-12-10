@@ -125,11 +125,20 @@ UNREADABLE = f'It could not be read. {INSTEAD}'
 GONE = (f'It is no longer in this {ITEM}\'s folder on this computer. Remove it here, then '
         'add it again.')
 
-_CHANGING = threading.RLock()   # one change to the list at a time
+_CHANGING: dict[str, threading.RLock] = {}   # each item's lock, by its folder
+_CHANGING_GUARD = threading.Lock()
 
 
 class _Unreadable(Exception):
     """A document with no text that could be read. It says why, in a sentence."""
+
+
+def _changing(root: Path) -> threading.RLock:
+    """The lock held for one change to one item's list. Each item has its own: a document
+    is read while it is held, so that it is kept whole and listed or not kept at all, and a
+    long PDF read into one item keeps no other item waiting."""
+    with _CHANGING_GUARD:
+        return _CHANGING.setdefault(os.path.realpath(root), threading.RLock())
 
 
 # --- what is taken -------------------------------------------------------------------------
@@ -467,7 +476,7 @@ def add(root: Path, name: str, data: bytes, title: str | None = None) -> dict:
     called it, when that is not its name."""
     root = Path(root)
     plain, ending, data = _checked(name, data)
-    with _CHANGING:
+    with _changing(root):
         kept = _kept(root)
         if any(_same(entry['name'], plain) for entry in kept):
             raise WorkspaceError(f'"{plain}" was already added. Remove it first if this is '
@@ -552,7 +561,7 @@ def add_snapshots(root: Path, snapshots: list[dict]) -> list[dict]:
     `snapshots` are what `Library.snapshot` gave, checked against their hashes."""
     root = Path(root)
     written: list[Path] = []
-    with _CHANGING:
+    with _changing(root):
         kept = _kept(root)
         pinned = {(entry.get('library') or {}).get('id') for entry in kept}
         if len(kept) + len(snapshots) > LIMITS['files']:
@@ -585,7 +594,7 @@ def replace_snapshot(root: Path, snapshot: dict) -> dict:
     """Take a newer revision of a document pinned from the library, explicitly: its entry
     keeps its place in the list, and its old text and file are replaced."""
     root = Path(root)
-    with _CHANGING:
+    with _changing(root):
         kept = _kept(root)
         at = next((index for index, entry in enumerate(kept)
                    if (entry.get('library') or {}).get('id') == snapshot['id']), None)
@@ -627,7 +636,7 @@ def text_of(root: Path, entry: dict) -> str:
 def remove(root: Path, name: str) -> None:
     """Take one document out of the item: the file that was sent, and its text."""
     root = Path(root)
-    with _CHANGING:
+    with _changing(root):
         kept = _kept(root)
         wanted = unicodedata.normalize('NFC', name) if isinstance(name, str) else ''
         found = next((entry for entry in kept if entry['name'] == wanted), None) or next(
@@ -655,7 +664,7 @@ def listed(root: Path) -> list[dict]:
     entries = [_entry(root, one) for one in kept]
     if any(entry['readable'] and not isinstance(one.get('distinct'), bool)
            for one, entry in zip(kept, entries)):
-        with _CHANGING:
+        with _changing(root):
             fresh = _kept(root)
             worked = {entry['id']: entry['distinct'] for entry in entries if entry['readable']}
             for one in fresh:

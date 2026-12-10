@@ -157,6 +157,12 @@ class RemoteCallerTests(IntakeCase):
             )
         )
         self.assertFalse(management.remote_caller({'X-Blog-Studio-Local': '1'}))
+        # A phone on the private link starts no brand set-up, install or upgrade.
+        phone, here = {'X-Marketing-Studio-Via': 'network'}, {'X-Blog-Studio-Local': '1'}
+        for route in ('brand-configure', 'brand-install'):
+            self.assertEqual(management.phone_refused(route, phone), management.ON_THE_COMPUTER)
+            self.assertIsNone(management.phone_refused(route, here))
+        self.assertIsNone(management.phone_refused('desk-save', phone))
 
     def test_a_drive_folder_is_read_with_this_workspaces_google_account(self):
         import google_drive

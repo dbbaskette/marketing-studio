@@ -818,3 +818,47 @@ class SavedLookTests(UpkeepCase):
         self.assertEqual(sorted(json.loads(keep.saved_path().read_text())['found']),
                          ['presentation-studio'])
         self.assert_saved_as_before(keep, 'presentation-studio', '0.2.0')
+
+    def test_a_brand_commit_kept_while_a_look_is_asking_is_not_written_over(self):
+        # GitHub issue #567: Settings' check keeps where the brand skill's main is while a
+        # look is still asking each repository, and the look then wrote over it.
+        keep = self.keeper()
+        asked_first, kept_meanwhile = 'a' * 40, 'b' * 40
+
+        def run(repo, *args, input=None, timeout=None):
+            keep.remember_brand('synthetic-brand-address', kept_meanwhile)
+            return subprocess.CompletedProcess(args, 0, asked_first + '\trefs/heads/main\n', '')
+
+        with mock.patch.object(upkeep.Upkeep, 'repositories',
+                               lambda self: {upkeep.BRAND: 'synthetic-brand-address'}), \
+                mock.patch.object(upkeep.hub, 'run', run):
+            self.assertTrue(keep.look())
+        found = json.loads(keep.saved_path().read_text())
+        self.assertEqual(found['found'][upkeep.BRAND]['commit'], kept_meanwhile)
+        self.assertTrue(found['at'], 'the look itself was still kept')
+        # With nothing kept meanwhile, the look's own answer is what is kept.
+        found['at'] = '2020-01-01T00:00:00Z'
+        keep.saved_path().write_text(json.dumps(found))
+        with mock.patch.object(upkeep.Upkeep, 'repositories',
+                               lambda self: {upkeep.BRAND: 'synthetic-brand-address'}), \
+                mock.patch.object(upkeep.hub, 'run', lambda repo, *args, **more:
+                                  subprocess.CompletedProcess(args, 0, 'c' * 40 + '\n', '')):
+            self.assertTrue(keep.look())
+        self.assertEqual(json.loads(keep.saved_path().read_text())['found'][upkeep.BRAND]['commit'],
+                         'c' * 40)
+
+    def test_what_is_kept_is_read_and_written_again_by_one_at_a_time(self):
+        keep = self.keeper()
+        for change in (lambda: keep.remember_brand('synthetic-brand-address', 'b' * 40),
+                       lambda: keep._remember_brand_install('synthetic-brand-address', 'b' * 40),
+                       lambda: keep.dismiss('synthetic-key')):
+            changing = threading.Thread(target=change, daemon=True)
+            with keep._keeping:
+                changing.start()
+                changing.join(0.3)
+                self.assertTrue(changing.is_alive(), 'it did not wait for the one changing it')
+            changing.join(30)
+            self.assertFalse(changing.is_alive())
+        kept = json.loads(keep.saved_path().read_text())
+        self.assertEqual((kept['found'][upkeep.BRAND]['commit'], kept['brand_installed']['commit'],
+                          kept['dismissed']), ('b' * 40, 'b' * 40, 'synthetic-key'))

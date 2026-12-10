@@ -8,9 +8,10 @@ What a caller needs to know
     caller.remote()                       # True while answering a request the bridge carried
     caller.folder_refused(sent)           # the sentence refusing a folder on this computer
                                           # to a remote caller in a source editor's folder add
-    caller.settings_refused(route, sent)  # the sentence refusing a remote caller set-up, or a
-                                          # brand repository that is not a web address; None
-                                          # for anything else (GitHub issue #539)
+    caller.settings_refused(route, sent)  # the sentence refusing a remote caller set-up, a
+                                          # brand repository that is not a web address, or
+                                          # a brand skill install or upgrade; None for
+                                          # anything else (GitHub issues #539 and #552)
     caller.web_repository(address)        # an https://, ssh:// or user@host:path address
                                           # on another computer
     caller.unread_said(said)              # why a brand repository could not be read, as a
@@ -46,6 +47,13 @@ name hosts and ports; a caller on this computer keeps git's reason. A caller on 
 computer is never refused here: what it may do is as before. Every other route answers
 None.
 
+Installing or upgrading the brand skill (GitHub issue #552, the owner's decision: a phone may
+not start one). It fetches the repository saved on this computer and runs its own installer
+here, so `settings_refused` refuses a remote caller the route that starts it
+(BRAND_INSTALL_ROUTE, `/api/brand/install`) whatever it was sent, before anything is read,
+with BRAND_INSTALL_HERE. The studio's own upkeep routes are not brand routes and are
+answered as before.
+
 What a remote caller is shown (the owner's decision: a phone cannot set or ask about a
 folder on this computer, and is not shown folder paths). `shown` is applied to every answer
 that describes set-up or the brand: a value under a `path` key that names a folder on this
@@ -57,7 +65,12 @@ pages use), such as the upkeep report's sentence for a broken skill link, is sai
 FOLDER_SAID, wherever it sits in the description. A caller on this computer is shown
 everything as before. `bring_refused` refuses a remote caller's Bring in of a
 folder before anything about the folder is read, so its refusals cannot tell a phone what
-is there. Deck pages still name each deck by its folder; that is not covered here.
+is there.
+
+Kept on purpose (GitHub issue #552, the owner's decision): in the deck studios a piece of
+work's folder path is its id in the lists and on its pages,
+for a remote caller as for this computer, because the pages address the work by it. `shown`
+is not applied to those answers.
 """
 from __future__ import annotations
 
@@ -120,6 +133,7 @@ def folder_refused(sent) -> str | None:
 
 SETUP_ROUTES = ('/api/setup', '/api/setup/check')
 BRAND_ROUTE = '/api/brand'
+BRAND_INSTALL_ROUTE = '/api/brand/install'
 SETUP_HERE = ('Set the workspace up on this computer itself: from a phone, set-up is not '
               'offered, and nothing is said about the folders here.')
 BRAND_ADDRESS = ("From a phone, give the brand skill's repository as a web address "
@@ -127,6 +141,8 @@ BRAND_ADDRESS = ("From a phone, give the brand skill's repository as a web addre
                  'or clearing it, is done on this computer itself.')
 BRAND_UNREAD = ("The brand skill's repository could not be read from here. The reason is "
                 'shown when it is given on this computer itself.')
+BRAND_INSTALL_HERE = ('Install or upgrade the brand skill on this computer itself: from a '
+                      'phone, neither is started.')
 
 
 def this_computer(host) -> bool:
@@ -149,13 +165,16 @@ def unread_said(said: str) -> str:
 
 
 def settings_refused(route, sent) -> str | None:
-    """For a remote caller, the sentence that refuses set-up (`SETUP_ROUTES`), or a brand
-    repository that is not a web address (`BRAND_ROUTE`); None for a caller on this
-    computer, and for every other route."""
+    """For a remote caller, the sentence that refuses set-up (`SETUP_ROUTES`), a brand
+    repository that is not a web address (`BRAND_ROUTE`), or a brand skill install or
+    upgrade (`BRAND_INSTALL_ROUTE`); None for a caller on this computer, and for every
+    other route."""
     if not remote():
         return None
     if route in SETUP_ROUTES:
         return SETUP_HERE
+    if route == BRAND_INSTALL_ROUTE:
+        return BRAND_INSTALL_HERE
     if route == BRAND_ROUTE:
         given = sent.get('repository') if isinstance(sent, dict) else None
         return None if web_repository(given) else BRAND_ADDRESS

@@ -81,6 +81,25 @@ class RunCommandTests(unittest.TestCase):
                 None, 20, 'The tool')
         self.assertEqual((code, out), (0, 'seen\n'))
 
+    def test_a_command_that_prints_without_end_is_ended_and_nothing_is_kept(self):
+        flood = ('import os, sys\nopen(sys.argv[1], "w").write(str(os.getpid()))\n'
+                 'while True:\n    sys.stdout.buffer.write(b"x" * 65536)\n')   # one line, never ended
+        started = time.monotonic()
+        with mock.patch.object(companion, 'OUTPUT', 1_000_000):
+            with self.assertRaisesRegex(WorkspaceError, '^The tool printed more than 1 MB, so it '
+                                                        'was ended and nothing it printed was kept.$'):
+                companion.run_command([sys.executable, '-c', flood, str(self.pids)], None, 120,
+                                      'The tool')
+        self.assertLess(time.monotonic() - started, 60)
+        self.assertEqual(still_running([int(self.pids.read_text())]), [])
+
+    def test_only_the_end_of_a_long_complaint_is_kept(self):
+        loud = 'import sys\nsys.stderr.write("x" * 5000 + "the end\\n")\nprint("ok")'
+        with mock.patch.object(companion, 'COMPLAINT', 100):
+            code, out, err = companion.run_command([sys.executable, '-c', loud], None, 20,
+                                                   'The tool')
+        self.assertEqual((code, out, err), (0, 'ok\n', 'x' * 92 + 'the end\n'))
+
     def test_a_child_left_holding_the_output_ends_with_the_command(self):
         started = time.monotonic()
         code, out, _ = companion.run_command(['sh', '-c', 'sleep 30 &\necho $!'], self.base,

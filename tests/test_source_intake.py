@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 import marketing_studio  # noqa: F401  puts the core on the import path
-from studio_core import source_intake
+from studio_core import source_folders, source_intake
 import xlsx_fixture
 
 ACCEPTS = {'.md', '.txt', '.pdf', '.docx'}
@@ -74,6 +74,26 @@ class FolderTests(unittest.TestCase):
             source_intake.take(str(self.folder), accepts=ACCEPTS, room=10, spare=10_000_000)
         with self.assertRaises(ValueError):
             source_intake.take(str(self.folder), local='yes', accepts=ACCEPTS, room=10, spare=10_000_000)
+
+    def test_a_path_given_from_afar_is_refused_without_looking_whether_it_is_there(self):
+        # One sentence for a folder that is here, one that is not, a part of a path and
+        # another person's home, and nothing on this computer is looked at to say it.
+        looked = AssertionError('looked at this computer')
+        with mock.patch.object(source_folders.Path, 'is_dir', side_effect=looked), \
+                mock.patch.object(source_folders.Path, 'expanduser', side_effect=looked):
+            for given in (str(self.folder), str(self.base / 'missing'), 'Compete/Battlecards',
+                          '~nobody-here/Documents', f'"{self.folder}"'):
+                with self.subTest(given=given), self.assertRaises(ValueError) as refused:
+                    source_intake.take(given, local=False, accepts=ACCEPTS, room=10, spare=10_000_000)
+                self.assertEqual(str(refused.exception), source_intake.REMOTE)
+        # A link that is not a Google Drive folder is still told what a link must be.
+        with self.assertRaisesRegex(ValueError, 'starts with https://drive.google.com/drive/folders/'):
+            source_intake.take('https://example.invalid/folder', local=False, accepts=ACCEPTS,
+                               room=10, spare=10_000_000)
+        # At this computer a folder that is not there is still said to be missing.
+        with self.assertRaisesRegex(ValueError, 'was not found on this computer'):
+            source_intake.take(str(self.base / 'missing'), local=True, accepts=ACCEPTS,
+                               room=10, spare=10_000_000)
 
     def test_the_draft_made_in_a_store_the_caller_gave_is_removed(self):
         sources = source_intake.research_sources.Sources(self.base / 'store')

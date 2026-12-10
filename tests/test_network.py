@@ -153,6 +153,62 @@ class NetworkTests(unittest.TestCase):
             pass
         self.assertEqual(self.lan.snapshot()['url'], replacement)
 
+    def test_the_home_page_is_told_the_network_link_while_another_listener_is_stopping(self):
+        # GitHub issue #567: replacing a studio's listener waited for its thread while
+        # holding the lock the home page's snapshot takes.
+        import threading
+        first, second = server.Desk(), server.Desk()
+        for desk in (first, second):
+            desk.start()
+            self.addCleanup(desk.stop)
+        self.lan.share('blog', first.url)
+        stopping, let = threading.Event(), threading.Event()
+        stop = network.Network._stop
+
+        def slow(bridge):
+            stopping.set()
+            let.wait(20)
+            stop(bridge)
+        with mock.patch.object(network.Network, '_stop', staticmethod(slow)):
+            sharing = threading.Thread(target=self.lan.share, args=('blog', second.url), daemon=True)
+            sharing.start()
+            self.assertTrue(stopping.wait(20))
+            try:
+                shown = []
+                asking = threading.Thread(target=lambda: shown.append(self.lan.snapshot()), daemon=True)
+                asking.start()
+                asking.join(5)
+                self.assertEqual(shown, [{'address': self.link.split('#')[0], 'url': self.link}])
+            finally:
+                let.set()
+                sharing.join(20)
+        self.assertEqual(self.lan.bridges['blog'][0], second.url)
+
+    def test_a_listener_made_while_network_access_stopped_is_closed_again(self):
+        import threading
+        first, second = server.Desk(), server.Desk()
+        for desk in (first, second):
+            desk.start()
+            self.addCleanup(desk.stop)
+        self.lan.share('blog', first.url)
+        stop, refused = network.Network._stop, []
+
+        def closed_meanwhile(bridge):
+            stop(bridge)
+            self.lan.close()
+
+        def share():
+            try:
+                self.lan.share('blog', second.url)
+            except WorkspaceError as failure:
+                refused.append(str(failure))
+        with mock.patch.object(network.Network, '_stop', staticmethod(closed_meanwhile)):
+            sharing = threading.Thread(target=share, daemon=True)
+            sharing.start()
+            sharing.join(20)
+        self.assertEqual(refused, ['Local network access has stopped.'])
+        self.assertEqual(self.lan.bridges, {})
+
     def test_stopped_native_server_gives_safe_failure(self):
         self.desk.stop()
         status, _, body = self.request(headers=self.auth)
@@ -428,6 +484,60 @@ class BridgeLimitTests(unittest.TestCase):
         # A new deck's folder or spreadsheet is read in its request, as research sources are.
         self.assertEqual(network.upstream_timeout('presentation', 'POST', '/api/document-intake'), 240)
         self.assertEqual(network.upstream_timeout('training', 'POST', '/api/document-intake'), 100)
+
+    # GitHub issue #567: a request past the bridge's 24 at once is answered 503, never
+    # dropped, and each slot is let go exactly once.
+
+    def test_a_request_past_the_limit_is_answered_busy_and_the_next_one_is_served(self):
+        import threading
+        upstream = Upstream()
+        self.addCleanup(upstream.close)
+        bridge, token = self.bridge('training', upstream)
+        bridge.slots = threading.BoundedSemaphore(1)
+        self.assertTrue(bridge.slots.acquire(blocking=False))     # every slot is taken
+        with contextlib.closing(http.client.HTTPConnection('127.0.0.1', bridge.server_port, timeout=10)) as line:
+            line.request('GET', '/', headers={'Host': bridge.authority})
+            answer = line.getresponse()
+            body = answer.read()
+        self.assertEqual(answer.status, 503)
+        self.assertEqual(answer.headers['Retry-After'], '1')
+        self.assertEqual(answer.headers['Cache-Control'], 'no-store')
+        self.assertEqual(int(answer.headers['Content-Length']), len(body))
+        self.assertIn('busy', json.loads(body)['error'])
+        self.assertNotIn(token.encode(), body)
+        bridge.slots.release()
+        status, answer = self.post(bridge, token, 'training', '/api/outline', 2)
+        self.assertEqual((status, answer), (200, {'read': 2}))
+
+    def test_an_interrupt_after_the_request_was_answered_is_not_replaced_by_a_second_release(self):
+        import socketserver
+        import threading
+        upstream = Upstream()
+        self.addCleanup(upstream.close)
+        token = 'synthetic-' + 'k' * 40
+        bridge = network.BridgeServer(('127.0.0.1', 0), upstream.target, token,
+                                      network.TOKEN_HEADERS['training'], 'training')
+        self.addCleanup(bridge.server_close)
+        hand_over = socketserver.ThreadingMixIn.process_request
+
+        def stopped(self, request, client_address):
+            before = set(threading.enumerate())
+            hand_over(self, request, client_address)
+            for thread in set(threading.enumerate()) - before:
+                thread.join(20)     # its thread has answered, and let its slot go
+            raise KeyboardInterrupt     # what the stop signal's handler raises, on this thread
+
+        line = socket.create_connection(('127.0.0.1', bridge.server_port), timeout=20)
+        self.addCleanup(line.close)
+        line.sendall(b'GET / HTTP/1.0\r\nHost: wrong\r\n\r\n')
+        with mock.patch.object(socketserver.ThreadingMixIn, 'process_request', stopped):
+            with self.assertRaises(KeyboardInterrupt):
+                bridge._handle_request_noblock()
+        self.assertIn(b' 403 ', line.makefile('rb').readline())
+        self.assertEqual(bridge.holding, set())
+        for _ in range(24):          # each slot let go exactly once: all free, no more
+            self.assertTrue(bridge.slots.acquire(blocking=False))
+        self.assertFalse(bridge.slots.acquire(blocking=False))
 
 
 class OpenCallerTests(unittest.TestCase):

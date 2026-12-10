@@ -114,6 +114,13 @@ class ReleaseTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {'STUDIOS_CONFIG': str(config)}), mock.patch('shutil.which', return_value='/synthetic/codex'):
             self.assertEqual(runtime.assistant_target(self.root), 'claude')
 
+    def test_a_shared_settings_path_from_the_home_folder_is_read_as_every_studio_reads_it(self):
+        # GitHub issue #567: STUDIOS_CONFIG=~/… is expanded, as studios_config.path does.
+        (self.root / 'shared.json').write_text('{"schema":1,"assistant":{"agent":"claude"}}')
+        with mock.patch.dict(os.environ, {'STUDIOS_CONFIG': '~/shared.json', 'HOME': str(self.root)}), \
+                mock.patch('shutil.which', return_value='/synthetic/codex'):
+            self.assertEqual(runtime.assistant_target(self.root / 'elsewhere'), 'claude')
+
     def test_a_companion_installers_answer_names_the_version_folder_new_style_or_old(self):
         shared = self.root / 'shared'
         folder = shared / 'versions' / ('1.3.0-' + 'c' * 20)

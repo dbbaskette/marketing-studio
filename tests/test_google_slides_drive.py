@@ -5,6 +5,7 @@ synthetic Google error bodies, and records every destination it was asked for.
 """
 import base64
 import hashlib
+import http.client
 import io
 import json
 from pathlib import Path
@@ -276,6 +277,62 @@ class RefusalTests(unittest.TestCase):
             client.request('https://www.googleapis.com/drive/v3/files', method='POST', body={})
         self.assertTrue(caught.exception.uncertain)
         self.assertEqual(str(caught.exception), 'Google refused this transfer. Existing local work and deliveries are kept.')
+
+
+class CutShortAnswers(unittest.TestCase):
+    """An answer cut short or malformed (http.client's own errors, which are not OSError)
+    is worded like any other lost answer, and a write it answered is uncertain."""
+    URL = 'https://www.googleapis.com/drive/v3/files'
+
+    def lost(self, method, **client):
+        with self.assertRaises(GoogleError) as caught:
+            Client('editor@example.invalid', token_provider=lambda _: TOKEN, **client).request(
+                self.URL, method=method, body={} if method != 'GET' else None)
+        self.assertIn('unavailable or invalid', str(caught.exception))
+        self.assertNotIn(TOKEN, str(caught.exception))
+        return caught.exception
+
+    def test_a_write_whose_answer_was_cut_short_is_uncertain_and_a_read_is_not(self):
+        for failure in (http.client.IncompleteRead(b'{"id": "synth'), http.client.BadStatusLine(''),
+                        http.client.RemoteDisconnected('closed')):
+            def transport(*args, failure=failure):
+                raise failure
+            with self.subTest(failure=type(failure).__name__):
+                self.assertTrue(self.lost('POST', transport=transport).uncertain)
+                self.assertFalse(self.lost('GET', transport=transport).uncertain)
+
+    def test_the_same_through_the_real_exchange(self):
+        answer = mock.MagicMock()
+        answer.__enter__.return_value.read.side_effect = http.client.IncompleteRead(b'{"id"')
+        client = Client('editor@example.invalid', token_provider=lambda _: TOKEN)
+        client.opener = mock.Mock(open=mock.Mock(return_value=answer))
+        with self.assertRaises(GoogleError) as caught:
+            client.request(self.URL, method='POST', body={})
+        self.assertTrue(caught.exception.uncertain)
+
+    def test_a_refusal_whose_body_was_cut_short_is_still_that_refusal(self):
+        failure = urllib.error.HTTPError(self.URL, 503, 'Unavailable', {}, io.BytesIO(b'{'))
+        failure.read = mock.Mock(side_effect=http.client.IncompleteRead(b'{'))
+        client = Client('editor@example.invalid', token_provider=lambda _: TOKEN)
+        client.opener = mock.Mock(open=mock.Mock(side_effect=failure))
+        with self.assertRaises(GoogleError) as caught:
+            client.request(self.URL, method='POST', body={})
+        self.assertEqual((caught.exception.status, caught.exception.uncertain), (503, True))
+
+
+class RouteTests(unittest.TestCase):
+    def test_a_dot_segment_or_backslash_is_refused_however_it_is_written(self):
+        routes = (google_api.Route('www.googleapis.com', r'/drive/v3/.+', ('GET',)),)
+        # A file ID a studio quoted whole is one segment, slashes and dots and all.
+        for path in ('/drive/v3/files/synthetic%20id', '/drive/v3/files/abc%2F..%2F..%2Fabout%3Fx%3D1',
+                     '/drive/v3/files/..%2Fx', '/drive/v3/files/a..b/.hidden'):
+            with self.subTest(path=path):
+                self.assertTrue(google_api.allowed('https://www.googleapis.com' + path, 'GET', routes))
+        for path in ('/drive/v3/../../upload', '/drive/v3/%2e%2e/%2E%2E/upload', '/drive/v3/files/%2e/x',
+                     '/drive/v3/files/.%2E', '/drive/v3/files/..;v=1/x', '/drive/v3/files/%2e%2e;v=1/x',
+                     '/drive/v3/files\\x', '/drive/v3/files%5cx', '/drive/v3/files%5Cx'):
+            with self.subTest(path=path):
+                self.assertFalse(google_api.allowed('https://www.googleapis.com' + path, 'GET', routes))
 
 
 def old_source(sources, value, *, version='7'):

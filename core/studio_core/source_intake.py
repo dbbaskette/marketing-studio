@@ -176,8 +176,9 @@ def take(given, *, local, accepts, room, spare, taken=(), name_limit=NAME, secon
     room, spare = max(0, int(room)), max(0, int(spare))
     if isinstance(given, dict):
         return _file(given, accepts, room, spare, used, name_limit)
-    # Which folder was given is decided before anything is read: never a path here from afar.
-    if source_folders.location(given)[0] == 'local' and not local:
+    # Which folder was given is read from its shape, before anything on this computer is
+    # looked at: a path here is refused from afar without saying whether it is there.
+    if not local and source_folders.on_this_computer(given):
         raise ValueError(REMOTE)
     seconds = source_folders.FOLDER_SECONDS if seconds is None else seconds
     full = f'There is room for {_plural(room, "more document")}. Give a smaller folder for the rest.'

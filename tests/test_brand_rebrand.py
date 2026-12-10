@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from unittest import mock
@@ -280,6 +281,67 @@ class Rebrand(BrandsCase):
         job = json.loads(brand_rebrand.record_path().read_text())
         self.assertEqual(job['state'], 'stopped')
         self.assertTrue(job['detail'].startswith('Marketing Studio was closed while this ran, so it was stopped.'), job['detail'])
+
+    def in_hand(self, **more):
+        """A job recorded as `start` records it, with nothing running behind it."""
+        job = {'schema': 1, 'id': 'held', 'source': CANONICAL, 'kind': 'slides', 'brand': 'example',
+               'brandName': 'Example Co', 'review': False, 'state': 'running', 'lines': [], 'detail': '',
+               'copy': None, 'result': None, 'started': 0, 'ended': None,
+               'runDir': str(self.root / 'no-such-run'), **more}
+        brand_rebrand.record_path().parent.mkdir(parents=True, exist_ok=True)
+        brand_rebrand._keep(job)
+        brand_rebrand.RUNNING['job'] = (threading.Thread(target=lambda: None), threading.Event(), job)
+        self.addCleanup(brand_rebrand.CLOSING.clear)
+        self.addCleanup(brand_rebrand.RUNNING.pop, 'job', None)
+        return job
+
+    def test_closing_never_signals_marketing_studios_own_process_group(self):
+        # GitHub issue #567: whatever group the record holds, never this process's own.
+        self.in_hand(pgid=os.getpgrp())
+        with mock.patch.object(brand_rebrand, '_end_group', side_effect=AssertionError('Signalled')), \
+                mock.patch.object(brand_rebrand.os, 'killpg', side_effect=AssertionError('Signalled')):
+            brand_rebrand._shutdown()
+        job = json.loads(brand_rebrand.record_path().read_text())
+        self.assertEqual(job['state'], 'stopped')
+        self.assertNotIn('pgid', job)
+
+    def test_closing_changes_the_job_only_while_it_holds_the_jobs_lock(self):
+        # GitHub issue #567: the job's own thread changes and writes the record under LOCK.
+        job = self.in_hand()
+        closed = threading.Event()
+        closing = threading.Thread(target=lambda: (brand_rebrand._shutdown(), closed.set()), daemon=True)
+        with brand_rebrand.LOCK:
+            closing.start()
+            self.assertFalse(closed.wait(.3), 'closing did not wait for the lock')
+            self.assertEqual(job['state'], 'running')
+            self.assertEqual(json.loads(brand_rebrand.record_path().read_text())['state'], 'running')
+        self.assertTrue(closed.wait(10))
+        self.assertEqual(json.loads(brand_rebrand.record_path().read_text())['state'], 'stopped')
+
+    def test_a_job_that_recorded_its_own_end_is_left_as_it_ended_when_closing(self):
+        job = self.in_hand()
+        job.update(state='done', ended=1)
+        brand_rebrand._keep(job)
+        del brand_rebrand.RUNNING['job']      # as the job's thread does once it has recorded
+        brand_rebrand._shutdown()
+        self.assertEqual(json.loads(brand_rebrand.record_path().read_text())['state'], 'done')
+        self.assertFalse(brand_rebrand.CLOSING.is_set())
+
+    def test_a_running_commands_line_is_read_from_the_system_itself(self):
+        # GitHub issue #567: macOS's sysctl is called with its argument types said in full.
+        marker = 'rebrand-marker-' + str(os.getpid())
+        other = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)', marker])
+        self.addCleanup(lambda: (other.kill(), other.wait()))
+        direct = sys.platform == 'darwin' or Path('/proc/self/cmdline').exists()
+        asked = mock.patch.object(brand_rebrand.subprocess, 'run', side_effect=AssertionError('Asked ps instead'))
+        if direct:
+            asked.start()
+            self.addCleanup(asked.stop)
+        limit, found = time.monotonic() + 10, None
+        while time.monotonic() < limit and marker not in (found or ''):
+            found = brand_rebrand._command_line(other.pid)
+            time.sleep(0.05)
+        self.assertIn(marker, found or '')
 
     def test_a_folder_named_like_an_option_is_never_offered_as_a_brand(self):
         brand_pack(self.brands, 'odd')
