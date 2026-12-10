@@ -1886,7 +1886,7 @@ class ManagementTests(Fixture):
             )
             thread.start()
             self.assertTrue(entered.wait(10))
-            status, _, body = self.exchange(server, token, '/api/capabilities')
+            status, _, body = self.exchange(server, token, '/api/inbox')
             self.assertEqual(status, 503)
             self.assertEqual(json.loads(body)['code'], 'busy')
             self.assertEqual(
@@ -1897,7 +1897,7 @@ class ManagementTests(Fixture):
             )  # Refusals do not wait either.
             release.set()
             thread.join(15)
-            self.assertEqual(self.exchange(server, token, '/api/capabilities')[0], 200)
+            self.assertEqual(self.exchange(server, token, '/api/inbox')[0], 200)
         self.assertEqual(first['reply'][0], 200)
         self.assertEqual(max(most), 1)  # Workspace access stayed serialized.
 

@@ -2737,11 +2737,15 @@ def catalog(root):
             if on_desk.is_file() and not on_desk.is_symlink():
                 draft = studio.read_json(on_desk)
                 busy = working.get(ident, 0)
+                # Its record, read once for this row: the list is polled.
+                directory, record = studio.item(root, 'articles', ident)
                 # Marked as published: finished, out of In progress.
-                published = desk_jobs.published(studio.item(root, 'articles', ident)[1], busy)
+                published = desk_jobs.published(record, busy)
                 # A start that stopped (a failed research, a Stop) needs the person.
                 stopped = (
-                    '' if busy else desk_jobs.stalled(root, ident, desk.read_start(root, ident))
+                    ''
+                    if busy
+                    else desk_jobs.stalled(root, ident, desk.read_start(root, ident, directory))
                 )
                 # What it waits on: open suggestions, its Doc. Never a reason to fail the list.
                 needs, sent = [], None
@@ -2749,9 +2753,7 @@ def catalog(root):
                     try:
                         import desk_finish
 
-                        found = desk_finish.attention(
-                            root, ident, draft, path.parent, studio.item(root, 'articles', ident)[1]
-                        )
+                        found = desk_finish.attention(root, ident, draft, path.parent, record)
                         needs, sent = found['needs'], found['sent']
                     except (ValueError, OSError, KeyError, TypeError):
                         needs, sent = [], None

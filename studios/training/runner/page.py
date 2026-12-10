@@ -1061,8 +1061,13 @@ class RunnerPage(desk.Page):
         session = workspace.load(Path(item['path']))
         # On the desk a material the desk accepted is a draft until the person marks it
         # ready.
-        person = (workspace.person_statuses(Path(item['path']), session)
-                  if workspace.on_desk(session) else {})
+        # Computed once here and handed on to `with_standing`, which says the same files.
+        snapshot = None
+        if workspace.on_desk(session):
+            plain = workspace.statuses(Path(item['path']), session)
+            snapshot = (session, plain,
+                        workspace.person_statuses(Path(item['path']), session, known=plain))
+        person = snapshot[2] if snapshot else {}
         for file in (item.get('view') or {}).get('files') or ():
             accepted = (session['artifacts'].get(file['artifact']) or {}).get('approved') or {}
             if file['status'] == 'approved' and person.get(file['artifact']) == 'draft':
@@ -1081,15 +1086,15 @@ class RunnerPage(desk.Page):
         elif item.get('state') == 'in-progress' and found['state'] != 'done':
             item['sentence'] = found['sentence']
         if found['mine'] and found.get('flow') == drafts.FLOW:
-            self.with_standing(item)
+            self.with_standing(item, snapshot=snapshot)
         return item
 
-    def with_standing(self, item: dict) -> None:
+    def with_standing(self, item: dict, *, snapshot=None) -> None:
         """Say a desk training as its desk does, from the one reading of its materials:
         Home, Trainings and Status then agree with the desk on what needs the person, what
         is still to write and what is waiting for Mark ready."""
         try:
-            told = drafts.standing(self.engine, Path(item['path']))
+            told = drafts.standing(self.engine, Path(item['path']), snapshot=snapshot)
         except (WorkspaceError, OSError):
             return   # what the list already says is kept
         if told is None:

@@ -110,11 +110,11 @@ class Page(shared.Page):
                                                   'activity': self.doing(ident)})
         if path == '/api/activity':
             ident = one('id')
-            project = self.store.read(ident)
+            project = self.store.read(ident, glance=True)   # shown only: workspace.Store.read
             from .image_jobs import Jobs
             return shared.as_json(200, {'activity': self.doing(ident),
                                        'revision': project['revision'],
-                                       'recovery': Jobs(self.store, {}).recovery(ident)})
+                                       'recovery': Jobs(self.store, {}).recovery(ident, project)})
         if path == '/api/activity-log':
             ident = one('id')
             def given(name):

@@ -926,15 +926,21 @@ def _handoff_says(name: str) -> str:
         workspace.qualify('brief', workspace.split(name)[1])))
 
 
-def _cards(engine, root: Path, record: dict, found) -> list[dict]:
+def _cards(engine, root: Path, record: dict, found, *, snapshot=None) -> list[dict]:
     """Each material of a desk training in ORDER, level by level, with how it stands:
     {'name', 'level', 'kind', 'label', 'state', 'says', 'seen', 'held', 'actions', 'needs'}.
     This is the one reading of a material's state, shared by the desk's cards and by every
-    list of trainings (`standing`). It reads files and records only and starts nothing."""
+    list of trainings (`standing`). It reads files and records only and starts nothing.
+
+    `snapshot` is (session, statuses, person_statuses) as a caller just computed them. It is
+    used only when its session is the one read here; otherwise both are computed."""
     from runner import pipeline
     session = found.session
-    plain = workspace.statuses(root, session)
-    person = workspace.person_statuses(root, session)
+    if snapshot is not None and snapshot[0] == session:
+        plain, person = dict(snapshot[1]), dict(snapshot[2])
+    else:
+        plain = workspace.statuses(root, session)
+        person = workspace.person_statuses(root, session, known=plain)
     holding, asked = held(root, session, record, plain), updates(record)
     problem = record.get('problem') or {}
     failing, busy_now = _failing(found, problem), busy(record)
@@ -1185,7 +1191,7 @@ def _slide_of(root: Path, found, name: str) -> str | None:
 
 
 def standing(engine, root, record: dict | None = None, found=None,
-             cards: list[dict] | None = None) -> dict | None:
+             cards: list[dict] | None = None, *, snapshot=None) -> dict | None:
     """Where a desk training stands, the same on every screen: {'state', 'phase', 'words',
     'sentence', 'level', 'counts', 'levels', 'next'}.
 
@@ -1195,7 +1201,8 @@ def standing(engine, root, record: dict | None = None, found=None,
     person's next action, {'kind', 'label', 'material', 'level', 'slide'}, or None while
     there is nothing for them to do. `offer` is something they can do now though nothing
     waits on them, in the same shape: mark a finished draft ready while the rest is made, or
-    resume a run they paused or stopped. Reading it starts nothing."""
+    resume a run they paused or stopped. Reading it starts nothing. `snapshot` is passed to
+    `_cards`, to save computing the statuses a caller already has."""
     root = Path(root)
     record = engine._load(root) if record is None else record
     if not on_desk(record) or in_conversation(record):
@@ -1204,7 +1211,7 @@ def standing(engine, root, record: dict | None = None, found=None,
         else found
     run = engine._run(root)
     state, sentence = engine._state(record, found, run)
-    cards = _cards(engine, root, record, found) if cards is None else cards
+    cards = _cards(engine, root, record, found, snapshot=snapshot) if cards is None else cards
     counts = _tally(cards)
     by_level = {level: _tally([card for card in cards if card['level'] == level])
                 for level in (found.session['levels'] or [''])}

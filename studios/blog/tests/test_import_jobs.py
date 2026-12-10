@@ -329,7 +329,183 @@ class LockTests(JobCase):
         self.assertEqual(self.follow(job['job'])['status'], 'ready')
 
 
+class UnserializedTests(JobCase):
+    """Which page requests wait for one another (GitHub issue #566): reads that write nothing,
+    or only under the workspace lock, never wait behind a slow request; changes still do."""
+
+    def desk_blog(self):
+        import desk
+
+        made = management.dispatch(
+            self.root,
+            'desk-create',
+            {
+                'operation': 'c' * 32,
+                'title': 'Synthetic',
+                'manuscript': '# T\n\n## One\n\nWords.\n',
+            },
+        )
+        return made['id'], desk.read(self.root, made['id'])
+
+    def save(self, ident, shown, text):
+        return self.call(
+            '/api/desk-save',
+            {
+                'id': ident,
+                'seen': shown['revision'],
+                'part': shown['sections'][0]['id'],
+                'text': text,
+                'session': 'a' * 16,
+            },
+        )
+
+    def test_a_slow_check_of_this_computer_holds_up_no_poll_and_no_save(self):
+        import computer
+
+        ident, shown = self.desk_blog()
+        job = self.follow(
+            import_jobs.start(self.root, 'google-preview', {}, runner=lambda *a: {'x': 1})['job']
+        )
+        entered, release, slow = threading.Event(), threading.Event(), {}
+
+        def report(**_):  # Stands in for the commands and connections of the real check.
+            entered.set()
+            release.wait(30)
+            return {'checks': []}
+
+        with (
+            patch.object(computer, 'report', report),
+            patch.object(management, 'API_WAIT', 0.3),
+        ):
+            thread = threading.Thread(
+                target=lambda: slow.update(reply=self.call('/api/computer')), daemon=True
+            )
+            thread.start()
+            self.addCleanup(release.set)
+            self.assertTrue(entered.wait(10))
+            status, polled = self.call('/api/tool-job?job=' + job['id'])
+            self.assertEqual((status, polled.get('status')), (200, 'ready'), polled)
+            for path in ('/api/runs', '/api/desk?id=' + ident, '/api/activity', '/api/board'):
+                with self.subTest(path=path):
+                    self.assertEqual(self.call(path)[0], 200)
+            status, saved = self.save(ident, shown, 'Typed during the check.')
+            self.assertEqual(status, 200, saved)
+            self.assertFalse(slow, 'the check is still running')
+            release.set()
+            thread.join(15)
+        self.assertEqual(slow['reply'][0], 200)
+        self.assertEqual(slow['reply'][1]['checks'][-1]['key'], 'brand')
+
+    def test_two_changes_never_run_together_and_polls_answer_during_one(self):
+        import desk
+
+        ident, shown = self.desk_blog()
+        job = self.follow(
+            import_jobs.start(self.root, 'google-preview', {}, runner=lambda *a: {'x': 1})['job']
+        )
+        entered, release = threading.Event(), threading.Event()
+        running, most, first = [], [], {}
+        real = management.dispatch
+
+        def slow(root, route, data):
+            running.append(route)
+            most.append(len(running))
+            try:
+                if data.get('text') == 'First.':
+                    entered.set()
+                    release.wait(30)
+                return real(root, route, data)
+            finally:
+                running.remove(route)
+
+        with (
+            patch.object(management, 'dispatch', slow),
+            patch.object(management, 'API_WAIT', 0.3),
+        ):
+            thread = threading.Thread(
+                target=lambda: first.update(reply=self.save(ident, shown, 'First.')), daemon=True
+            )
+            thread.start()
+            self.addCleanup(release.set)
+            self.assertTrue(entered.wait(10))
+            status, reply = self.save(ident, shown, 'Second.')
+            self.assertEqual((status, reply.get('code')), (503, 'busy'), reply)
+            status, reply = self.call('/api/run-settings', {})
+            self.assertEqual((status, reply.get('code')), (503, 'busy'), reply)
+            # A view that is not known to write nothing still waits its turn.
+            self.assertEqual(self.call('/api/board')[0], 503)
+            for path in ('/api/tool-job?job=' + job['id'], '/api/runs', '/api/activity'):
+                with self.subTest(path=path):
+                    self.assertEqual(self.call(path)[0], 200)
+            release.set()
+            thread.join(15)
+        self.assertEqual(first['reply'][0], 200, first)
+        self.assertEqual(max(most), 1)  # No change began while another was under way.
+        self.assertEqual(desk.read(self.root, ident)['sections'][0]['text'].strip(), 'First.')
+
+
+class ListTests(JobCase):
+    def test_the_blog_list_reads_each_desk_blog_s_record_once(self):
+        made = [
+            management.dispatch(
+                self.root,
+                'desk-create',
+                {
+                    'operation': letter * 32,
+                    'title': 'Synthetic ' + letter,
+                    'manuscript': '# T\n\n## One\n\nWords.\n',
+                },
+            )['id']
+            for letter in 'de'
+        ]
+        real, read = studio.read_json, []
+
+        def counted(path, *rest, **named):
+            if path.name == 'session.json':
+                read.append(path.parent.name)
+            return real(path, *rest, **named)
+
+        with patch.object(studio, 'read_json', counted):
+            status, listed = self.call('/api/runs')
+        self.assertEqual(status, 200, listed)
+        self.assertEqual(sorted(row['id'] for row in listed['items']), sorted(made))
+        self.assertEqual(sorted(read), sorted(made), 'one read of session.json for each blog')
+
+
 class KeepTests(JobCase):
+    def test_a_poll_prunes_at_first_and_then_once_a_minute(self):
+        release = threading.Event()
+        working = import_jobs.start(
+            self.root, 'google-preview', {}, runner=lambda *a: release.wait(10) and {'x': 1}
+        )['job']
+        self.addCleanup(release.set)
+        import_jobs._PRUNED.pop(str(self.root), None)  # As in a process that has not polled.
+        clock, real, pruned = [1000.0], import_jobs.prune, []
+
+        def counted(root, everything=False):
+            pruned.append(root)
+            return real(root, everything)
+
+        with (
+            patch.object(import_jobs, 'prune', counted),
+            patch.object(import_jobs.time, 'time', lambda: clock[0]),
+        ):
+            self.assertEqual(import_jobs.view(self.root, working['id'])['status'], 'working')
+            self.assertEqual(pruned, [self.root], 'the first poll prunes')
+            for _ in range(50):  # A page polling every second or so.
+                clock[0] += 1
+                import_jobs.view(self.root, working['id'])
+            self.assertEqual(len(pruned), 1)
+            clock[0] += import_jobs.PRUNE_EVERY
+            import_jobs.view(self.root, working['id'])
+            self.assertEqual(len(pruned), 2, 'and again a minute later')
+            other = self.base / 'other-workspace'
+            studio.initialize(other)
+            import_jobs.view(other, 'f' * 32)
+            self.assertEqual(pruned[-1], other, 'each workspace is pruned on its own first poll')
+        release.set()
+        self.follow(working)
+
     def test_finished_jobs_are_deleted_a_while_after_they_end_and_working_ones_never(self):
         release = threading.Event()
         done = self.follow(

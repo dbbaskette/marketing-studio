@@ -26,9 +26,14 @@ def latest(store, project):
     return max(records, key=lambda item: item[:2])[2] if records else None
 
 
-def checked(store, project):
-    """A later review supersedes the decision used by approval, even without a copy edit."""
-    review = latest(store, project)
+_UNREAD = object()
+
+
+def checked(store, project, review=_UNREAD):
+    """A later review supersedes the decision used by approval, even without a copy edit.
+    `review` is `latest(store, project)` when the caller has just read it."""
+    if review is _UNREAD:
+        review = latest(store, project)
     visual = next((c for c in project['checks'] if c['kind'] == 'visual'), None)
     return bool(review and review.get('status') == 'passed' and review.get('observations')
                 and not any(f.get('blocking') for f in review.get('findings', []))

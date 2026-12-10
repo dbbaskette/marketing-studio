@@ -650,9 +650,13 @@ def _start_path(root, ident):
     return studio.inside(directory, DESK, START)
 
 
-def read_start(root, ident):
-    """The start that writes this blog's draft, or None for a blog brought as a draft."""
-    target = _start_path(root, ident)
+def read_start(root, ident, directory=None):
+    """The start that writes this blog's draft, or None for a blog brought as a draft. A
+    caller that has just read the blog's record passes its `directory`, so the record is
+    not read again to find it."""
+    target = (
+        _start_path(root, ident) if directory is None else studio.inside(directory, DESK, START)
+    )
     if not target.is_file() or target.is_symlink():
         return None
     value = studio.read_json(target)
