@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import stat
 import tempfile
 import threading
 import unittest
@@ -287,6 +288,31 @@ class CliTests(Disposable):
         self.assertEqual((started, waited), ([{'started': True}], [{'answered': 'state'}]))
         self.assertEqual(control.request(self.data, {'command': 'state'}), {'answered': 'state'})
 
+    @unittest.skipUnless(UNIX, 'Local sockets are not permitted here.')
+    def test_a_long_state_reply_is_read_whole(self):
+        # GitHub issue #567: a reply past 4 KB was cut, and then could not be read.
+        long = {'studios': [{'id': 'training', 'jobs': ['synthetic job ' + 'x' * 200] * 100}]}
+        self.assertGreater(len(json.dumps(long)), 4096)
+        ipc = control.Control(self.data, lambda action: long, shutdown=lambda: None)
+        self.addCleanup(ipc.close)
+        self.assertEqual(control.request(self.data, {'command': 'state'}), long)
+        with mock.patch.object(control, 'REPLY_LIMIT', 4096), \
+                self.assertRaisesRegex(ValueError, 'more than this command can read'):
+            control.request(self.data, {'command': 'state'})
+
+    @unittest.skipUnless(UNIX, 'Local sockets are not permitted here.')
+    def test_the_control_socket_is_private_from_the_moment_it_is_made(self):
+        # GitHub issue #567: it was made with the usual mask, then narrowed. With the
+        # narrowing left out, it must still be the person's own.
+        before = os.umask(0o022)
+        self.addCleanup(os.umask, before)
+        with mock.patch.object(control.Path, 'chmod'):
+            ipc = control.Control(self.data, lambda _: None)
+        self.addCleanup(ipc.close)
+        self.assertEqual(stat.S_IMODE(ipc.path.lstat().st_mode) & 0o077, 0)
+        mask = os.umask(0o022)
+        self.assertEqual(mask, 0o022, 'the mask every other file is made with was left changed')
+
     def test_a_refused_connection_is_tried_again_before_saying_none_runs(self):
         tries = []
 
@@ -380,6 +406,34 @@ class HomeServerTests(Disposable):
                 mock.patch.object(cli.Home, 'configured', return_value=True):
             self.run_home(['open', 'training'], Terminal())
         self.assertEqual(seen, [FakeDesk.made[-1].port])
+
+    def test_a_second_stop_signal_cannot_interrupt_closing(self):
+        # GitHub issue #567: Ctrl-C twice left the sockets, bridges and studios half closed.
+        launcher = mock.Mock()
+        launcher.clean_orphans.return_value = []
+        bound = {}
+
+        def bind(number, handler):
+            bound[number] = handler
+        cli.signal.signal.side_effect = bind    # the stand-in setUp put in its place
+        while_closing = []
+        launcher.close.side_effect = lambda: while_closing.append(dict(bound))
+        with mock.patch.object(cli, 'Launcher', return_value=launcher), \
+                mock.patch.object(FakeDesk, 'serve', lambda desk: while_closing.append(dict(bound))):
+            code, _ = self.run_home(['serve'], Terminal())
+        self.assertEqual(code, 0)
+        serving, closing = while_closing
+        for number in (cli.signal.SIGINT, cli.signal.SIGTERM):
+            # While it serves, a stop signal interrupts; once it is closing, one does nothing.
+            self.assertIs(serving[number], cli.server.interrupt)
+            self.assertIsNot(closing[number], cli.server.interrupt)
+            self.assertIsNot(closing[number], cli.signal.SIG_IGN)
+            self.assertIsNone(closing[number](number, None))
+        # Closing that has gone on past its grace can be cut short, as before.
+        late = cli.closing_since(cli.time.monotonic() - cli.CLOSING_GRACE - 1)
+        with self.assertRaises(KeyboardInterrupt):
+            late(cli.signal.SIGINT, None)
+        self.assertTrue(FakeDesk.made[-1].stopped)
 
     def test_failed_open_for_a_pipe_reports_without_the_key(self):
         code, printed = self.run_home([], io.StringIO())

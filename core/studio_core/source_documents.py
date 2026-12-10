@@ -302,7 +302,7 @@ def word(raw, *, limit=MAX_SOURCE_BYTES, error=ValueError):
                 warnings.append('Headers, footers, footnotes and comments were not included in the body extraction.')
             return result(parts, 'stdlib-docx-body-v1', warnings, limit=limit, error=error)
     except (zipfile.BadZipFile, RuntimeError, OSError, EOFError) as failure:
-        raise ValueError('The Word document could not be read. Save it as .docx or supply its text.') from failure
+        raise error('The Word document could not be read. Save it as .docx or supply its text.') from failure
 
 
 def pdf_text(raw, *, executable=None, timeout=20, limit=MAX_SOURCE_BYTES, error=ValueError):
@@ -333,7 +333,10 @@ def pdf_text(raw, *, executable=None, timeout=20, limit=MAX_SOURCE_BYTES, error=
                 return value.decode('utf-8', errors='strict')
             finally:
                 if process.poll() is None:
-                    os.killpg(process.pid, signal.SIGKILL)
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):
+                        pass   # it ended between the look and the signal
                     process.wait(timeout=5)
 
 
@@ -424,7 +427,7 @@ def extract(raw, kind, *, limit=MAX_SOURCE_BYTES, error=ValueError):
             'Supply a nonempty document no larger than ' + megabytes(limit) + '.', error)
     if kind == 'text':
         try: return result([('Text', raw.decode('utf-8-sig', errors='strict'))], 'utf8-text-v1', limit=limit, error=error)
-        except UnicodeError: raise ValueError('Use UTF-8 text or upload Word/PDF.') from None
+        except UnicodeError: raise error('Use UTF-8 text or upload Word/PDF.') from None
     if kind == 'docx': return word(raw, limit=limit, error=error)
     if kind == 'pdf': return pdf(raw, limit=limit, error=error)
     require(kind == 'html', 'Choose PDF, Word (.docx) or HTML for document extraction.', error)

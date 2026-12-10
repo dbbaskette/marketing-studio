@@ -2445,6 +2445,21 @@ def remote_caller(headers):
     return headers.get(VIA_HEADER) == 'network' or headers.get(LOCAL_HEADER) != '1'
 
 
+ON_THE_COMPUTER = (
+    'Set up, install or upgrade the brand skill on the computer that runs Blog Studio: '
+    'from a phone, none of these is started.'
+)
+
+
+def phone_refused(route, headers):
+    """Why a phone on Marketing Studio's private link may not make this change, or None.
+    Naming the brand skill's folder or repository, and installing or upgrading it, are done
+    on the computer itself, as in the other studios (GitHub issue #552)."""
+    if route in ('brand-configure', 'brand-install') and headers.get(VIA_HEADER) == 'network':
+        return ON_THE_COMPUTER
+    return None
+
+
 # A folder (on this computer, or a Google Drive folder link) or one spreadsheet, given to the
 # source picker: read by studio_core.source_intake, then saved as an ordinary files upload.
 FILES_INTAKE_FIELDS = frozenset(
@@ -3330,6 +3345,9 @@ def server(root, port=0, bind=True, shared_setup=False, keep_workspace=True):
                 raise ValueError('Supply a JSON object.') from None
             if not isinstance(data, dict):
                 raise ValueError('Supply a JSON object.')
+            refused = phone_refused(target[5:], headers)
+            if refused:
+                raise ValueError(refused)
             if target[5:] == 'files-intake':
                 # Whether the person is at this computer is the server's to say, never the
                 # page's: a folder path here is read only for a request from this computer.

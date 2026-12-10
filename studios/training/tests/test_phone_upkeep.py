@@ -1,8 +1,10 @@
 """GitHub issue #539: a phone on Marketing Studio's private link is told no folder of this
 computer by the skills' upkeep report, not even inside a sentence. Four skill links are really
 broken on disk and said by the runner's own upkeep check; GET /api/status, GET /api/setup and
-the five upkeep routes are asked with the network bridge's header, then without it. Nothing
-here starts an agent or touches the network."""
+the upkeep routes are asked with the network bridge's header, then without it. The brand
+skill's install route answers the report only on this computer: a phone does not start an
+install or an upgrade (GitHub issue #552). Nothing here starts an agent or touches the
+network."""
 import json
 import sys
 import unittest
@@ -24,6 +26,7 @@ from workspace import WorkspaceError  # noqa: E402
 PORT = 8765
 ROUTES = {'/api/companions': {}, '/api/upgrade': {'version': '1.0.0'}, '/api/restart': {},
           '/api/versions': {'dismiss': 'brand'}, '/api/brand/install': {'commit': 'a' * 40}}
+HERE_ONLY = ('/api/brand/install',)     # refused to a phone, whatever it sends
 
 
 def never(*args, **kwargs):
@@ -92,7 +95,8 @@ class PhoneUpkeepTests(StudioCase):
         found = {('GET', target): self.ask('GET', target, remote=remote)
                  for target in ('/api/status', '/api/setup')}
         for target, sent in ROUTES.items():
-            found[('POST', target)] = self.ask('POST', target, sent, remote=remote)
+            if not (remote and target in HERE_ONLY):
+                found[('POST', target)] = self.ask('POST', target, sent, remote=remote)
         return found
 
     def broken_links(self):
@@ -146,6 +150,17 @@ class PhoneUpkeepTests(StudioCase):
                                  [caller.FOLDER_SAID] * 4)
                 self.assertEqual([link['state'] for link in reply['upkeep']['links']],
                                  ['missing', 'left alone', 'left alone', 'repaired'])
+        self.assertEqual(len(phone), 2 + len(ROUTES) - len(HERE_ONLY))
+        made = Message()
+        made['Host'] = f'127.0.0.1:{PORT}'
+        made[desk.TOKEN_HEADER] = self.page.token
+        made['Origin'] = self.origin
+        made['Content-Type'] = 'application/json'
+        made['X-Marketing-Studio-Via'] = 'network'
+        for target in HERE_ONLY:
+            with self.assertRaises(desk.Refusal) as refused:
+                self.page.answer(target, made, 'POST', json.dumps(ROUTES[target]).encode())
+            self.assertEqual(str(refused.exception), caller.BRAND_INSTALL_HERE)
         # On this computer every answer carries the report as it is, each folder named.
         here = self.answers(remote=False)
         for asked, reply in here.items():

@@ -201,6 +201,89 @@ time.sleep(60)
             with self.assertRaisesRegex(WorkspaceError, 'too long'):
                 self.launcher.prepare(self.preferences, {})
 
+    def kept_open(self):
+        """A bridge that starts a process in a session of its own, which keeps the bridge's
+        output open after the bridge's group is stopped: (its text, where that process
+        writes its id). The process is ended when the test ends."""
+        kept = self.root / 'kept.pid'
+        holder = ('import os, sys, time; open(sys.argv[1], "w").write(str(os.getpid())); '
+                  'time.sleep(60)')
+
+        def end_holder():
+            # Only the process this test's own bridge started, by the id it wrote.
+            try:
+                os.kill(int(kept.read_text()), signal.SIGKILL)
+            except (OSError, ValueError):
+                pass
+        self.addCleanup(end_holder)
+        return ('import subprocess, sys, time\n'
+                f'subprocess.Popen([sys.executable, "-c", {holder!r}, {str(kept)!r}], '
+                'start_new_session=True)\n'
+                'time.sleep(60)\n'), kept
+
+    def test_a_slow_bridge_whose_output_something_else_still_holds_does_not_hang(self):
+        # GitHub issue #567: reading the stopped bridge's output to its end never returned.
+        content, kept = self.kept_open()
+        began = time.monotonic()
+        with self.fixture(content), mock.patch('marketing_studio.catalog.STUDIOS', {'training': catalog.STUDIOS['training']}), \
+                mock.patch('marketing_studio.launcher.TIMEOUT', 2), mock.patch.object(launching, 'REAP', .3):
+            with self.assertRaisesRegex(WorkspaceError, 'too long'):
+                self.launcher.prepare(self.preferences, {})
+        self.assertLess(time.monotonic() - began, 30)
+        self.assertTrue(kept.exists(), 'the bridge never started the process that holds its output')
+
+    def left_behind(self):
+        """A studio's process that has ended, leaving one process running in its group:
+        (the ended process, the id of the one left)."""
+        member = self.root / 'member.pid'
+        lead = subprocess.Popen(
+            [sys.executable, '-c',
+             'import subprocess, sys\n'
+             'p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])\n'
+             f'open({str(member)!r}, "w").write(str(p.pid))\n'],
+            start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        lead.wait(timeout=20)
+        left = int(member.read_text())
+
+        def end_member():
+            try:
+                os.kill(left, signal.SIGKILL)
+            except OSError:
+                pass
+        self.addCleanup(end_member)
+        return lead, left
+
+    def gone(self, pid):
+        """Whether a process this test started has ended (a finished one not yet collected
+        by whoever adopted it counts as ended)."""
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            return False
+        return not launching.alive(pid) if PS else False
+
+    def test_stopping_a_studio_that_has_ended_still_ends_what_it_left_in_its_group(self):
+        # GitHub issue #567: nothing was signalled once the studio itself had ended.
+        lead, left = self.left_behind()
+        self.assertEqual(os.getpgid(left), lead.pid)
+        with mock.patch.object(launching, 'WAIT', 2):
+            Launcher.stop_process(lead)
+        self.assertTrue(waited(lambda: self.gone(left)), 'a process of the ended studio was left running')
+
+    def test_stopping_a_studio_that_has_ended_signals_nothing_when_its_id_is_taken_again(self):
+        # Once the group is empty its id may be given to a new process: that one is not ours.
+        other = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(end, other)
+        ended = mock.Mock(pid=other.pid)
+        ended.poll.return_value = 0
+        with mock.patch.object(launching, 'stop_group', side_effect=AssertionError('Signalled')), \
+                mock.patch.object(launching.os, 'killpg', side_effect=AssertionError('Signalled')):
+            Launcher.stop_process(ended)
+        self.assertIsNone(other.poll())
+
     def test_prepare_reports_each_studios_workspace_and_connect(self):
         report = {'prepared': True, 'workspace': {'root': '/work/trainings', 'repository': None, 'branch': 'main'},
                   'connect': {'from': {'root': '/work/trainings'}, 'to': {'repository': '/team.git'},

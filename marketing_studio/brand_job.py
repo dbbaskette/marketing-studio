@@ -45,6 +45,7 @@ from studio_core import model_profiles, runtime, source_documents
 from studio_core.agent_events import ClaudeEvents, CodexEvents
 
 from . import brand_skill, brand_store, state
+from .brand_files import unpacked
 from .errors import WorkspaceError
 
 SECONDS = 2250
@@ -57,6 +58,7 @@ PDF_MOST = 30                # PDFs read for one prompt
 PDF_SECONDS = 300            # seconds spent reading PDFs for one prompt, in all
 ASSET = ('.svg', '.png', '.jpg', '.jpeg')
 ASSET_LIMIT = 10_000_000
+GUIDANCE_LIMIT = 60_000      # bytes of guidance given as one argument, as shared_runner.agents limits it
 SOMEONE_ELSES = ('CLAUDE', 'ANTHROPIC')
 # Codex features a worker must not have: shared_runner.agents.CODEX_OFF, kept in step by a test.
 CODEX_OFF = ('apps', 'plugins', 'remote_plugin', 'plugin_sharing', 'browser_use',
@@ -156,6 +158,9 @@ def source_texts(sources: Path, stop=None) -> tuple[list[dict], list[str]]:
         except UNOPENED as failure:
             named.append(f'{name} (not readable: it is encrypted or packed in a way that cannot be opened, {failure})')
             return
+        if raw is None:     # in an archive that gave it a smaller size than it unpacks to
+            named.append(f'{name} (not readable: it is larger than 40 MB)')
+            return
         try:
             text = pdf_text(raw, min(20, remaining))
         except TooLong:
@@ -195,7 +200,8 @@ def source_texts(sources: Path, stop=None) -> tuple[list[dict], list[str]]:
                                 continue
                             take(inner, text)
                         elif member.filename.lower().endswith(PDF):
-                            take_pdf(inner, member.file_size, lambda member=member: opened.read(member))
+                            take_pdf(inner, member.file_size,
+                                     lambda member=member: unpacked(opened, member, PDF_LIMIT))
                         else:
                             named.append(inner)
             except (OSError, zipfile.BadZipFile):
@@ -316,9 +322,12 @@ def run_assistant(agent, guidance, task, folder: Path, model, effort, line, stop
         for said in reader.feed(event) if isinstance(event, dict) else ():
             line(said)
 
-    said = task if agent != 'codex' else f'Instructions for this job:\n\n{guidance}\n\nThe job:\n\n{task}'
+    # Claude Code takes the guidance as one argument, and an operating system limits how long
+    # an argument may be: guidance past the limit goes in the message, as Codex is given it.
+    apart = agent != 'codex' and len(guidance.encode('utf-8')) <= GUIDANCE_LIMIT
+    said = task if apart else f'Instructions for this job:\n\n{guidance}\n\nThe job:\n\n{task}'
     full = command(agent, folder, model, effort)
-    if agent != 'codex':
+    if apart:
         full += ['--append-system-prompt', guidance]
     try:
         code, _, err = brand_skill.run(full, cwd=folder / 'stand', env=env, seconds=seconds,
@@ -383,9 +392,11 @@ def asset(work: dict, wanted) -> tuple[str, bytes]:
     if member:
         try:
             with zipfile.ZipFile(path) as opened:
-                if opened.getinfo(member).file_size > ASSET_LIMIT:
+                # The size the archive gives is a first look only: what unpacks is counted.
+                data = None if opened.getinfo(member).file_size > ASSET_LIMIT \
+                    else unpacked(opened, member, ASSET_LIMIT)
+                if data is None:
                     raise WorkspaceError(f'{wanted["from"]} is too large for assets/.')
-                data = opened.read(member)
         except (KeyError, zipfile.BadZipFile, OSError) as failure:
             raise WorkspaceError(f'There is no {member} in {archive}.') from failure
     else:

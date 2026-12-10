@@ -213,11 +213,43 @@ def lock_path() -> Path:
     return where.with_name(where.name + '.lock')
 
 
+def _real_lock_path() -> Path | None:
+    """When the studios config is a link, the lock beside the file it leads to; else None."""
+    where = path()
+    try:
+        if not where.is_symlink():
+            return None
+        target = where.resolve()
+    except (OSError, RuntimeError):
+        return None     # a link that leads nowhere readable: the write itself says so
+    return target.with_name(target.name + '.lock')
+
+
 @contextmanager
 def _locked():
     """Hold the lock every studio takes to write the file, or refuse once it stays taken.
     The lock goes with the process, so one that ends never leaves it held."""
-    where = lock_path()
+    with _held(lock_path()):
+        yield
+
+
+@contextmanager
+def _real_locked():
+    """A write through a link replaces the file the link leads to, so the lock beside that
+    file is held as well: a studio that names the real file, or reaches it through another
+    link, then takes turns with this one. Always taken after the lock beside the named
+    file, which stays the one every studio takes. Nothing more when it is not a link."""
+    where = _real_lock_path()
+    if where is None or where == lock_path():
+        yield
+        return
+    with _held(where):
+        yield
+
+
+@contextmanager
+def _held(where: Path):
+    """Hold one lock file, or refuse once it stays taken."""
     try:
         where.parent.mkdir(parents=True, exist_ok=True)
         handle = os.open(where, os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600)
@@ -250,7 +282,7 @@ def update(changes, guard=None) -> dict:
     raising. Nothing to change is no write at all."""
     if not callable(changes):
         _check(changes)
-    with (LOCK() if LOCK is not None else _locked()):
+    with (LOCK() if LOCK is not None else _locked()), _real_locked():
         return _update(changes, guard)
 
 

@@ -85,8 +85,11 @@ the studios read that mark:
   installation folder. Presentation Studio and Training Studio refuse their own set-up
   (moving or joining a workspace) from a phone with a sentence to do it on the computer.
   Their Settings say "The set-up is changed on the computer that runs …" in place of
-  **Change the set-up**. A form whose other settings changed is still saved from a phone, as
-  long as each folder setting is sent back exactly as it is saved.
+  **Change the set-up**. Where the team repository moved, they say "Joining it is done on
+  the computer that runs …" in place of **Join it**. A studio that is not set up yet shows
+  a phone no set-up form: it says to set it up on the computer, and goes on to Home by
+  itself once that is done. A form whose other settings changed is still saved from a
+  phone, as long as each folder setting is left as the form showed it.
 - **A repository is given only as a web address of another computer.** From a phone,
   **Brands folder or repository**, **Brand skill Git repository**, the team repository and
   the deck studios' **Brand skill** repository take only an `https://` or `ssh://` address,
@@ -97,8 +100,14 @@ the studios read that mark:
 - **Installed brands are listed by name.** The Brand card and **Get brands** tell a phone
   each brand skill and its brands by name, with their variants, never a folder; the deck
   studios' Settings name no brand skill's folder to a phone. A skill folder a phone names
-  is refused unread, except the one already saved, sent exactly as saved. Brands
-  authoring stays on the computer.
+  is refused unread, except the one already saved, sent exactly as saved or as the form
+  showed it. Brands authoring stays on the computer.
+- **The brand skill is installed and upgraded on the computer.** Presentation Studio and
+  Training Studio refuse a phone that asks to install or upgrade the brand skill
+  (`/api/brand/install`): "Install or upgrade the brand skill on this computer itself:
+  from a phone, neither is started." Their sheet says where it is done and offers only
+  **Cancel**. The studios' own **Upgrade**, **Update the skills** and **Restart** are
+  answered as before.
 - **No sentence names a folder.** In Marketing Studio and each studio's setup page,
   where the reason would name one, a phone is told "That could not be done here. See why
   on the computer the studios run on." The studios' own refusals and advice reach a phone
@@ -112,13 +121,37 @@ the studios read that mark:
 - **A Gemini API key is given on the computer**, in Marketing Studio and in each studio's
   setup page.
 
-A phone is still shown the folder values already saved on the computer: the shared
-settings' Workspace folder, brands folder, installed skill folder and any repository
-saved as a folder, each studio's installation and workspace folders on the home page,
-where Git and the other tools were found, the Document Library's folder, and each deck's
-or training's folder in the studios' lists. Showing them is the owner's separate decision;
-`marketing_studio/page.py` and `core/studio_core/onboarding.py` list them route by route
-(`PHONE_SHOWS`), and the walk tests keep those lists complete.
+## What a phone is shown
+
+A phone is not shown the folder paths of the computer. Marketing Studio's page and each
+studio's setup page answer a phone with words in place of each one:
+
+| Where | On the computer | On a phone |
+| --- | --- | --- |
+| Shared settings: **Workspace folder**, **Installed skill folder**, and a brands folder, brand skill repository or team repository saved as a folder | The folder | "Set on the computer" |
+| Studio installation folders, in Shared settings | The folder set, and as a hint the one found | "Set on the computer", and as a hint "a folder on the computer" |
+| A studio card's Details: its workspace folder, and where **Connect** would move its work | The folder | "a folder on the computer" |
+| The message after **Connect**, and after a storage change prepares the studios | The folders | "a folder on the computer" |
+| This computer: where Git and the other tools were found | The path | "Found on the computer" |
+| The Document Library's folder | "Kept in *the folder* on this computer." | "Kept in its folder on this computer." |
+| Add existing work: each studio's remembered workspace | The folder | "a folder on the computer" |
+
+A sentence that names one of these folders, such as a studio card's "Works in …", is
+said to a phone as "The details name a folder on the computer the studios run on, so
+they are shown only there." A repository given as an `https://` or `ssh://` address, or in the
+`user@host:path` form, of another computer is not a folder and is shown as it is; one
+saved as an address of the computer the studios run on is hidden as a folder is. A phone
+that leaves "Set on the computer" in a field changes nothing there, and a field it does
+change is judged as before. On the computer every folder is shown as before.
+
+Kept on purpose: in Presentation Studio and Training Studio a deck's or a training's
+folder path is still its id in the studios' lists and pages, on a phone too, because the
+pages address the work by it.
+
+`marketing_studio/page.py` and `core/studio_core/onboarding.py` list, route by route,
+where an answer holds a folder and what a phone is given in its place (`PHONE_HIDES`).
+The walk tests ask every route from a phone and fail if any answer names a folder, or if
+a list is incomplete.
 
 ## If your phone cannot connect
 

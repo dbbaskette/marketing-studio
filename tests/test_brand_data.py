@@ -117,6 +117,32 @@ class BrandDataTests(BrandFolders):
             again = brand_data.bring(address)
             self.assertEqual((again['action'], again['brands'], again['folder']), ('updated', ['broadcom', 'truesource'], str(copy)))
 
+    def test_git_is_given_nothing_to_wait_on_and_ssh_is_not_let_ask(self):
+        address = str(self.remote('broadcom'))
+
+        def brought(**chosen):
+            """The environment and standard input git was given for each clone and pull."""
+            with mock.patch.dict(os.environ, chosen), \
+                    mock.patch.object(brand_data, '_local', return_value=False), \
+                    mock.patch.object(brand_data.subprocess, 'run', wraps=subprocess.run) as ran:
+                for name in ('GIT_SSH_COMMAND', 'GIT_SSH'):
+                    if name not in chosen:
+                        os.environ.pop(name, None)
+                brand_data.bring(address)      # a clone the first time, then a pull
+            self.assertTrue(all(call.kwargs['stdin'] is subprocess.DEVNULL
+                                and call.kwargs['env']['GIT_TERMINAL_PROMPT'] == '0'
+                                for call in ran.call_args_list))
+            return {call.args[0][1]: call.kwargs['env'].get('GIT_SSH_COMMAND')
+                    for call in ran.call_args_list if call.args[0][1] in ('clone', 'pull')}
+
+        self.assertEqual(brought(), {'clone': 'ssh -o BatchMode=yes'})
+        self.assertEqual(brought(), {'pull': 'ssh -o BatchMode=yes'})
+        # How the person set git to run ssh is left as they chose it.
+        self.assertEqual(brought(GIT_SSH_COMMAND='ssh -o User=mine'), {'pull': 'ssh -o User=mine'})
+        self.assertEqual(brought(GIT_SSH='/usr/bin/ssh'), {'pull': None})
+        self.assertEqual(brought(GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='core.sshCommand',
+                                 GIT_CONFIG_VALUE_0='ssh -o User=mine'), {'pull': None})
+
     def test_a_repository_without_brands_is_refused_and_not_kept(self):
         origin = self.remote()
         with mock.patch.object(brand_data, '_local', return_value=False):

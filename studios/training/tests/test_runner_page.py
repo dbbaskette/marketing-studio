@@ -1032,6 +1032,25 @@ class PhoneSettingsTests(PageCase):
         self.assertEqual(status, 200, reply)
         return reply
 
+    def test_a_phone_does_not_start_a_brand_skill_install_or_upgrade(self):
+        # GitHub issue #552, the owner's decision: it is done on the computer.
+        from studio_core.shared_runner import caller
+        keeper = self.engine.upkeep = Keeper()
+        for sent in ({'commit': 'abcdef012345'}, {}):
+            with self.subTest(sent=sent):
+                self.assertEqual(self.send('brand/install', sent, remote=True),
+                                 (403, {'error': caller.BRAND_INSTALL_HERE}))
+        self.assertEqual(keeper.asked, [])
+        status, _ = self.send('brand/install', {'commit': 'abcdef012345'}, remote=False)
+        self.assertEqual((status, [one[0] for one in keeper.asked]), (200, ['install_brand']))
+        phone = Message()
+        phone['X-Marketing-Studio-Via'] = 'network'
+        with caller.answering(phone):
+            # The studio's own upkeep routes are not brand routes.
+            for route in ('/api/upgrade', '/api/companions', '/api/restart', '/api/versions'):
+                self.assertIsNone(caller.settings_refused(route, {}))
+        self.assertIsNone(caller.settings_refused(caller.BRAND_INSTALL_ROUTE, {}))
+
     def test_set_up_is_refused_to_a_phone_and_says_nothing_of_any_folder(self):
         from studio_core.shared_runner import caller
         before = self.get('setup')
@@ -1203,9 +1222,10 @@ class PhoneRouteWalkTests(PageCase):
                                                remote=True)
                 answered[('POST', target, status)] = reply
         self.assertEqual(len([one for one in answered if one[0] == 'POST']), len(writes))
+        # A phone does not start a brand skill install or upgrade (#552): refused, 403.
         for asked in (('GET', '/api/setup', 200), ('GET', '/api/status', 200),
                       ('POST', '/api/brand', 200), ('POST', '/api/companions', 200),
-                      ('POST', '/api/brand/install', 200)):
+                      ('POST', '/api/brand/install', 403)):
             self.assertIn(asked, answered)
         self.assertIn('upkeep', answered[('GET', '/api/status', 200)])
         for asked, reply in answered.items():

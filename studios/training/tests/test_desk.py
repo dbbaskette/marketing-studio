@@ -2697,6 +2697,47 @@ class RunnerScreenTests(ScriptedPage, PageCase):
                                                 {'snapshot': 'set-up'}])
         self.assertNotIn('Your other studios', result['snapshots']['set-up']['text'])
 
+    def test_a_phone_is_told_where_joining_and_first_set_up_are_done_and_offered_neither(self):
+        # GitHub issue #552: Join it and an unconfigured studio's first set-up would lead a
+        # phone into set-up, which it is refused. Each says it is done on the computer.
+        address = 'git@example.com:team/studios.git'
+        says = f'The team repository your studios share is now {address}.'
+        moved = {**SET_UP, 'shared': {'team': {'repository': address, 'branch': 'trunk'}},
+                 'shared_problem': None, 'shared_notice': None, 'remote': True,
+                 'team_moved': {'repository': address, 'branch': 'trunk', 'says': says}}
+        result = self.run_page(self.answers(moved), [{'snapshot': 'home'}, {'click': 'Status'},
+                                                     {'snapshot': 'status'}], narrow=True)
+        for name in ('home', 'status'):
+            with self.subTest(name):
+                shot = result['snapshots'][name]
+                lines = shot['text'].split('\n')
+                self.assertEqual(lines[lines.index(says) + 1],
+                                 'Joining it is done on the computer that runs Training Studio.')
+                self.assertNotIn('Join it', shot['buttons'])
+        self.assertEqual(self.posts(result), [])
+        # First set-up: no form, so nothing is checked or saved from a phone. Once the
+        # computer has set it up, the page goes on to Home by itself.
+        fresh = {**NOT_SET_UP, 'remote': True}
+        answers = self.answers(fresh, **{'GET /api/setup': [ok(fresh), ok(fresh),
+                                                            ok({**SET_UP, 'remote': True})]})
+        result = self.run_page(answers, [{'snapshot': 'first'}, {'poll': True},
+                                         {'snapshot': 'waiting'}, {'poll': True},
+                                         {'snapshot': 'set up'}], narrow=True)
+        shots = result['snapshots']
+        for name in ('first', 'waiting'):
+            with self.subTest(name):
+                self.assertEqual(shots[name]['heading'], 'Set up Training Studio')
+                self.assertIn('Training Studio is not set up yet. Set it up on the computer '
+                              'that runs it, where its trainings are kept. This page goes on '
+                              'by itself once that is done.', shots[name]['text'])
+                self.assertEqual(shots[name]['fields'], {})
+                self.assertNotIn('Save and go on', shots[name]['buttons'])
+        self.assertEqual(shots['set up']['heading'], 'Home')
+        self.assertEqual(self.posts(result), [])
+        # On the computer the first set-up is the form, as before.
+        here = self.run_page(self.answers(NOT_SET_UP), [{'snapshot': 'first'}])
+        self.assertIn('Save and go on', here['snapshots']['first']['buttons'])
+
     def test_a_team_repository_changed_in_another_studio_is_offered_never_followed(self):
         address = 'git@example.com:team/studios.git'
         says = (f'The team repository your studios share is now {address}, and Training '
@@ -7155,6 +7196,21 @@ class UpkeepScreenTests(ScriptedPage, PageCase):
                                            'says': None},
                     versions=versions(CURRENT, rows=[CURRENT, RESEARCH_CURRENT, missing],
                                       key='brand skill 0.13.1', brand=offer))
+
+    def test_a_phone_is_told_the_brand_skill_is_installed_on_the_computer(self):
+        # GitHub issue #552: a phone does not start a brand skill install or upgrade, so its
+        # sheet says where one is done and offers nothing that would be refused.
+        self.started()
+        answers = self.answers(**{
+            'GET /api/setup': [ok({**SET_UP, 'upkeep': self.brand(), 'remote': True})]})
+        result = self.run_page(answers, [{'click': 'Install the brand skill'},
+                                         {'snapshot': 'asked'}], narrow=True)
+        asked = result['snapshots']['asked']
+        self.assertIn('The brand skill is installed and upgraded on the computer that runs '
+                      'Training Studio.', asked['sheet'])
+        self.assertNotIn('Install it now', asked['buttons'])
+        self.assertIn('Cancel', asked['buttons'])
+        self.assertEqual(self.posts(result), [])
 
     def test_home_offers_the_brand_skill_and_asks_before_it_is_installed(self):
         self.started()

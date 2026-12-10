@@ -46,6 +46,7 @@ from studio_core import preferences
 from studio_core.process_lock import ProcessRLock
 
 SECONDS = 300     # for one clone or pull
+BATCH_SSH = 'ssh -o BatchMode=yes'   # ssh fails at once where it would ask for a passphrase
 # What makes a folder a brand: its Harness Brand pack, its rebranding profile (Harness Brand
 # 1.1), or the apply-brand profile older brands folders hold.
 PROFILES = ('pack', 'rebrand', 'apply-brand')
@@ -119,10 +120,27 @@ def brands(folder: Path) -> list[str]:
         return []
 
 
-def _git(*args, cwd=None) -> subprocess.CompletedProcess:
-    env = {**os.environ, 'GIT_TERMINAL_PROMPT': '0'}
+def _own_ssh(cwd, env) -> bool:
+    """True when the person chose how git runs ssh, which is then left as they chose."""
+    if env.get('GIT_SSH_COMMAND') or env.get('GIT_SSH'):
+        return True
     try:
-        return subprocess.run(['git', *args], cwd=cwd, env=env, capture_output=True, text=True, timeout=SECONDS)
+        found = subprocess.run(['git', 'config', '--get', 'core.sshCommand'], cwd=cwd, env=env,
+                               capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=SECONDS)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return bool(found.stdout.strip())
+
+
+def _git(*args, cwd=None) -> subprocess.CompletedProcess:
+    # Nothing here can be answered: git is told not to ask on a terminal, ssh not to ask for
+    # a passphrase, and neither is given this process's standard input to wait on.
+    env = {**os.environ, 'GIT_TERMINAL_PROMPT': '0'}
+    if args[0] in ('clone', 'pull') and not _own_ssh(cwd, env):
+        env['GIT_SSH_COMMAND'] = BATCH_SSH
+    try:
+        return subprocess.run(['git', *args], cwd=cwd, env=env, capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, timeout=SECONDS)
     except FileNotFoundError:
         raise preferences.WorkspaceError('Git is needed to get the brands repository. Install Git, then try again.')
     except subprocess.TimeoutExpired:

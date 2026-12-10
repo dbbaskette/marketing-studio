@@ -81,7 +81,21 @@ def fetch(value, *, resolver=resolve, transport=once, scope=None):
             raise ValueError(
                 "This address resolves to a private or reserved network. No page was read."
             )
-        status, headers, raw = transport(current, addresses[0])
+        # Every address was checked above. One family may have no route from here (IPv6,
+        # listed first) while the host answers on the other, so the first address of each
+        # family is tried in the order given, and the last failure is the one raised.
+        first = {}
+        for address in addresses:
+            first.setdefault(ipaddress.ip_address(address).version, address)
+        tries = list(first.values())
+        for address in tries:
+            try:
+                status, headers, raw = transport(current, address)
+            except OSError:
+                if address == tries[-1]:
+                    raise
+            else:
+                break
         headers = {k.lower(): v for k, v in headers.items()}
         if status in (301, 302, 303, 307, 308):
             current = canonical(urljoin(current, headers.get("location", "")))
@@ -94,7 +108,7 @@ def fetch(value, *, resolver=resolve, transport=once, scope=None):
             raise ValueError(
                 "The public page is unavailable, compressed unexpectedly, or exceeds 16 MB. Upload a selected text copy instead."
             )
-        kind = headers.get("content-type", "").split(";")[0].lower()
+        kind = headers.get("content-type", "").split(";")[0].strip().lower()
         if kind not in ("text/html", "text/plain", "application/pdf"):
             raise ValueError(
                 "This URL is not a supported public text, HTML or PDF page."

@@ -34,61 +34,66 @@ REMOTE_PATHS = ('Studio installation folders are folders on the computer Marketi
 # What a phone on the private link may do with each route (GitHub issue #539): it cannot set
 # or ask about a folder on this computer, and may give a repository web address. A route added
 # without a decision here fails tests/test_home_phone.py.
-SAVED = ' It still shows the saved folders PHONE_SHOWS names.'
+HIDDEN = onboarding.HIDDEN
 PHONE = {
-    '/api/home': 'Allowed: the home snapshot (the private link itself left out).' + SAVED,
-    '/api/computer': 'Allowed: a look at this computer’s tools; it takes no folder.' + SAVED,
+    '/api/home': 'Allowed: the home snapshot (the private link itself left out).' + HIDDEN,
+    '/api/computer': 'Allowed: a look at this computer’s tools; it takes no folder.' + HIDDEN,
     '/api/models': 'Allowed: an assistant’s models, read or looked up again; no folder.',
-    '/api/shared': 'Allowed, except a change to a setting holding a folder (onboarding.for_phone).' + SAVED,
-    '/api/setup': 'Allowed: finishes setup with the saved settings; it takes no folder.' + SAVED,
+    '/api/shared': 'Allowed, except a change to a setting holding a folder (onboarding.for_phone).' + HIDDEN,
+    '/api/setup': 'Allowed: finishes setup with the saved settings; it takes no folder.' + HIDDEN,
     '/api/open': 'Allowed: opens a studio, and gives a phone its bridge link.',
-    '/api/connect': 'Allowed: joins a studio to the saved storage; it takes only a studio.' + SAVED,
-    '/api/paths': 'Refused when an installation folder changes; the saved folders sent again pass.' + SAVED,
+    '/api/connect': 'Allowed: joins a studio to the saved storage; it takes only a studio.' + HIDDEN,
+    '/api/paths': 'Refused when an installation folder changes; the saved folders sent again pass.' + HIDDEN,
     '/api/graphics': 'Allowed: models listed; a key is refused (graphics.act).',
     '/api/brands': 'Names and states only; a skill folder is refused unread (brand_catalog.listed).',
     '/api/brands-repository': 'Allowed: the saved setting is got, answered without folders (brand_data.got).',
     '/api/research-site': 'Allowed: a web address is checked; no folder.',
     **{route: 'Allowed: the Document Library’s documents; the caller names and sets no folder.'
-       + (SAVED if route in ('/api/library', '/api/library-upload', '/api/library-existing',
-                             '/api/library-adopt') else '')
+       + (HIDDEN if route in ('/api/library', '/api/library-upload', '/api/library-existing',
+                              '/api/library-adopt') else '')
        for route in (*library_context.ROUTES, '/api/library-upload', '/api/library-download',
                      '/api/library-existing', '/api/library-adopt', '/api/library-hide')},
     **{f'/api/brand-{name}': 'Refused: Brands is used on the computer (REMOTE_BRANDS).'
        for name in BRAND_ROUTES},
 }
-# The saved folder values on this computer each route still shows a phone, by where they are
-# in its answer (a list's items as [], any one studio as *). Showing them is the owner's
-# separate decision (GitHub issue #539); tests/test_home_phone.py walks every route, in each
-# state that can name one, and keeps this list complete and true. A route not named here shows
-# a phone no folder. A repository shows one when the computer saved it as a folder.
-SNAPSHOT_SHOWS = (
-    'shared.local.root', 'shared.brand.skill', 'shared.brand.brands', 'shared.brand.repository',
-    'shared.team.repository',                       # the saved settings
-    'setup.paths.*',                                # the studio installation folders saved here
-    'studios[].path', 'studios[].configured_path',  # each installation folder, found and saved
-    'studios[].workspace.workspace.root', 'studios[].workspace.workspace.repository',  # its workspace
-    'studios[].workspace.to.root', 'studios[].workspace.to.repository',   # where it would join
-    'studios[].workspace.summary', 'studios[].workspace.detail',   # the sentences that name them
-    'computer.items[].detail')                      # where Git and the other tools were found
+# Where each route's answer holds a folder on this computer (a list's items as [], any one
+# studio as *), and what a phone is given in its place (onboarding.phone_answer). A phone is
+# shown none of them (GitHub issue #552, the owner's decision); a caller on this computer is
+# answered as before. tests/test_home_phone.py walks every route, in each state that can name
+# a folder, and keeps this list complete and true: a folder anywhere else in an answer to a
+# phone fails there. A repository is hidden when the computer saved it as a folder, or as an
+# address of this computer; an https or ssh address of another computer stays shown.
+SET, FOLDER = onboarding.SET_THERE, onboarding.FOLDER_THERE
+FOUND = 'Found on the computer'      # where Git or another tool was found
+KEPT = 'its folder'                  # the page says: Kept in … on this computer.
+SNAPSHOT_HIDES = {
+    **onboarding.SHARED_FOLDERS,                    # the saved settings, as the form fills them
+    'setup.paths.*': SET,                           # the studio installation folders saved here
+    'studios[].path': FOLDER, 'studios[].configured_path': SET,   # each one, found and saved
+    'studios[].workspace.workspace.root': FOLDER, 'studios[].workspace.workspace.repository': FOLDER,
+    'studios[].workspace.to.root': FOLDER, 'studios[].workspace.to.repository': FOLDER,   # where it would join
+    'studios[].workspace.summary': FOLDER, 'studios[].workspace.detail': FOLDER,   # the sentences that name them
+    'computer.items[].detail': FOUND}
 # Preparing the studios (a storage change, or setup with prepare), each studio's report.
-PREPARED_SHOWS = (
-    'prepared.*.workspace.root', 'prepared.*.workspace.repository',
-    'prepared.*.connect.from.root', 'prepared.*.connect.from.repository',
-    'prepared.*.connect.to.root', 'prepared.*.connect.to.repository')
+PREPARED_HIDES = {
+    'prepared.*.workspace.root': FOLDER, 'prepared.*.workspace.repository': FOLDER,
+    'prepared.*.connect.from.root': FOLDER, 'prepared.*.connect.from.repository': FOLDER,
+    'prepared.*.connect.to.root': FOLDER, 'prepared.*.connect.to.repository': FOLDER}
 # Connecting a studio, its report: where its work was, and where it is now.
-CONNECTED_SHOWS = (
-    'connected.workspace.root', 'connected.workspace.repository', 'connected.from.root',
-    'connected.from.repository', 'connected.to.root', 'connected.to.repository')
-PHONE_SHOWS = {
-    '/api/home': SNAPSHOT_SHOWS, '/api/paths': SNAPSHOT_SHOWS,
-    '/api/shared': SNAPSHOT_SHOWS + PREPARED_SHOWS, '/api/setup': SNAPSHOT_SHOWS + PREPARED_SHOWS,
-    '/api/connect': SNAPSHOT_SHOWS + CONNECTED_SHOWS,
-    '/api/computer': ('computer.items[].detail',),
-    '/api/library': ('location',),                   # the Document Library's folder
-    '/api/library-upload': ('location',),
-    '/api/library-adopt': ('location',),
+CONNECTED_HIDES = {
+    'connected.workspace.root': FOLDER, 'connected.workspace.repository': FOLDER,
+    'connected.from.root': FOLDER, 'connected.from.repository': FOLDER,
+    'connected.to.root': FOLDER, 'connected.to.repository': FOLDER}
+PHONE_HIDES = {
+    '/api/home': SNAPSHOT_HIDES, '/api/paths': SNAPSHOT_HIDES,
+    '/api/shared': {**SNAPSHOT_HIDES, **PREPARED_HIDES}, '/api/setup': {**SNAPSHOT_HIDES, **PREPARED_HIDES},
+    '/api/connect': {**SNAPSHOT_HIDES, **CONNECTED_HIDES},
+    '/api/computer': {'computer.items[].detail': FOUND},
+    '/api/library': {'location': KEPT},              # the Document Library's folder
+    '/api/library-upload': {'location': KEPT},
+    '/api/library-adopt': {'location': KEPT},
     # Each studio's remembered workspace, and the sentence saying one is not there now.
-    '/api/library-existing': ('workspaces[].shown', 'workspaces[].summary'),
+    '/api/library-existing': {'workspaces[].shown': FOLDER, 'workspaces[].summary': FOLDER},
 }
 CHANGED_WHILE_PREPARING = ('The settings changed while the studios were being prepared, so that '
                            'result was not kept. Review the settings shown now and save again.')
@@ -228,9 +233,9 @@ class Home(server.Page):
             reply = super().answer(target, headers, method, body)
             if self.caller.remote and len(reply) == 3 and reply[1] == server.JSON:
                 # A phone's answer: each problem or failure sentence naming a folder here said
-                # plainly, the saved folders this route still shows left as they are.
+                # plainly, and a placeholder for each folder the route's answer holds.
                 return server.as_json(reply[0], onboarding.phone_answer(
-                    json.loads(reply[2]), PHONE_SHOWS.get(target.partition('?')[0], ())))
+                    json.loads(reply[2]), PHONE_HIDES.get(target.partition('?')[0])))
             return reply
         except server.Refusal:
             raise
@@ -434,7 +439,10 @@ class Home(server.Page):
             values, problem = shared.read()
             brand = {} if problem else (values.get('brand') or {})
             store = brand_data.lookup(brand.get('brands'), remote=remote)
-            # A phone may look up the saved installed skill folder, exactly as saved.
+            # A phone may look up the saved installed skill folder, exactly as saved or as
+            # the placeholder it was shown for it.
+            if remote:
+                skill = onboarding.skill_from_phone(skill, brand.get('skill'))
             return server.as_json(200, {**brand_catalog.listed(skill, remote=remote, saved=brand.get('skill')),
                                         'store': store})
         if path == '/api/graphics':
@@ -501,12 +509,16 @@ class Home(server.Page):
         with finishing, self.changes:
             if path == '/api/shared':
                 before = shared.read()[0]
+                remote = getattr(self.caller, 'remote', False)
+                changes, seen = sent.get('changes'), sent.get('seen')
+                if remote:
+                    # The placeholder a phone was shown for a folder setting is no change.
+                    changes, seen = onboarding.from_phone(changes, before), onboarding.from_phone(seen, before)
                 try:
                     # A phone cannot change a setting holding a folder on this computer,
                     # checked under the settings file's lock; the others it sends, and a
                     # repository web address, save as from the computer.
-                    shared_preferences.save(onboarding.for_phone(shared) if getattr(self.caller, 'remote', False)
-                                            else shared, sent.get('changes'), sent.get('seen'))
+                    shared_preferences.save(onboarding.for_phone(shared) if remote else shared, changes, seen)
                 except shared_preferences.Conflict as failure:
                     # Nothing was written. The page names the field and offers the newer values.
                     refused = WorkspaceError(str(failure))
@@ -570,10 +582,12 @@ class Home(server.Page):
                     raise WorkspaceError('Choose studio installation folders from this page.')
                 # A phone cannot set or look up an installation folder; the folders exactly as
                 # they are saved pass (one never saved is empty, as the page shows it), so
-                # the rest of the form is not refused with them.
+                # the rest of the form is not refused with them. So does the placeholder a
+                # phone was shown for a saved one, which is all it has to send back.
                 held = state.read().get('paths', {})
                 if getattr(self.caller, 'remote', False):
-                    if any(value != held.get(identifier, '') for identifier, value in paths.items()):
+                    if any(value != held.get(identifier, '') and not (value == SET and held.get(identifier))
+                           for identifier, value in paths.items()):
                         raise WorkspaceError(REMOTE_PATHS)
                     # Exactly what is saved: nothing is looked up or written, not even an
                     # empty entry for a studio never saved.

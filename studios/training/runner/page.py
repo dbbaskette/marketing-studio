@@ -86,6 +86,7 @@ What a caller needs to know
   when it cannot be read. An empty repository forgets it. A `release` sent by an older page
   is not read. `POST /api/brand/install` with {"commit"} installs the brand skill from main
   at that revision with its own installer, in the background, and answers `upkeep`; it is
+  403 for a phone on Marketing Studio's private link (`caller.settings_refused`), and
   409 while a training is working, while anything else is in hand, while a companion waits
   for Update, and when main is no longer at the revision shown in `upkeep.versions.brand`.
 - The values every studio shares are kept only in the studios config, so `POST /api/setup`
@@ -1118,7 +1119,8 @@ class RunnerPage(desk.Page):
         saved record is refused here, before any route, unless SAVED_ALLOWED names it."""
         # A phone through the network bridge sets nothing up here, and gives the brand
         # skill's repository only as a web address on another computer (GitHub issue #539,
-        # the owner's ruling: refuse folders, allow addresses). It is refused before anything
+        # the owner's ruling: refuse folders, allow addresses). It does not start a brand
+        # skill install or upgrade either (GitHub issue #552). It is refused before anything
         # is read; a caller on this computer is answered as before.
         refused = caller.settings_refused(path, sent)
         if refused:

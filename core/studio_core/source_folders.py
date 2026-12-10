@@ -6,7 +6,8 @@ reads each document found and keeps it as an ordinary source. Nothing here scans
 own, writes to Google or follows a path the person did not name.
 
 - `location(value)` says which kind of folder was given: `('local', Path)` or
-  `('drive', folder id)`.
+  `('drive', folder id)`. It looks for a path on this computer; `on_this_computer(value)`
+  says only whether it is one, from its shape, for a caller that must refuse it unlooked at.
 - `local(root, types, limit)` walks a folder on this computer; `drive(client, id, types,
   limit)` lists a Google Drive folder through the fixed-destination client. Both return
   `{'found', 'skipped', 'hidden', 'looked', 'stopped'}`.
@@ -68,12 +69,26 @@ def skip(name, code, detail=''):
     return {'name': name, 'code': code, 'reason': REASONS[code] + (' ' + detail if detail else '')}
 
 
-def location(value):
-    """Which folder a person gave: `('local', Path)` or `('drive', folder id)`."""
+def _given(value):
+    """What a person gave, trimmed, without the quotation marks it was copied with."""
     require(isinstance(value, str) and 0 < len(value.strip()) <= 4096 and '\x00' not in value, ASK)
     value = value.strip()
     if len(value) > 1 and value[0] == value[-1] and value[0] in '\'"':
         value = value[1:-1].strip()   # a path copied with its quotation marks
+    return value
+
+
+def on_this_computer(value) -> bool:
+    """Whether what a person gave is read as a path on this computer, not a Google Drive
+    folder link or identity. Read from its shape alone: nothing on this computer is looked
+    at, so a path given from afar is refused without saying whether it is there."""
+    value = _given(value)
+    return not re.match(r'https?://', value, re.I) and not DRIVE_ID.fullmatch(value)
+
+
+def location(value):
+    """Which folder a person gave: `('local', Path)` or `('drive', folder id)`."""
+    value = _given(value)
     if re.match(r'https?://', value, re.I):
         try:
             parts = urlsplit(value)

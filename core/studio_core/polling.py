@@ -33,14 +33,22 @@ def _metadata(path, depth=0, held=None):
     if held is None:
         try:
             held = Path(path).lstat()
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):   # not there, or under a plain file
             yield str((str(path), 'missing')).encode()
             return
     yield _identity(path, held)
     if stat.S_ISDIR(held.st_mode):
         if depth >= MAX_DEPTH:
             raise OSError('Metadata traversal depth exceeded')
-        with os.scandir(path) as entries:
+        try:
+            entries = os.scandir(path)
+        except (PermissionError, FileNotFoundError, NotADirectoryError):
+            # One folder that may not be listed, or went away after it was seen, is said
+            # as that and the walk goes on: the rest of the tree still gets a revision.
+            # (A root that cannot be looked at at all still fails the walk, in `advance`.)
+            yield str((str(path), 'unlisted')).encode()
+            return
+        with entries:
             for entry in entries:
                 if entry.name in SKIP:
                     yield None  # Skipped entries still consume the traversal budget.
@@ -50,6 +58,9 @@ def _metadata(path, depth=0, held=None):
                     found = entry.stat(follow_symlinks=False)
                 except FileNotFoundError:
                     yield str((entry.path, 'missing')).encode()
+                    continue
+                except PermissionError:
+                    yield str((entry.path, 'unreadable')).encode()
                     continue
                 yield from _metadata(entry.path, depth + 1, found)
 
@@ -146,7 +157,8 @@ def invalidate(engine):
 
 def snapshot(engine, data, *, maximum=5000, seconds=.075):
     space = engine.workspace
-    roots = [Path(data), Path(os.environ.get('STUDIOS_CONFIG') or Path.home()/'.config/studios-config.json')]
+    named = os.environ.get('STUDIOS_CONFIG')
+    roots = [Path(data), Path(named).expanduser() if named else Path.home()/'.config/studios-config.json']
     if space is not None:
         roots.append(space.root)
     roots = tuple(roots)

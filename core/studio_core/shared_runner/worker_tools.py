@@ -163,15 +163,20 @@ def page_text(data: bytes, content_type: str) -> tuple[str, str]:
 
 
 def pdf_text(path: Path) -> str | None:
-    """The text of a PDF, read with pdftotext. None when pdftotext is not installed."""
+    """The text of a PDF, read with pdftotext. None when pdftotext is not installed. It is
+    read through the bounded reader every studio uses (source_documents.pdf_text), which
+    ends pdftotext once it has written more than four bytes for each of MAX_BYTES
+    characters, so a small PDF that unpacks to far more text is refused, never held."""
     program = shutil.which('pdftotext')
     if program is None:
         return None
     try:
-        data = source_documents.pdftotext(path, program=program, timeout=120)
-    except (OSError, subprocess.SubprocessError):
+        raw = Path(path).read_bytes()
+        # pdftotext allows a few bytes before a PDF's header; the bounded reader does not.
+        return source_documents.pdf_text(raw[max(raw.find(b'%PDF-', 0, 1024), 0):],
+                                         executable=program, timeout=120, limit=4 * MAX_BYTES)
+    except (OSError, ValueError, subprocess.SubprocessError):
         raise Refusal('That PDF could not be read. It was not saved.')
-    return data.decode('utf-8', 'replace')
 
 
 def public(address: str) -> bool:
@@ -203,7 +208,11 @@ def _pinned(address: str) -> list:
     class Secure(http.client.HTTPSConnection):
         def connect(self):
             plain = socket.create_connection((address, self.port), self.timeout)
-            self.sock = context.wrap_socket(plain, server_hostname=self.host)
+            try:
+                self.sock = context.wrap_socket(plain, server_hostname=self.host)
+            except BaseException:
+                plain.close()   # not left open when the secure connection was never made
+                raise
 
     class Http(urllib.request.HTTPHandler):
         def http_open(self, request):

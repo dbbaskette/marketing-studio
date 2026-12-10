@@ -17,6 +17,8 @@ import time
 COMMANDS = ('open', 'setup', 'state', 'start', 'stop', 'shutdown')
 STUDIOS = (None, 'blog', 'presentation', 'training', 'infographic')
 FIELDS = frozenset(('command', 'studio', 'force'))
+REQUEST_LIMIT = 4096        # bytes of one command, which is three short fields
+REPLY_LIMIT = 4_000_000     # bytes of one reply: `state` names every studio and its jobs
 
 
 def valid(action):
@@ -60,7 +62,10 @@ def request(data, action):
         except (BrokenPipeError, ConnectionResetError):
             pass   # turned away before it was read: its busy answer is still there to read
         with client.makefile('rb') as stream:
-            return json.loads(stream.readline(4097))
+            raw = stream.readline(REPLY_LIMIT + 1)
+        if len(raw) > REPLY_LIMIT:
+            raise ValueError('Marketing Studio answered with more than this command can read.')
+        return json.loads(raw)
 
 
 def connected(path, tries=3):
@@ -111,11 +116,16 @@ class Control:
                 raise OSError('An unmanaged file blocks Marketing Studio CLI control.')
             self.path.unlink()
         self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        # Made private as it is made: with the usual mask it would be open to others
+        # between the bind and the chmod.
+        mask = os.umask(0o177)
         try:
             self.socket.bind(str(self.path))
         except BaseException:
             self.socket.close()
             raise
+        finally:
+            os.umask(mask)
         self.path.chmod(0o600)
         self.socket.listen(BACKLOG)
         self.socket.settimeout(.2)
@@ -156,8 +166,8 @@ class Control:
     def read(client):
         client.settimeout(2)
         with client.makefile('rb') as stream:
-            raw = stream.readline(4097)
-        if len(raw) > 4096:
+            raw = stream.readline(REQUEST_LIMIT + 1)
+        if len(raw) > REQUEST_LIMIT:
             raise ValueError('The CLI request is too large.')
         return json.loads(raw)
 

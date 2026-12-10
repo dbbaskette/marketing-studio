@@ -165,6 +165,48 @@ class RuntimePlaceTests(unittest.TestCase):
                     mock.patch.object(contract.Path, 'home', return_value=Path(home)):
                 self.assertEqual(contract.find_runtime(), place.absolute())
 
+    def test_a_runtime_named_from_the_home_folder_is_found(self):
+        # GitHub issue #567: HARNESS_RESEARCH_RUNTIME=~/… is expanded before it is looked at.
+        with tempfile.TemporaryDirectory(prefix='research-home-') as home:
+            place = Path(home) / 'tools/harness-research'
+            (place / 'scripts').mkdir(parents=True)
+            (place / 'scripts/harness-research.mjs').write_text('// Synthetic; never run.\n')
+            with mock.patch.dict(os.environ, {'HARNESS_RESEARCH_RUNTIME': '~/tools/harness-research',
+                                              'HOME': home}):
+                self.assertEqual(contract.find_runtime(), place.absolute())
+
+
+class HelperEndTests(unittest.TestCase):
+    """A helper command that is stopped is ended without waiting for ever on its output."""
+
+    def test_a_stopped_command_whose_output_something_else_still_holds_does_not_hang(self):
+        # GitHub issue #567. The command starts a process in a session of its own, which
+        # keeps the command's output open after the command's group is ended.
+        from studio_core import research_runtime
+        with tempfile.TemporaryDirectory(prefix='research-helper-') as folder:
+            kept = Path(folder) / 'kept.pid'
+            holder = ('import os, sys, time; open(sys.argv[1], "w").write(str(os.getpid())); '
+                      'time.sleep(60)')
+            command = [sys.executable, '-c',
+                       'import subprocess, sys, time\n'
+                       f'subprocess.Popen([sys.executable, "-c", {holder!r}, sys.argv[1]], '
+                       'start_new_session=True)\n'
+                       'time.sleep(60)\n', str(kept)]
+
+            def end_holder():
+                # Only the process this test's own command started, by the id it wrote.
+                try:
+                    os.kill(int(kept.read_text()), 9)
+                except (OSError, ValueError):
+                    pass
+            self.addCleanup(end_holder)
+            stop = lambda: kept.exists() and bool(kept.read_text())
+            began = time.monotonic()
+            with mock.patch.object(research_runtime, 'HELPER_REAP', 0.3), \
+                    self.assertRaises(InterruptedError):
+                contract.run_helper(command, seconds=30, cancelled=stop)
+            self.assertLess(time.monotonic() - began, 20)
+
 
 class PreflightBatchTests(unittest.TestCase):
     """The submission preflight captures every source in one helper call when it can."""

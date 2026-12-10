@@ -188,6 +188,11 @@ def _command_line(pid: int) -> str | None:
             import ctypes
             import ctypes.util
             libc = ctypes.CDLL(ctypes.util.find_library('c'), use_errno=True)
+            # int sysctl(int *name, u_int namelen, void *oldp, size_t *oldlenp, void *newp,
+            # size_t newlen): said in full, so no argument is passed as a C int by default.
+            libc.sysctl.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_uint, ctypes.c_void_p,
+                                    ctypes.POINTER(ctypes.c_size_t), ctypes.c_void_p, ctypes.c_size_t]
+            libc.sysctl.restype = ctypes.c_int
             mib = (ctypes.c_int * 3)(1, 49, pid)          # CTL_KERN, KERN_PROCARGS2, the process
             size = ctypes.c_size_t(0)
             if libc.sysctl(mib, 3, None, ctypes.byref(size), None, 0) == 0 and size.value:
@@ -273,25 +278,30 @@ def view(place=None) -> dict:
 def _shutdown() -> None:
     """When Marketing Studio stops: the running `rebrand run` is ended with it, and its
     record says so, so nothing goes on making a copy that nobody is watching."""
-    running = RUNNING.get('job')
-    if running is None:
-        return
-    CLOSING.set()
-    running[1].set()
-    job = running[2]
-    if isinstance(job.get('pgid'), int):
-        _end_group(job['pgid'], 2)
-    try:
-        copy = job.get('copy') or _checkpoint(job)
-        job.update(state='stopped', ended=time.time(), copy=copy,
-                   detail='Marketing Studio was closed while this ran, so it was stopped.'
-                   + (' A copy had already been made in your Google Drive; check it before you use it.' if copy
-                      else ' No copy was recorded. Look in your Google Drive before you start again, in case '
-                           'one was being made.'))
-        job.pop('pgid', None)
-        _keep(job)
-    except (OSError, WorkspaceError):
-        pass
+    # Under LOCK, as _work changes the job and writes its record: a job that is still in
+    # RUNNING has not recorded how it ended, and one that has is left as it recorded itself.
+    with LOCK:
+        running = RUNNING.get('job')
+        if running is None:
+            return
+        CLOSING.set()
+        running[1].set()
+        job = running[2]
+        pgid = job.get('pgid')
+        # Never Marketing Studio's own process group, whatever the record holds.
+        if isinstance(pgid, int) and pgid > 1 and pgid != os.getpgrp():
+            _end_group(pgid, 2)
+        try:
+            copy = job.get('copy') or _checkpoint(job)
+            job.update(state='stopped', ended=time.time(), copy=copy,
+                       detail='Marketing Studio was closed while this ran, so it was stopped.'
+                       + (' A copy had already been made in your Google Drive; check it before you use it.' if copy
+                          else ' No copy was recorded. Look in your Google Drive before you start again, in case '
+                               'one was being made.'))
+            job.pop('pgid', None)
+            _keep(job)
+        except (OSError, WorkspaceError):
+            pass
 
 
 atexit.register(_shutdown)

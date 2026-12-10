@@ -67,7 +67,8 @@ def ensure_python(root, module=None):
 
 def assistant_target(home):
     """Honor a saved assistant first; otherwise reuse one CLI without provisioning it."""
-    path = Path(os.environ.get('STUDIOS_CONFIG') or Path(home) / '.config/studios-config.json')
+    named = os.environ.get('STUDIOS_CONFIG')
+    path = Path(named).expanduser() if named else Path(home) / '.config/studios-config.json'
     try:
         value = json.loads(path.read_text())
         if isinstance(value, dict) and value.get('schema', 1) == 1:

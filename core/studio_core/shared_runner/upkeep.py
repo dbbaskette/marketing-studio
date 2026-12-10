@@ -138,6 +138,7 @@ class Upkeep:
         self._held = threading.RLock()       # guards _threads and _refreshing
         self._refreshing: threading.Thread | None = None   # the look in hand, if any
         self._single = threading.RLock()     # one look on this computer and online at a time
+        self._keeping = threading.Lock()     # one read and write again of updates.json at a time
         self._stop = threading.Event()
         self.restarting: list[str] | None = None   # what `studio serve` runs once it stops
         self.leave = None                    # stops the runner; `studio serve` sets it
@@ -322,12 +323,13 @@ class Upkeep:
         """Keep the commit the brand skill's main branch is at, as Settings' check of its
         repository found it, so its row is shown at once. When the next look is due does
         not change."""
-        kept = self._saved()
-        found = dict(kept.get('found') or {})
-        found[BRAND] = {'repository': repository, 'problem': None, 'known_at': _now(),
-                        **self._brand_entry(commit)}
-        home.data_root().mkdir(parents=True, exist_ok=True)
-        home.write_json(self.saved_path(), {'schema': 1, **kept, 'found': found})
+        with self._keeping:
+            kept = self._saved()
+            found = dict(kept.get('found') or {})
+            found[BRAND] = {'repository': repository, 'problem': None, 'known_at': _now(),
+                            **self._brand_entry(commit)}
+            home.data_root().mkdir(parents=True, exist_ok=True)
+            home.write_json(self.saved_path(), {'schema': 1, **kept, 'found': found})
 
     def _installed_brand_commit(self, repository: str) -> str | None:
         """The commit of main last installed from here of the brand skill, from this
@@ -338,10 +340,11 @@ class Upkeep:
 
     def _remember_brand_install(self, repository: str, commit: str) -> None:
         """Keep which commit of main was installed from here, for the brand skill's row."""
-        kept = self._saved()
-        home.data_root().mkdir(parents=True, exist_ok=True)
-        home.write_json(self.saved_path(), {'schema': 1, **kept, 'brand_installed': {
-            'repository': repository, 'commit': commit, 'at': _now()}})
+        with self._keeping:
+            kept = self._saved()
+            home.data_root().mkdir(parents=True, exist_ok=True)
+            home.write_json(self.saved_path(), {'schema': 1, **kept, 'brand_installed': {
+                'repository': repository, 'commit': commit, 'at': _now()}})
 
     def _installed_commit(self, name: str) -> str | None:
         """The commit of its main branch the studio's installer last installed of a
@@ -410,11 +413,17 @@ class Upkeep:
                 else:
                     entry['problem'] = hub.reason(done)
             found[name] = entry
-        kept = self._saved()
-        home.write_json(self.saved_path(), {'schema': 1, 'at': _now(), 'found': found,
-                                            'dismissed': kept.get('dismissed'),
-                                            **({'brand_installed': kept['brand_installed']}
-                                               if kept.get('brand_installed') else {})})
+        with self._keeping:
+            kept = self._saved()
+            # The brand skill's entry Settings' check kept while this look was asking the
+            # repositories (`remember_brand`) is the later one, and is not written over.
+            told = (kept.get('found') or {}).get(BRAND)
+            if isinstance(told, dict) and told != before.get(BRAND):
+                found[BRAND] = told
+            home.write_json(self.saved_path(), {'schema': 1, 'at': _now(), 'found': found,
+                                                'dismissed': kept.get('dismissed'),
+                                                **({'brand_installed': kept['brand_installed']}
+                                                   if kept.get('brand_installed') else {})})
         fresh = self._newest(self.module())
         with self._lock:
             if self._found is not None:
@@ -517,8 +526,9 @@ class Upkeep:
         """Stop showing the versions on Home until main has moved on from what `key` names."""
         if not isinstance(key, str) or not key or len(key) > 500:
             raise WorkspaceError('Name what is dismissed as the key the page was given.')
-        kept = self._saved()
-        home.write_json(self.saved_path(), {'schema': 1, **kept, 'dismissed': key})
+        with self._keeping:
+            kept = self._saved()
+            home.write_json(self.saved_path(), {'schema': 1, **kept, 'dismissed': key})
         return self.report()
 
     def releases(self) -> dict:

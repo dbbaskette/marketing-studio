@@ -103,6 +103,26 @@ class CompanionMainTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'has changed since it was fetched'):
             companions.fetch_main('harness-research', self.pin, self.root / 'install')
 
+    def test_a_fetch_cut_short_leaves_no_record_beside_a_folder_it_was_not_made_from(self):
+        folder, fetched = companions.fetch_main('harness-research', self.pin, self.root / 'install')
+        record = folder.with_name(folder.name + '.sha256')
+        shutil.rmtree(folder)                     # as "Remove that folder and run this again" asks
+        record.write_text('0' * 64 + '\n')        # and a record that is not of what is fetched next
+        real = os.replace
+
+        def cut(source, target):
+            if str(target).endswith('.sha256'):   # the run ends before the record is in place
+                raise KeyboardInterrupt
+            return real(source, target)
+
+        with mock.patch.object(companions.os, 'replace', cut), self.assertRaises(KeyboardInterrupt):
+            companions.fetch_main('harness-research', self.pin, self.root / 'install')
+        self.assertEqual([path.name for path in folder.parent.iterdir()], [folder.name])
+        again, same = companions.fetch_main('harness-research', self.pin, self.root / 'install')
+        self.assertEqual((again, same['sha256']), (folder, fetched['sha256']))
+        self.assertEqual(record.read_text(), fetched['sha256'] + '\n')
+        self.assertEqual(sorted(path.name for path in folder.parent.iterdir()), [folder.name, record.name])
+
     def test_hooks_are_never_placed_or_run(self):
         hooks = self.root / 'hooks'
         hooks.mkdir()

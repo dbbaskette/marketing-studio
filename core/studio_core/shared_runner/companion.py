@@ -22,8 +22,9 @@ What a caller needs to know
 - `find_runtime` is the first of those places that holds the script, with links followed
   so that one version is used throughout. It refuses in a sentence when there is none.
 - `run_command` runs a command once and returns (exit code, standard output, standard
-  error) as text. A command that takes longer than its seconds, or cannot be started, is a
-  WorkspaceError whose sentence begins with `said`. Within `stopping(stop)`, a command
+  error) as text. A command that takes longer than its seconds, cannot be started, or
+  prints more than OUTPUT bytes is a WorkspaceError whose sentence begins with `said`; of
+  its standard error the last COMPLAINT bytes are kept. Within `stopping(stop)`, a command
   still running when `stop` is set is ended and Stopped is raised. Stopped is not a
   WorkspaceError: a step ended on purpose has nothing to say to a person.
 - `ask` is `run_command` for a quick, read-only question a companion answers at once, such
@@ -75,6 +76,9 @@ GROUPS = hasattr(os, 'killpg')   # elsewhere only the command itself can be ende
 TICK = 0.05     # seconds between looks at whether a command should be ended
 GRACE = 2       # seconds to read what is left once a command has been ended
 QUICK = 30      # seconds a quick, read-only question (`ask`) has to answer
+OUTPUT = 32_000_000     # bytes a command run by `run_command` may print before it is ended
+COMPLAINT = 4_000_000   # bytes of its standard error that are kept: the end of it
+PIECE = 65_536          # bytes of one printed line read at a time, so a line of any length is counted
 # The watcher leads the process group a command joins. It kills its own group when the
 # pipe from the caller closes, which happens only when the caller is killed: a caller that
 # ends a command itself kills the group first.
@@ -158,15 +162,25 @@ def run_command(command: list[str], cwd: Path | None, seconds: float,
     """Run a command line once: (exit code, standard output, standard error). `env` is
     the whole environment it is given; None is this process's own. `watch` False is for
     `ask` alone."""
-    stop, printed = STOP.get(), []
+    stop, printed, size = STOP.get(), [], [0]
+
+    def keep(piece: bytes) -> None:
+        # Raised in the reader, which ends the command and everything it started.
+        size[0] += len(piece)
+        if size[0] > OUTPUT:
+            raise WorkspaceError(f'{said} printed more than {OUTPUT / 1_000_000:g} MB, so it '
+                                 'was ended and nothing it printed was kept.')
+        printed.append(piece)
+
     with tempfile.TemporaryFile() as errors:
         try:
-            code, late = supervise(command, cwd, env, '', seconds, errors, printed.append,
-                                   stop, watch=watch)
+            code, late = supervise(command, cwd, env, '', seconds, errors, keep, stop,
+                                   watch=watch, piece=PIECE)
         except OSError as failure:
             raise WorkspaceError(f'{said} could not be started ({failure}).')
-        errors.seek(0)
-        complaint = errors.read()
+        # A command says what went wrong last, so the end of a long complaint is what is kept.
+        errors.seek(max(0, errors.seek(0, os.SEEK_END) - COMPLAINT))
+        complaint = errors.read(COMPLAINT)
     if stop is not None and stop.is_set():
         raise Stopped(f'{said} was stopped before it finished.')
     if late:
@@ -204,12 +218,14 @@ def _dismiss(watcher: subprocess.Popen | None) -> None:
 
 def supervise(command: list[str], cwd: Path | None, env: dict | None, stdin: str,
               seconds: float, errors, each, stop: threading.Event | None = None,
-              watch: bool = True) -> tuple[int, bool]:
+              watch: bool = True, piece: int | None = None) -> tuple[int, bool]:
     """Run a command to its end or to its time limit, passing each line it prints to
     `each` as bytes. Returns its exit code and whether it was stopped for taking too long.
     `errors` is a file, or the path of one, that standard error is written to. With
     `seconds` None there is no time limit: the command runs until it ends or is stopped.
     `watch` False starts no watcher, for a quick question that ends by itself (`ask`).
+    `piece`, when given, is the most bytes handed to `each` at once: a longer line comes in
+    pieces, so a caller that counts what is printed never holds a line of any length.
 
     The whole process group is killed once the command ends, when time runs out, when
     `stop` is set or when the caller fails; see the module docstring.
@@ -217,7 +233,7 @@ def supervise(command: list[str], cwd: Path | None, env: dict | None, stdin: str
     if isinstance(errors, (str, os.PathLike)):
         with open(errors, 'wb') as complaints:
             return supervise(command, cwd, env, stdin, seconds, complaints, each, stop,
-                             watch)
+                             watch, piece)
     watcher = _watcher() if GROUPS and watch else None
     grouped = ({'process_group': watcher.pid} if watcher is not None
                else {'start_new_session': GROUPS})
@@ -248,7 +264,9 @@ def supervise(command: list[str], cwd: Path | None, env: dict | None, stdin: str
 
     def read() -> None:
         try:
-            for line in process.stdout:
+            lines = process.stdout if piece is None \
+                else iter(lambda: process.stdout.readline(piece), b'')
+            for line in lines:
                 if over.is_set():
                     break
                 each(line)

@@ -112,6 +112,17 @@ def discover_address():
         raise WorkspaceError('A local network address could not be found. Use --lan with this computer’s private IPv4 address.') from failure
 
 
+# What a request past the bridge's 24 at once is answered, in the words of BridgeHandler's
+# own errors, before it is closed: never closed without an answer.
+BUSY_BODY = json.dumps({'error': 'This studio is busy. Try again in a moment.'}).encode()
+BUSY = (b'HTTP/1.0 503 Service Unavailable\r\nContent-Type: application/json\r\n'
+        b'Retry-After: 1\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n'
+        b'X-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n'
+        b"Content-Security-Policy: default-src 'none'; frame-ancestors 'none'\r\n"
+        b'Content-Length: ' + str(len(BUSY_BODY)).encode() + b'\r\nConnection: close\r\n\r\n' + BUSY_BODY)
+BUSY_WAIT = 0.5     # seconds the one accepting thread waits to read what a refused request sent
+
+
 class BridgeServer(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 16
@@ -122,6 +133,7 @@ class BridgeServer(ThreadingHTTPServer):
         self.token = token
         self.token_header = token_header
         self.slots = threading.BoundedSemaphore(24)
+        self.holding = set()    # the requests that hold a slot now
         super().__init__(address, BridgeHandler)
         self.authority = f'{address[0]}:{self.server_port}'
 
@@ -130,21 +142,47 @@ class BridgeServer(ThreadingHTTPServer):
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
 
+    def let_go(self, request):
+        """Free this request's slot, once, as studio_core.server.Server does. Its thread frees
+        it when it has answered, and an accept that was interrupted frees it too: an
+        interrupt can land after that thread has already finished, and a second release
+        would raise in its place."""
+        try:
+            self.holding.remove(request)
+        except KeyError:
+            return
+        self.slots.release()
+
+    def busy(self, request):
+        """Answer a request no slot is free for: 503, then close."""
+        try:
+            request.settimeout(BUSY_WAIT)
+            try:
+                request.recv(65536)     # what the request sent, so closing does not reset it
+            except OSError:
+                pass
+            request.sendall(BUSY)
+        except OSError:
+            pass
+        finally:
+            self.shutdown_request(request)
+
     def process_request(self, request, client_address):
         if not self.slots.acquire(blocking=False):
-            self.shutdown_request(request)
+            self.busy(request)
             return
+        self.holding.add(request)
         try:
             super().process_request(request, client_address)
         except BaseException:
-            self.slots.release()
+            self.let_go(request)
             raise
 
     def process_request_thread(self, request, client_address):
         try:
             super().process_request_thread(request, client_address)
         finally:
-            self.slots.release()
+            self.let_go(request)
 
     def handle_error(self, request, client_address):
         pass  # Never log headers, session keys, request bodies, or content.
@@ -272,33 +310,45 @@ class BridgeHandler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_HEAD = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = do_TRACE = do_CONNECT = forward
 
 
+STOPPED = 'Local network access has stopped.'
+
+
 class Network:
     """Own all network listeners for one explicit Marketing Studio session."""
     def __init__(self, host):
         self.host = private_address(host)
-        self.lock = threading.RLock()
+        self.lock = threading.RLock()       # guards `bridges` and `closed`; never held across a stop
+        self.sharing = threading.Lock()     # one change of a studio's listener at a time
         self.bridges = {}
         self.closed = False
 
     def share(self, identifier, link, port=0):
         if identifier not in TOKEN_HEADERS or not local_link(link):
             raise WorkspaceError('Only a studio launched by Marketing Studio can be shared.')
-        with self.lock:
-            if self.closed:
-                raise WorkspaceError('Local network access has stopped.')
-            old = self.bridges.get(identifier)
-            if old and old[0] == link:
-                return old[3]
+        with self.sharing:
+            with self.lock:
+                if self.closed:
+                    raise WorkspaceError(STOPPED)
+                old = self.bridges.get(identifier)
+                if old and old[0] == link:
+                    return old[3]
+                if old:
+                    del self.bridges[identifier]
             if old:
+                # Outside self.lock: stopping waits for the old listener's thread, and the
+                # home page's snapshot must not wait with it.
                 self._stop(old)
-                del self.bridges[identifier]
             url = urlsplit(link)
             token = url.fragment.removeprefix('token=')
             bridge = BridgeServer((self.host, port), url.netloc, token, TOKEN_HEADERS[identifier], identifier)
             remote = f'http://{bridge.authority}/#{url.fragment}'
             thread = threading.Thread(target=bridge.serve_forever, args=(0.05,), daemon=True)
-            thread.start()
-            self.bridges[identifier] = (link, bridge, thread, remote)
+            with self.lock:
+                if self.closed:     # closed while the old listener was stopping
+                    bridge.server_close()
+                    raise WorkspaceError(STOPPED)
+                thread.start()
+                self.bridges[identifier] = (link, bridge, thread, remote)
             return remote
 
     def snapshot(self, private=True):

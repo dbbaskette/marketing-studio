@@ -71,6 +71,7 @@ def labels_supplied(runtime):
 
 HELPER_SECONDS = 120   # the longest one helper command may take
 HELPER_TICK = 0.2      # seconds between looks at whether a running helper command was stopped
+HELPER_REAP = 5        # seconds to read what an ended helper command left in its pipes
 HELPER_STOPPED = 'Research stopped; accepted evidence is kept.'
 
 
@@ -114,7 +115,14 @@ def run_helper(command, seconds=HELPER_SECONDS, cancelled=None):
                     process.kill()
             except (ProcessLookupError, PermissionError):
                 pass
-            process.communicate()
+            try:
+                # Bounded: something the command started outside its group can still hold
+                # the pipes open, and reading them to their end would never return.
+                process.communicate(timeout=HELPER_REAP)
+            except subprocess.TimeoutExpired:
+                for pipe in (process.stdout, process.stderr):
+                    pipe.close()
+                process.poll()   # collect the ended command itself
 
 
 def capability(runtime):
@@ -164,7 +172,7 @@ def stable_place(place):
 
 def find_runtime():
     override = os.environ.get('HARNESS_RESEARCH_RUNTIME')
-    roots = [Path(override)] if override else [
+    roots = [Path(override).expanduser()] if override else [
         *(Path.home() / root / 'current' for root in SHARED),
         Path.home() / '.agents/skills/harness-research',
         Path.home() / '.claude/skills/harness-research',

@@ -90,6 +90,60 @@ class PollingTests(unittest.TestCase):
                     failed=polling.snapshot(engine,root)
                 self.assertFalse(failed['complete']);self.assertFalse(failed['cached'])
 
+    def test_a_folder_that_may_not_be_listed_does_not_fail_the_walk(self):
+        # GitHub issue #567: one unreadable folder left every poll without a revision.
+        if hasattr(os, 'geteuid') and os.geteuid() == 0:
+            self.skipTest('The administrator may list every folder.')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); data = root / 'private'; data.mkdir()
+            space = root / 'workspace'; space.mkdir()
+            (space / 'words.md').write_text('first')
+            closed = space / 'closed'; closed.mkdir(); (closed / 'inside').write_text('kept')
+            closed.chmod(0)
+            engine = SimpleNamespace(workspace=SimpleNamespace(root=space), _lock=threading.RLock(), _runs={})
+            try:
+                with patch.dict('os.environ', {'STUDIOS_CONFIG': str(root / 'settings.json')}):
+                    first = polling.snapshot(engine, data)
+                    self.assertTrue(first['complete'])
+                    rested(engine)
+                    self.assertEqual(polling.snapshot(engine, data), first)
+                    (space / 'words.md').write_text('other')
+                    rested(engine)
+                    changed = polling.snapshot(engine, data)
+                    self.assertTrue(changed['complete'])
+                    self.assertNotEqual(changed['revision'], first['revision'])
+                    # Once it may be listed, what is inside it counts.
+                    closed.chmod(0o700)
+                    rested(engine)
+                    opened = polling.snapshot(engine, data)
+                    self.assertTrue(opened['complete'])
+                    self.assertNotEqual(opened['revision'], changed['revision'])
+            finally:
+                closed.chmod(0o700)   # so the disposable folder can be removed
+
+    def test_a_folder_that_went_away_as_it_was_listed_does_not_fail_the_walk(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); (root / 'folder').mkdir(); (root / 'file').write_text('Synthetic')
+            engine = SimpleNamespace(workspace=None, _lock=threading.RLock(), _runs={})
+            listing = os.scandir
+
+            def scandir(path):
+                if Path(path).name == 'folder':
+                    raise NotADirectoryError(path)
+                return listing(path)
+            with patch.dict('os.environ', {'STUDIOS_CONFIG': str(root / 'file' / 'under-a-file.json')}), \
+                    patch.object(polling.os, 'scandir', scandir):
+                found = polling.snapshot(engine, root)
+            self.assertTrue(found['complete'])
+            self.assertIsNotNone(engine._polling_scan.revision)
+
+    def test_the_shared_settings_path_is_read_from_the_home_folder_as_every_studio_reads_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = SimpleNamespace(workspace=None, _lock=threading.RLock(), _runs={})
+            with patch.dict('os.environ', {'STUDIOS_CONFIG': '~/settings.json', 'HOME': tmp}):
+                polling.snapshot(engine, Path(tmp) / 'private')
+            self.assertEqual(engine._polling_scan.roots[1], Path(tmp) / 'settings.json')
+
     def test_both_native_clients_preserve_authoritative_catchup(self):
         import shutil
         import subprocess

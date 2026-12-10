@@ -6,12 +6,14 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import time
 import tempfile
 import re
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import unittest
 from pathlib import Path
@@ -818,6 +820,34 @@ class SourceTests(JobCase):
             with self.assertRaisesRegex(worker_tools.Refusal, 'could not be read'):
                 worker_tools.pdf_text(self.job / 'x.pdf')
 
+    def test_a_pdf_is_read_through_the_bounded_reader_and_a_flood_of_text_is_ended(self):
+        self.job.mkdir(parents=True, exist_ok=True)
+        (self.job / 'x.pdf').write_bytes(b'\n%PDF-1.7 ...')
+        with mock.patch.object(worker_tools.shutil, 'which', return_value='/bin/pdftotext'), \
+                mock.patch.object(worker_tools.source_documents, 'pdf_text',
+                                  return_value='Words.') as read, \
+                mock.patch.object(worker_tools.source_documents, 'pdftotext',
+                                  side_effect=AssertionError('unbounded')):
+            self.assertEqual(worker_tools.pdf_text(self.job / 'x.pdf'), 'Words.')
+        self.assertEqual(read.call_args.args, (b'%PDF-1.7 ...',))
+        self.assertEqual(read.call_args.kwargs, {'executable': '/bin/pdftotext', 'timeout': 120,
+                                                 'limit': 4 * worker_tools.MAX_BYTES})
+        # A stand-in reader that never stops writing is ended at the limit, not kept.
+        reader, ended = self.job / 'pdftotext', self.job / 'reader.pid'
+        reader.write_text(f'#!{sys.executable}\nimport os, sys\n'
+                          f'open({str(ended)!r}, "w").write(str(os.getpid()))\n'
+                          'with open(sys.argv[-1], "wb") as out:\n'
+                          '    while True:\n        out.write(b"x" * 65536)\n        out.flush()\n')
+        reader.chmod(0o755)
+        started = time.monotonic()
+        with mock.patch.object(worker_tools.shutil, 'which', return_value=str(reader)), \
+                mock.patch.object(worker_tools, 'MAX_BYTES', 250_000):
+            with self.assertRaisesRegex(worker_tools.Refusal, 'could not be read'):
+                worker_tools.pdf_text(self.job / 'x.pdf')
+        self.assertLess(time.monotonic() - started, 60)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(ended.read_text()), 0)
+
     def test_a_source_is_read_from_an_offset(self):
         tools, _, source = self.saved()
         text = source['path'].read_text(encoding='utf-8')
@@ -911,6 +941,17 @@ class PinnedFetchTests(unittest.TestCase):
         self.assertEqual((status, body, seen['address']), (200, b'ok', (PUBLIC, 8443)))
         context.wrap_socket.assert_called_once_with(plain, server_hostname='docs.example.com')
         self.assertIn('Host: docs.example.com:8443', seen['request'])
+
+    def test_a_connection_that_cannot_be_made_secure_is_closed(self):
+        plain, context = mock.Mock(), mock.Mock()
+        context.wrap_socket.side_effect = ValueError('check_hostname requires server_hostname')
+        with mock.patch.object(socket, 'create_connection', return_value=plain), \
+                mock.patch.object(worker_tools.ssl, 'create_default_context',
+                                  return_value=context), \
+                mock.patch.object(worker_tools.urllib.request, 'getproxies', return_value={}):
+            with self.assertRaisesRegex(ValueError, 'check_hostname'):
+                worker_tools.fetch_once('https://docs.example.com/restarts', PUBLIC, 1000)
+        plain.close.assert_called_once_with()
 
     def test_a_redirect_comes_back_as_an_answer_and_is_not_followed(self):
         answer = (b'HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/\r\n'

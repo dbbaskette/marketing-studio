@@ -60,7 +60,9 @@ def _look(host: str, seconds: float) -> tuple[str, str] | None:
             via = urllib.parse.urlsplit(proxy if '//' in proxy else f'//{proxy}')
             headers = {}
             if via.username:
-                secret = f'{via.username}:{via.password or ""}'.encode()
+                # A proxy address carries its name and password percent-encoded.
+                name, password = (urllib.parse.unquote(part or '') for part in (via.username, via.password))
+                secret = f'{name}:{password}'.encode()
                 headers['Proxy-Authorization'] = 'Basic ' + base64.b64encode(secret).decode()
             link = http.client.HTTPSConnection(
                 via.hostname, via.port or 80, timeout=seconds, context=context

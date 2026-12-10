@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import textwrap
+import time
 from contextlib import contextmanager
 
 from . import catalog, computer, control, network, server, session, shared, state
@@ -431,6 +432,21 @@ def manage(args, chosen):
     return report.show(1 if failed else 0)
 
 
+CLOSING_GRACE = 20   # seconds closing is left alone before a stop signal may cut it short
+
+
+def closing_since(began):
+    """What a stop signal does once Marketing Studio is already closing: nothing at first,
+    so an impatient second Ctrl-C leaves no socket, bridge or studio half closed. Closing
+    can wait a long while on a studio that is busy, though, so a signal sent after
+    CLOSING_GRACE seconds ends it there, as any signal did before; what is left running is
+    cleared up by the next start."""
+    def closing(*_):
+        if time.monotonic() - began > CLOSING_GRACE:
+            raise KeyboardInterrupt
+    return closing
+
+
 def main(argv=None):
     top = parser()
     arguments = list(sys.argv[1:] if argv is None else argv)
@@ -593,6 +609,12 @@ def main(argv=None):
             except KeyboardInterrupt:
                 pass
             finally:
+                # A second Ctrl-C or stop signal right away changes nothing; see closing_since.
+                # (A handler of its own, not SIG_IGN, which a command run while closing
+                # inherits.)
+                closing = closing_since(time.monotonic())
+                signal.signal(signal.SIGINT, closing)
+                signal.signal(signal.SIGTERM, closing)
                 if ipc:
                     ipc.close()
                 if lan:

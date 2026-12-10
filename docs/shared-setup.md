@@ -60,7 +60,10 @@ is told each brand skill and its brands by name, never a folder on this computer
 folder other than the saved one is refused unread, and **Get brands** answers without the
 brands folder. From a phone, **Installed skill folder** and **Workspace folder** are not
 changed, and a repository is changed only to an https or ssh address of another computer:
-see [what a phone can change](local-network.md#what-a-phone-can-change).
+see [what a phone can change](local-network.md#what-a-phone-can-change). A phone is not
+shown these folders either: each folder field, and a repository saved as a folder, reads
+"Set on the computer", and leaving it so changes nothing
+([what a phone is shown](local-network.md#what-a-phone-is-shown)).
 The brand skill is installed and updated from its repository's `main`, so there is no
 release to choose and Shared settings has no release field. A `brand.release` an older
 version saved is not read or shown, is left in the file as it is, and one sent by a form
