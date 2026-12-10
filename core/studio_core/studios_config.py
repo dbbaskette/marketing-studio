@@ -88,14 +88,63 @@ def _text(where: Path) -> tuple[str | None, str | None]:
         return None, _unreadable(where, str(failure.strerror or 'it cannot be opened').lower())
 
 
+# What read() last parsed of the file, so that a page asking again does not open and parse
+# it again: (the file, its mark, what it held). It is used again only while the file's mark
+# is the same: its modification and change times, size, inode and device, read without
+# opening it. Every write changes one of them, whoever makes it (another studio through the
+# lock beside the file, or a person by hand), unless it falls in the same tick of the clock
+# as the state that was read; so a reading is kept only when the file had already been as
+# it was for SETTLED seconds, longer than any file system's tick. A write this process
+# makes drops it as well. A file that could not be used is read again every time.
+SETTLED = 2.0
+_KEPT = None
+
+
+def _now() -> int:
+    return time.time_ns()
+
+
+def _mark(where: Path):
+    """What tells one state of the file from another without reading it; None with no file."""
+    try:
+        seen = os.stat(where)
+    except OSError:
+        return None
+    return seen.st_mtime_ns, seen.st_ctime_ns, seen.st_size, seen.st_ino, seen.st_dev
+
+
+def _own(value):
+    """A JSON value of the caller's own: nothing done to it reaches what is kept."""
+    if type(value) is dict:
+        return {key: _own(inner) for key, inner in value.items()}
+    if type(value) is list:
+        return [_own(inner) for inner in value]
+    return value
+
+
+def _forget() -> None:
+    global _KEPT
+    _KEPT = None
+
+
 def read() -> tuple[dict, str | None]:
     """What the file holds, and a sentence when it could not be used. No file is ({}, None);
-    a file that cannot be used is ({}, the sentence)."""
+    a file that cannot be used is ({}, the sentence). The values are the caller's own."""
+    global _KEPT
     where = path()
+    mark = _mark(where)
+    kept = _KEPT
+    if mark is not None and kept is not None and kept[:2] == (str(where), mark):
+        return _own(kept[2]), None
     text, problem = _text(where)
     if text is None:
         return {}, problem
-    return _parsed(where, text)
+    found, problem = _parsed(where, text)
+    # Kept only when the file was the same before and after it was read, and had settled.
+    if problem is None and mark is not None and _mark(where) == mark \
+            and _now() - mark[1] >= SETTLED * 1_000_000_000:
+        _KEPT = (str(where), mark, _own(found))
+    return found, problem
 
 
 # --- writing -----------------------------------------------------------------------------
@@ -324,6 +373,7 @@ def _update(changes: dict, guard) -> dict:
         if mode is not None:
             os.chmod(pending, mode)
         os.replace(pending, target)
+        _forget()   # this process's own write is read again, whatever the file's mark
     except OSError as failure:
         raise WorkspaceError(f'{shown(where)} could not be written '
                              f'({str(failure.strerror or failure).lower()}), so it was left '

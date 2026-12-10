@@ -6,6 +6,7 @@ import binascii
 import json
 import threading
 import shutil
+import time
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
@@ -198,11 +199,15 @@ class Home(server.Page):
             if not looked:
                 looked.append((runtime.assistant_command(agent), shutil.which('git')))
             return looked[0]
+        # Read from each studio's own records: never started, never guessed from a folder's
+        # name. Each record is read once, for the studio's card and for its saved work.
+        known = {row['id']: workspaces.remembered(row['id']) for row in studios if row['installed']}
         for row in studios:
             row['readiness'] = self.readiness(row, problem, done, agent, found)
-            # Read from each studio's own records: never started, never guessed from a folder's name.
-            row['workspace'] = workspaces.connection(row['id'], values) if done and row['installed'] else None
-        return {'studios': studios, 'work_overview': work_overview.snapshot(studios, fresh=fresh),
+            row['workspace'] = (workspaces.connection(row['id'], values, known[row['id']])
+                                if done and row['installed'] else None)
+        return {'studios': studios,
+                'work_overview': work_overview.snapshot(studios, fresh=fresh, remembered=known),
                 'shared': shared_preferences.without_retired(values), 'shared_problem': problem, 'setup': {**preferences, 'done': done},
                 # Each kind of work as the form fills it in, with the kinds not yet saved.
                 'models_shown': None if problem else shared_preferences.model_profiles.shown(values),
@@ -214,15 +219,30 @@ class Home(server.Page):
                 'network': self.launcher.network.snapshot(private=not getattr(self.caller, 'remote', False))
                 if self.launcher.network else None}
 
+    def computer(self, look, fresh=False):
+        """The last look at this computer. `look` takes a new one unless one was just taken;
+        with `fresh`, the person asked for it, so one is taken however recent the last is,
+        unless another began after this request did, which is as new as was asked for."""
+        if not (look and fresh):
+            return super().computer(look)
+        asked = time.monotonic()
+        with self._looking:
+            seen = self._looked
+            if not seen or seen[0] < asked:
+                seen = self._looked = (time.monotonic(), server.computer.check(google=self.uses_google()))
+        return seen[1]
+
     def read(self, path, one):
         if path == '/api/models':
             try:
                 return server.as_json(200, self.models.get(one('agent')))
             except ValueError as error:
                 raise WorkspaceError(str(error)) from error
+        if path == '/api/computer':
+            # The last look as it is kept: nothing is read or changed, so no lock is waited for.
+            return server.as_json(200, {'computer': self.computer(False)})
         with self.changes:
-            return server.as_json(200, self.snapshot() if path == '/api/home'
-                                  else {'computer': self.computer(False)})
+            return server.as_json(200, self.snapshot())
 
     def answer(self, target, headers, method='GET', body=None):
         """A request, remembering whether the network bridge carried it. Only the bridge adds
@@ -270,6 +290,8 @@ class Home(server.Page):
                          for identifier in catalog.STUDIOS}
                 if path == '/api/library-existing':
                     return library_adopt.preview(known)
+                # One at a time, with the other changes made here: the preview is checked
+                # again, and the library made the first time, under no lock of the library's.
                 with self.changes:
                     return library_adopt.confirm(known, sent.get('signature'))
             if path == self.HIDE:
@@ -278,8 +300,8 @@ class Home(server.Page):
                 found = document_library.opened()
                 if found is None:
                     raise document_library.LibraryError(library_context.NOT_MADE)
-                with self.changes:
-                    return {'document': found.hide(sent.get('id'), sent.get('hidden'))}
+                # The library takes its own lock for the whole change, so Home is not held up.
+                return {'document': found.hide(sent.get('id'), sent.get('hidden'))}
             if path == '/api/library-download':
                 found = document_library.opened()
                 if found is None:
@@ -294,10 +316,13 @@ class Home(server.Page):
                 data = base64.b64decode(content, validate=True)
             except (binascii.Error, ValueError):
                 raise WorkspaceError('The file did not arrive whole. Choose it again.')
+            # Making the library the first time (its folder, and its place in the shared
+            # settings) is under no lock of the library's own, so it stays one at a time here.
+            # Keeping the file is under the library's lock, and Home answers meanwhile.
             with self.changes:
                 made = document_library.opened(create=True)   # an upload is an explicit use
-                row = made.add_upload(sent.get('name'), data, title=sent.get('title') or None,
-                                      operation=sent.get('operation'), studio='marketing')
+            row = made.add_upload(sent.get('name'), data, title=sent.get('title') or None,
+                                  operation=sent.get('operation'), studio='marketing')
             return {'document': row, 'location': document_library.location()['shown']}
         except document_library.LibraryError as error:
             raise WorkspaceError(str(error)) from error
@@ -457,7 +482,8 @@ class Home(server.Page):
             except ValueError as error:
                 raise WorkspaceError(str(error)) from error
         if path == '/api/computer':
-            return server.as_json(200, {'computer': self.computer(True)})
+            # Check computer, pressed by the person: looked at now, not answered from the last look.
+            return server.as_json(200, {'computer': self.computer(True, fresh=True)})
         # Opening or connecting a studio can take a minute or more. The settings are read under
         # the lock; the launch itself is not, so Home, a phone and every other button keep
         # answering meanwhile. The launcher has its own lock for the studios it starts.

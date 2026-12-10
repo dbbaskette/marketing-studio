@@ -252,6 +252,7 @@ def announce(desk, to_a_person: bool, opener=show) -> dict:
 
 SLOTS = 24          # requests answered at once, as Marketing Studio's network bridge allows
 SLOT_WAIT = 2.0     # seconds a request past that waits for one to come free
+WAITING = 32        # requests that may wait for one at once; any more are told at once to retry
 BUSY = (b'HTTP/1.0 503 Service Unavailable\r\nContent-Type: text/plain; charset=utf-8\r\n'
         b'Retry-After: 1\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n'
         b'Content-Length: 41\r\nConnection: close\r\n\r\n'
@@ -269,8 +270,11 @@ class Server(ThreadingHTTPServer):
         # One thread per request and never more than SLOTS of them. A request past that
         # waits up to SLOT_WAIT seconds for one, and is otherwise answered 503 with
         # Retry-After: never closed without an answer. Each slot is let go exactly once.
+        # The thread that accepts never waits, for a slot or for a reader: a request with
+        # no slot waits on a thread of its own, at most WAITING of them at once.
         self.slots = threading.BoundedSemaphore(SLOTS)
         self.holding = set()    # the requests that hold a slot now
+        self.waiting = set()    # the requests waiting for a slot, or being answered 503
         super().__init__(*args, **kwargs)
 
     def let_go(self, request) -> None:
@@ -298,15 +302,55 @@ class Server(ThreadingHTTPServer):
         finally:
             self.shutdown_request(request)
 
-    def process_request(self, request, client_address):
-        if not self.slots.acquire(timeout=SLOT_WAIT):
-            self.busy(request)
-            return
-        self.holding.add(request)
+    def turn_away(self, request) -> None:
+        """Answer 503 on the accepting thread without waiting on the reader: only what it
+        has already sent is read, and the short answer fits the empty socket buffer."""
         try:
-            super().process_request(request, client_address)
+            request.setblocking(False)
+            try:
+                request.recv(65536)
+            except OSError:
+                pass
+            request.send(BUSY)
+        except OSError:
+            pass
+        finally:
+            self.shutdown_request(request)
+
+    def wait_for_slot(self, request, client_address) -> None:
+        """On a thread of its own: answer a request once a slot comes free within
+        SLOT_WAIT seconds, as its own thread would have, else answer it 503."""
+        free = False
+        try:
+            free = self.slots.acquire(timeout=SLOT_WAIT)
+            if not free:
+                self.busy(request)
+        finally:
+            self.waiting.discard(request)
+        if free:
+            self.holding.add(request)
+            self.process_request_thread(request, client_address)
+
+    def process_request(self, request, client_address):
+        if self.slots.acquire(blocking=False):
+            self.holding.add(request)
+            try:
+                super().process_request(request, client_address)
+            except BaseException:
+                self.let_go(request)
+                raise
+            return
+        # No slot is free. Only this thread adds to `waiting`, so the bound holds; a
+        # discard is safe to repeat, so an interrupt here cannot be replaced by an error.
+        if len(self.waiting) >= WAITING:
+            self.turn_away(request)
+            return
+        self.waiting.add(request)
+        try:
+            threading.Thread(target=self.wait_for_slot, args=(request, client_address),
+                             daemon=self.daemon_threads).start()
         except BaseException:
-            self.let_go(request)
+            self.waiting.discard(request)
             raise
 
     def process_request_thread(self, request, client_address):
@@ -380,7 +424,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Allow', allow)
         for name, value in (extra or {}).items():
             self.send_header(name, value)
-        self.send_header('Content-Length', str(len(body)))
+        # A reply that has no content by its status (204, 304) states no length either.
+        if status not in (HTTPStatus.NO_CONTENT, HTTPStatus.NOT_MODIFIED):
+            self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         if self.command != 'HEAD':
             self.wfile.write(body)

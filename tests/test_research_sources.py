@@ -135,6 +135,46 @@ class SourceTests(unittest.TestCase):
         (self.sources.folder(self.value['id']) / private['file']).write_text('Changed outside the recorded capture')
         with self.assertRaisesRegex(ValueError, 'capture changed'): self.sources.preview(self.value['id'], private['id'])
         with self.assertRaisesRegex(ValueError, 'source changed'): self.sources.prepared(self.value['id'], self.value['revision'])
+    def test_an_original_is_checked_at_start_without_being_held_and_again_where_it_is_copied(self):
+        import hashlib
+        from studio_core.research_sources import install
+        words = 'Synthetic caf\u00e9 notes \u2014 na\u00efve.\n'
+        self.act('capture', kind='text', name='Notes', text=words)
+        self.act('capture', kind='file', name='notes.md', content=base64.b64encode(b'Synthetic file.').decode())
+        folder = self.sources.folder(self.value['id'])
+        private = {s['id']: s for s in self.sources.load(self.value['id'])['sources']}
+        whole, read_bytes = [], Path.read_bytes
+
+        def counted(path):
+            whole.append(path.name)
+            return read_bytes(path)
+        with unittest.mock.patch.object(Path, 'read_bytes', counted):
+            ready = self.sources.prepared(self.value['id'], self.value['revision'])
+        self.assertEqual(whole, [], 'an original was read whole only to be checked')
+        # What a start is handed is unchanged: each text, and where its files are.
+        for source in ready['sources']:
+            kept = private[source['id']]
+            self.assertEqual(source, {**kept, 'title': kept['name'], 'permission': 'selected',
+                                      'text': (folder / kept['file']).read_text(),
+                                      'path': folder / kept['file'], 'original_path': folder / kept['original']})
+            self.assertEqual(hashlib.sha256(source['original_path'].read_bytes()).hexdigest(), source['original_sha256'])
+        self.assertEqual(ready['sources'][0]['text'], words)
+        item = self.root / 'item'
+        saved = install(ready, item)
+        manifest = json.loads((item / 'sources/research-inputs/manifest.json').read_text())
+        for row, source in zip(manifest['sources'], ready['sources']):
+            self.assertEqual((item / row['file']).read_bytes(), source['text'].encode('utf-8'))
+            self.assertEqual(hashlib.sha256((item / row['file']).read_bytes()).hexdigest(), row['sha256'])
+            self.assertEqual((item / row['original']).read_bytes(), source['original_path'].read_bytes())
+        self.assertEqual(saved['count'], 2)
+        # An original changed after the start was prepared is refused where it is copied...
+        original = ready['sources'][1]['original_path']
+        original.write_bytes(b'Changed outside the recorded capture')
+        with self.assertRaisesRegex(ValueError, 'changed while starting'):
+            install(ready, self.root / 'other')
+        # ...and by the next start, before anything is made.
+        with self.assertRaisesRegex(ValueError, 'source changed'):
+            self.sources.prepared(self.value['id'], self.value['revision'])
     def test_empty_sources_need_an_explicit_external_choice(self):
         with self.assertRaisesRegex(ValueError, 'allow additional'): self.sources.prepared(self.value['id'], self.value['revision'])
         self.act('configure', external=True)

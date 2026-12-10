@@ -29,7 +29,11 @@ def _identity(path, held):
 
 
 def _metadata(path, depth=0, held=None):
-    """Keep only a bounded directory stack; never read content or follow links."""
+    """Keep only a bounded stack of folder listings; never read content or follow links.
+
+    A walk rests between polls, for seconds at a time, wherever its budget ran out. Each
+    folder is listed whole and closed at once, so a resting walk holds no directory open:
+    only the listings of the folders on the way down, up to MAX_DEPTH of them."""
     if held is None:
         try:
             held = Path(path).lstat()
@@ -49,20 +53,21 @@ def _metadata(path, depth=0, held=None):
             yield str((str(path), 'unlisted')).encode()
             return
         with entries:
-            for entry in entries:
-                if entry.name in SKIP:
-                    yield None  # Skipped entries still consume the traversal budget.
-                    continue
-                try:
-                    # The directory listing's own record, never the link's target.
-                    found = entry.stat(follow_symlinks=False)
-                except FileNotFoundError:
-                    yield str((entry.path, 'missing')).encode()
-                    continue
-                except PermissionError:
-                    yield str((entry.path, 'unreadable')).encode()
-                    continue
-                yield from _metadata(entry.path, depth + 1, found)
+            listed = list(entries)
+        for entry in listed:
+            if entry.name in SKIP:
+                yield None  # Skipped entries still consume the traversal budget.
+                continue
+            try:
+                # The directory listing's own record, never the link's target.
+                found = entry.stat(follow_symlinks=False)
+            except FileNotFoundError:
+                yield str((entry.path, 'missing')).encode()
+                continue
+            except PermissionError:
+                yield str((entry.path, 'unreadable')).encode()
+                continue
+            yield from _metadata(entry.path, depth + 1, found)
 
 
 def _walk(roots):
@@ -92,7 +97,7 @@ class _Scan:
         self.walk = None
 
     def retire(self):
-        """Close its walk for good. Called holding `lock`, as it is replaced."""
+        """Drop its walk for good. Called holding `lock`, as it is replaced."""
         self.retired = True
         self.close()
 
@@ -105,7 +110,7 @@ class _Scan:
     def advance(self, maximum, seconds, idle=True):
         started = time.monotonic()
         if self.retired or maximum <= 0 or seconds <= 0:
-            # A replaced scan opens no new walk, so no directory is left open on it.
+            # A replaced scan starts no new walk, so nothing is listed or kept for it.
             self.close()
             return {'revision': secrets.token_hex(32), 'complete': False, 'cached': False}
         if not idle:
@@ -171,7 +176,7 @@ def snapshot(engine, data, *, maximum=5000, seconds=.075):
             replaced, scan = scan, _Scan(roots)
             engine._polling_scan = scan
     if replaced is not None:
-        # Its unfinished walk holds open directory handles: close them now.
+        # Its unfinished walk keeps the listings it was part-way through: drop them now.
         with replaced.lock:
             replaced.retire()
     signal = None

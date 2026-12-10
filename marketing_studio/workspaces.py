@@ -71,14 +71,19 @@ def remembered(identifier):
     return None
 
 
-def connection(identifier, shared):
+UNREAD = object()    # no workspace record was passed in: it is read
+
+
+def connection(identifier, shared, found=UNREAD):
     """How a studio's workspace relates to the storage the shared settings name.
 
     `state` is `connected` (the shared repository), `local` (local Git, as the settings
     say), `disconnected` (another place, or a plain folder that is not Git: the Connect
     action moves its work) or `none` (no workspace yet: one is set up when the studio is
-    opened or prepared)."""
-    found = remembered(identifier)
+    opened or prepared). `found` is `remembered(identifier)` when the caller has just
+    read it."""
+    if found is UNREAD:
+        found = remembered(identifier)
     wanted = workspace_setup.target(shared, identifier)
     to = {key: wanted.get(key) for key in ('repository', 'root', 'branch')}
     if identifier == 'infographic':

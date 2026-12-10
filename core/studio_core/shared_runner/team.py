@@ -97,13 +97,33 @@ NOBODY = (f'Nobody is running this {ITEM}. Take it to carry on with it from this
 
 # --- this computer -----------------------------------------------------------------------
 
+# The identifier last read from each data folder's `computer.json`: {its path: (the file's
+# (st_mtime_ns, st_ctime_ns, st_size, st_ino), the identifier)}. Every item a page lists asks
+# whose it is, so the file is read once and then only looked at: one stat() while it is as it
+# was, and a file anything has written, replaced or removed is read again at once.
+_COMPUTERS: dict = {}
+
+
 def computer() -> str:
     """This computer's identifier: random, made once, and kept in the per-user data
     folder. It holds no personal data."""
     path = home.data_root() / 'computer.json'
+    try:
+        # Looked at before it is read: a file written in between is read again next time.
+        seen = os.stat(path)
+        mark = (seen.st_mtime_ns, seen.st_ctime_ns, seen.st_size, seen.st_ino)
+    except OSError:
+        mark = None
+    held = _COMPUTERS.get(str(path))
+    if mark is not None and held is not None and held[0] == mark:
+        return held[1]
     kept = home.read_json(path, None)
     if isinstance(kept, dict) and kept.get('schema') == SCHEMA \
             and re.fullmatch(r'[0-9a-f]{16}', str(kept.get('id'))):
+        if mark is not None:
+            if len(_COMPUTERS) > 16:    # a process has one data folder; tests have many
+                _COMPUTERS.clear()
+            _COMPUTERS[str(path)] = (mark, kept['id'])
         return kept['id']
     made = secrets.token_hex(8)
     home.write_json(path, {'schema': SCHEMA, 'id': made})

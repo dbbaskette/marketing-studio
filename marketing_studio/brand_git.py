@@ -6,6 +6,7 @@ import hashlib
 import os
 import subprocess
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -70,6 +71,41 @@ def reason(done) -> str:
     return lines[-1] if lines else f'it ended with exit code {done.returncode}'
 
 
+# What Git said of a brands folder, kept so that a page asking again (the Rebrand card asks
+# every second and a half while a rebrand runs) does not run Git again:
+# {what it was asked of: (when, the Storage)}. It is used again only within KEPT_FOR seconds
+# and only while everything Git reads for its answer is the same (`_asked_of`), so a
+# repository made, removed, relinked or pointed at another address shows at once. A refusal
+# is never kept: Git is asked again every time.
+KEPT_FOR = 15
+_PLACES: dict = {}
+_PLACES_GUARD = threading.Lock()
+
+
+def _seen(path):
+    """A file or folder, not followed when it is a link, as a look that opens nothing tells
+    one state of it from another."""
+    try:
+        found = os.lstat(path)
+    except OSError:
+        return None
+    return found.st_mode, found.st_mtime_ns, found.st_size, found.st_ino
+
+
+def _asked_of(folder: Path, remote: bool, address: str):
+    """What Git's answers about a brands folder are read from, as cheaply as it can be read:
+    the folder, its `.git`, and the HEAD and config in it (which holds origin's address); the
+    `.git` of every folder above it, where a repository holding this one would be; Git's own
+    environment and where it finds the person's settings; and the function that runs Git.
+    Nothing is run or opened."""
+    inside = folder / '.git'
+    return (str(folder), remote, address, _seen(folder), _seen(inside), _seen(inside / 'HEAD'),
+            _seen(inside / 'config'), tuple(_seen(above / '.git') for above in folder.parents),
+            tuple(sorted(item for item in os.environ.items()
+                         if item[0].startswith('GIT_') or item[0] in ('HOME', 'XDG_CONFIG_HOME'))),
+            _store().git)
+
+
 def storage(shared, checkouts=()) -> Storage:
     """The brands folder the shared settings say, for Marketing Studio, which has no
     workspace of its own."""
@@ -89,6 +125,12 @@ def storage(shared, checkouts=()) -> Storage:
     remote = not brand_data._local(address)
     if remote and not (folder / '.git').exists():
         raise WorkspaceError('The brands repository has no copy here yet. Use Get brands in Shared settings, Brand first.')
+    key = _asked_of(folder, remote, address)
+    now = time.monotonic()
+    with _PLACES_GUARD:
+        kept = _PLACES.get(key)
+    if kept is not None and 0 <= now - kept[0] < KEPT_FOR:
+        return kept[1]
     repo = folder if (folder / '.git').exists() else None
     if repo is not None:
         top = _store().git(repo, 'rev-parse', '--show-toplevel')
@@ -102,7 +144,14 @@ def storage(shared, checkouts=()) -> Storage:
         parent = _store().git(folder, 'rev-parse', '--show-toplevel')
         if parent.returncode == 0:
             raise WorkspaceError('Choose a separate brands repository, outside any existing repository.')
-    return Storage(folder, remote, repo, address if remote else None)
+    place = Storage(folder, remote, repo, address if remote else None)
+    with _PLACES_GUARD:
+        for old in [old for old, (when, _) in _PLACES.items() if not 0 <= now - when < KEPT_FOR]:
+            del _PLACES[old]
+        if len(_PLACES) >= 32:
+            _PLACES.clear()
+        _PLACES[key] = (now, place)
+    return place
 
 
 def write_lock(place: Storage):

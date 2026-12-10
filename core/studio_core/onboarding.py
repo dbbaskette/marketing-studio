@@ -375,8 +375,10 @@ class Controller:
         path = urlsplit(target).path
         if path.startswith('/onboarding/'):
             return True
+        if path not in ('/', '/index.html'):
+            return False    # a studio's own request: the shared settings are not read for it
         values, problem = self.store.read()
-        return path in ('/', '/index.html') and (problem or not preferences.ready(values))
+        return problem or not preferences.ready(values)
 
     def answer(self, target, headers, method='GET', body=None):
         if urlsplit(target).path in ('/', '/index.html'):

@@ -500,6 +500,145 @@ class SyncGuardTests(unittest.TestCase):
             self.assertEqual(worker_in_progress(self.repo), busy)
 
 
+class OneReadTests(unittest.TestCase):
+    """GitHub issue #565: one pass opens each record of a folder once, however many of the
+    checks read it, and answers as before. Counted, never timed."""
+
+    def setUp(self):
+        import hashlib
+        from studio_core import presentation_migration, training_migration as migration
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.repo = Path(temporary.name).resolve() / 'team'
+        # A Presentation Studio deck opened on the desk, with its receipt and saved outline.
+        self.deck = self.repo / 'decks/deck'
+        (self.deck / 'desk').mkdir(parents=True)
+        record = {'schema': 1, 'id': 'deck', 'title': 'Synthetic saved Presentation Studio deck',
+                  'created': '2026-10-28T12:00:00Z', 'agent': 'test', 'route': 'scratch',
+                  'form': {'route': 'scratch', 'title': 'Synthetic saved deck', 'output': 'pptx'},
+                  'steps': {}, 'gates': {}, 'limits': {}, 'revisions': []}
+        raw = json.dumps(record).encode()
+        (self.deck / 'run.json').write_bytes(raw)
+        (self.deck / 'outline.json').write_text(json.dumps({'version': 1, 'delivery': 'live', 'slides': [
+            {'id': 'one', 'kind': 'cover', 'title': 'Synthetic', 'notes': ''}]}))
+        value = {'schema': 1, 'product': 'Presentation Studio', 'id': 'deck',
+                 'original': hashlib.sha256(raw).hexdigest(), 'expected': 'pm1.' + 'A' * 43,
+                 'required': ['run.json', 'outline.json'],
+                 'record': {**record, 'flow': 'desk', 'execution': 'conversation',
+                            'conversation_scope': ['part']}}
+        (self.deck / 'desk/migration.json').write_text(json.dumps(value))
+        (self.deck / 'desk/migration-origin.json').write_text(
+            json.dumps(presentation_migration.receipt(value)))
+        (self.deck / 'work/nested/kept').mkdir(parents=True)
+        # A Training Studio training opened on the desk, with the plan its receipt names.
+        self.training = self.repo / 'trainings/training'
+        self.training.mkdir(parents=True)
+        plan = b'# Plan\n## M1 - Basics\n### O1 - Explain\n'
+        (self.training / 'blueprint.md').write_bytes(plan)
+        session = {'schema': 1, 'id': 'training', 'title': 'Synthetic Training Studio',
+                   'levels': [], 'sizing': {}, 'stage': 'blueprint', 'settings': {
+                       'deck_target': None, 'brand': None, 'brief_kind': 'product', 'stages': []},
+                   'unavailable': {}, 'pins': {}, 'exports': {}, 'decisions': [], 'events': [],
+                   'artifacts': {'blueprint': {'file': 'blueprint.md',
+                                               'sha256': migration.digest(plan), 'built_from': {}}}}
+        self.run = {'schema': 1, 'agent': 'test', 'steps': {}, 'limits': {}, 'answers': {},
+                    'copies': {}, 'deck': {}, 'driver': None, 'halt': None}
+        raw_session, raw_run = json.dumps(session).encode(), json.dumps(self.run).encode()
+        origin = migration.receipt(raw_session, raw_run, 'training', 'tm1.' + 'A' * 43,
+                                   [migration.SESSION, migration.RUN, 'blueprint.md'], ['blueprint'])
+        desk_run = {**self.run, 'flow': 'desk', 'execution': 'conversation',
+                    'conversation_scope': ['part'], 'migration_targets': ['blueprint'],
+                    'unfinished_migration': True}
+        for name, data in ((migration.SESSION, raw_session), (migration.RUN, raw_run),
+                           (migration.ORIGIN, json.dumps(origin).encode()),
+                           (migration.DESK_SESSION, json.dumps(
+                               {'origin': origin, 'record': {**session, 'flow': 'desk'}}).encode()),
+                           (migration.DESK_RUN, json.dumps(
+                               {'origin': origin, 'record': desk_run}).encode())):
+            (self.training / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.training / name).write_bytes(data)
+        for number in range(4):
+            (self.repo / f'notes/folder-{number}').mkdir(parents=True)
+
+    def opened(self):
+        """One pass: what it answered, and how often it opened each file."""
+        from collections import Counter
+        opens, real = Counter(), Path.open
+
+        def tracked(path, *args, **kwargs):
+            opens[path.relative_to(self.repo).as_posix()] += 1
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(Path, 'open', tracked):
+            return worker_in_progress(self.repo), opens
+
+    def test_a_pass_opens_each_record_once_and_answers_as_before(self):
+        busy, opens = self.opened()
+        self.assertFalse(busy)
+        self.assertEqual({name: times for name, times in opens.items() if times != 1}, {})
+        # Each of these was opened three or four times in a pass before.
+        for name in ('decks/deck/run.json', 'decks/deck/desk/migration.json',
+                     'trainings/training/.training-studio/run.json',
+                     'trainings/training/.training-studio/session.json'):
+            self.assertEqual(opens[name], 1, name)
+        # A file that is not there is asked for once too.
+        self.assertEqual(opens['notes/folder-0/.training-studio/run.json'], 1)
+
+    def test_nothing_read_is_kept_from_one_pass_to_the_next(self):
+        from studio_core import training_migration as migration
+        self.assertFalse(worker_in_progress(self.repo))
+        chain = {'id': 'a' * 24, 'level': None, 'status': 'working', 'blocked': []}
+        record = self.training / migration.RUN
+        whole = record.read_bytes()
+        record.write_text(json.dumps({**self.run, 'drafts': {'update_chain': chain}}))
+        self.assertTrue(worker_in_progress(self.repo))
+        record.write_bytes(whole)
+        self.assertFalse(worker_in_progress(self.repo))
+        marker = self.deck / 'work/nested/kept/work/step.lock'
+        marker.parent.mkdir()
+        marker.write_text('left by an interrupted worker')
+        self.assertFalse(worker_in_progress(self.repo), 'a recognised deck\'s cache is not walked for it')
+        (self.repo / 'notes/folder-1/work').mkdir()
+        (self.repo / 'notes/folder-1/work/step.lock').write_text('drawing')
+        self.assertTrue(worker_in_progress(self.repo))
+
+    def test_one_folders_record_is_never_another_folders_answer(self):
+        # The same names in two folders, read in one pass: each folder's own record counts.
+        from studio_core import training_migration as migration
+        other = self.repo / 'trainings/zz-other' / migration.RUN
+        other.parent.mkdir(parents=True)
+        chain = {'id': 'a' * 24, 'level': None, 'status': 'done', 'blocked': []}
+        other.write_text(json.dumps({'schema': 1, 'steps': {}, 'drafts': {'update_chain': chain}}))
+        self.assertFalse(worker_in_progress(self.repo))
+        other.write_text(json.dumps({'schema': 1, 'steps': {},
+                                     'drafts': {'update_chain': {**chain, 'status': 'working'}}}))
+        self.assertTrue(worker_in_progress(self.repo))
+
+    def test_a_saved_dependency_that_is_damaged_or_cannot_be_opened_is_refused_as_before(self):
+        import os
+        outline = self.deck / 'outline.json'
+        whole = outline.read_bytes()
+        refusal = sync_guard.unchecked('decks/deck', sync_guard.PRESENTATION_MIGRATION)
+        outline.write_text('{"version": 2}')
+        with self.assertRaises(ValueError) as caught:
+            worker_in_progress(self.repo)
+        self.assertEqual(str(caught.exception), refusal)
+        outline.write_bytes(whole)
+        if not (hasattr(os, 'geteuid') and os.geteuid() == 0):   # the administrator opens anything
+            outline.chmod(0)
+            self.addCleanup(outline.chmod, 0o600)
+            with self.assertRaises(ValueError) as caught:
+                worker_in_progress(self.repo)
+            self.assertEqual(str(caught.exception), refusal)
+            outline.chmod(0o600)
+        self.assertFalse(worker_in_progress(self.repo))
+        (self.training / 'blueprint.md').write_bytes(b'changed since it was opened on the desk')
+        with self.assertRaises(ValueError) as caught:
+            worker_in_progress(self.repo)
+        self.assertEqual(str(caught.exception),
+                         sync_guard.unchecked('trainings/training', sync_guard.TRAINING_MIGRATION))
+
+
 class BlogTeamMigrationTests(unittest.TestCase):
     """A Blog Studio blog moved to the desk in a team repository holds the team's run.json
     driver record beside its own desk/migration.json. The records say whose they are, so it

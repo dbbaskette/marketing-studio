@@ -12,9 +12,12 @@ MAX_FOLDERS = 100
 MAX_SHOWN = 12
 
 
-def listing(identifier):
+def listing(identifier, remembered=workspaces.UNREAD):
+    """A studio's saved work. `remembered` is its workspace record
+    (workspaces.remembered) when the caller has just read it."""
     started = time.monotonic()
-    remembered = workspaces.remembered(identifier)
+    if remembered is workspaces.UNREAD:
+        remembered = workspaces.remembered(identifier)
     if not remembered:
         data = workspaces.data_root(identifier)
         configured = (data / 'workspace.json').exists() or identifier == 'blog' and (data / 'page.json').exists()
@@ -73,11 +76,12 @@ def _seen(path):
     return (found.st_ino, found.st_mtime_ns, found.st_size)
 
 
-def freshness(identifier):
+def freshness(identifier, remembered=workspaces.UNREAD):
     """What a cached listing was made from: the studio's workspace record and a few
     stats. No folder is listed and no saved work is read."""
     data = workspaces.data_root(identifier)
-    remembered = workspaces.remembered(identifier)
+    if remembered is workspaces.UNREAD:
+        remembered = workspaces.remembered(identifier)
     key = [str(data), _seen(data / 'workspace.json'), _seen(data / 'page.json'),
            _seen(data / 'intake-drafts'), remembered and remembered.get('root')]
     if remembered:
@@ -88,15 +92,18 @@ def freshness(identifier):
     return tuple(key)
 
 
-def cached(identifier, fresh=False):
-    key = freshness(identifier)
+def cached(identifier, fresh=False, remembered=workspaces.UNREAD):
+    # The workspace record is read once, for the key and for the listing made from it.
+    if remembered is workspaces.UNREAD:
+        remembered = workspaces.remembered(identifier)
+    key = freshness(identifier, remembered)
     now = time.monotonic()
     with _keeping:
         kept = _kept.get(identifier)
         begun = next(_begun)   # taken before listing: a later listing has a larger number
     if not fresh and kept and kept[0] == key and now - kept[1] < FRESH_SECONDS:
         return kept[2]
-    found = listing(identifier)
+    found = listing(identifier, remembered)
     with _keeping:
         # A listing begun before the one kept never replaces it: a slow read that started
         # before a change must not stand in for a fresh one made after it.
@@ -106,8 +113,12 @@ def cached(identifier, fresh=False):
     return found
 
 
-def snapshot(studios, fresh=False):
-    return {row['id']:cached(row['id'], fresh) for row in studios if row.get('installed')}
+def snapshot(studios, fresh=False, remembered=None):
+    """Every installed studio's saved work. `remembered` is {studio: its workspace record}
+    for the studios whose record the caller has just read; any other is read here."""
+    known = remembered or {}
+    return {row['id']:cached(row['id'], fresh, known.get(row['id'], workspaces.UNREAD))
+            for row in studios if row.get('installed')}
 
 
 def link(identifier, ident, base):

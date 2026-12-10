@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -826,8 +827,8 @@ class DoingEachJobOnceTests(LibraryCase):
         made = self.made()
         for name in ('one.txt', 'two.txt'):
             made.add_upload(name, b'words in ' + name.encode())
-        made.catalog()      # rebuilt and written, so this process holds nothing of it yet
-        made.catalog()      # read and parsed once
+        made.catalog()      # rebuilt and written: this process keeps what it wrote
+        made.catalog()
         patcher, reads = self.catalog_reads()
         with patcher:
             first = made.catalog()
@@ -927,6 +928,315 @@ class DoingEachJobOnceTests(LibraryCase):
         store._TIDIED[str(made.root)] -= store.STALE    # the interval has passed
         made.add_upload('three.txt', b'third words')
         self.assertFalse(second.exists())
+
+
+def later(seconds=60):
+    """As if this many seconds had passed: whatever is on disk has been left alone that long,
+    so what is read of it may be kept (store.SETTLE). Files keep their real times. Fewer
+    than none, and nothing on disk has been left alone yet."""
+    real = store.time.time_ns
+    return mock.patch.object(store.time, 'time_ns', lambda: real() + seconds * 1_000_000_000)
+
+
+def forget():
+    """Drop what this process keeps of any library: the next answer is a first reading."""
+    with store._REMEMBERING:
+        store._CATALOGS.clear()
+        store._HEADS.clear()
+
+
+class Counted:
+    """What the library does while this is open, counted and never timed: folders listed,
+    records read (by file name), files written whole (by file name) and index rows built."""
+
+    def __enter__(self):
+        self.listed, self.read, self.written, self.built = [], [], [], []
+        scandir, read, write, entry = os.scandir, store._json, store._atomic, store.Library._entry
+
+        def listing(path='.'):
+            self.listed.append(Path(path).name)
+            return scandir(path)
+
+        def reading(path, *args, **kwargs):
+            self.read.append(Path(path).name)
+            return read(path, *args, **kwargs)
+
+        def writing(path, data):
+            self.written.append(Path(path).name)
+            return write(path, data)
+
+        def building(found, ident):
+            self.built.append(ident)
+            return entry(found, ident)
+        self.patches = [mock.patch.object(store.os, 'scandir', listing),
+                        mock.patch.object(store, '_json', reading),
+                        mock.patch.object(store, '_atomic', writing),
+                        mock.patch.object(store.Library, '_entry', building)]
+        for patch in self.patches:
+            patch.start()
+        return self
+
+    def __exit__(self, *exc):
+        for patch in self.patches:
+            patch.stop()
+
+
+class UnchangedLibraryTests(LibraryCase):
+    """An unchanged library is not listed, opened or parsed again (#565), and whatever
+    changes behind this process's back is still seen: by another Library on the same folder,
+    by another process, or by hand."""
+
+    def setUp(self):
+        super().setUp()
+        self.kept = self.made()
+        self.rows = [self.kept.add_upload(f'notes-{n}.txt', f'words of {n}'.encode()) for n in range(4)]
+        self.kept.retain('blog:one', 'blog', 'blog', 'One', 'First words')
+        self.kept.retain('blog:one', 'blog', 'blog', 'One', 'Second words')
+        self.kept.hide(self.rows[0]['id'])
+        self.one = self.kept.keyed(['blog:one'])['blog:one']['id']
+
+    def everything(self, found=None):
+        return (found or self.kept).catalog(limit=50, hidden=True, summary=True)
+
+    def cold(self):
+        """What a process that has read nothing yet answers."""
+        forget()
+        return self.everything()
+
+    def folder(self, ident):
+        return self.kept.root / 'documents' / ident
+
+    def test_an_unchanged_library_is_answered_from_one_listing_and_no_file(self):
+        expected = self.cold()
+        with later(-60), Counted() as young:
+            self.assertEqual(self.everything(), expected)
+        # Not yet left alone: each document is still listed, as it always was, and nothing is kept.
+        self.assertEqual(len(young.listed), 1 + 5)
+        self.assertEqual(store._HEADS[str(self.kept.root)], {})
+        with later():
+            self.assertEqual(self.everything(), expected)       # read once more, and kept
+            with Counted() as warm:
+                self.assertEqual(self.everything(), expected)
+                self.assertEqual(self.everything(library.opened()), expected)   # another request
+                self.assertEqual(self.kept.matching(), library.opened().matching())
+            self.assertEqual(len(store._HEADS[str(self.kept.root)]), 5)
+        self.assertEqual(warm.listed, ['documents'] * 4, 'a document was listed again')
+        self.assertEqual((warm.read, warm.written, warm.built), ([], [], []))
+        self.assertEqual(self.cold(), expected)
+
+    def test_the_catalog_a_build_wrote_is_kept_and_not_read_back(self):
+        self.kept.add_upload('more.txt', b'more words')
+        with Counted() as build:
+            first = self.everything()
+        self.assertEqual((build.written, len(build.built)), (['catalog.json'], 6))
+        with Counted() as again:
+            self.assertEqual(self.everything(), first)
+            self.assertEqual(self.everything(library.opened()), first)
+        self.assertEqual((again.written, again.built), ([], []))
+        self.assertNotIn('catalog.json', again.read, 'the catalog.json this process wrote was read back')
+        # What is kept is what the file holds: a process that reads it answers the same.
+        held = store._CATALOGS[str(self.kept.root)][1]
+        self.assertEqual(held, json.loads((self.kept._state() / 'catalog.json').read_text()))
+        with Counted() as cold:
+            self.assertEqual(self.cold(), first)
+        self.assertEqual((cold.read.count('catalog.json'), cold.built), (1, []))
+
+    def test_what_another_library_on_the_same_folder_changes_is_seen(self):
+        with later():
+            before = self.everything()
+            self.assertEqual(self.everything(), before)
+            other = library.opened()
+            other.retain('blog:one', 'blog', 'blog', 'One', 'Third words')          # a revision
+            found = {row['id']: row for row in self.everything()['items']}
+            self.assertEqual(found[self.one]['revision'], 3)
+            other.retain('blog:two', 'blog', 'blog', 'Two', 'Words of two')         # a document
+            self.assertEqual(self.everything()['total'], before['total'] + 1)
+            other.hide(self.rows[1]['id'])                                          # a removal
+            self.assertEqual(self.everything()['hidden'], 2)
+            self.assertNotIn(self.rows[1]['id'], {row['id'] for row in self.kept.catalog(limit=50)['items']})
+            other.hide(self.rows[1]['id'], False)                                   # and a restore
+            other.hide(self.rows[0]['id'], False)
+            self.assertEqual(self.everything()['hidden'], 0)
+            with Counted() as warm:
+                found = self.everything()
+            self.assertEqual((warm.listed, warm.read), (['documents'], []))
+        self.assertEqual(self.cold(), found)
+
+    def test_what_another_process_changes_is_seen(self):
+        code = ('import sys; sys.path.insert(0, sys.argv[1]);'
+                'from studio_core import document_library as l;'
+                'lib = l.opened();'
+                'lib.retain("blog:one", "blog", "blog", "One", "From a studio");'
+                'lib.retain("blog:other", "blog", "blog", "Other", "Also from a studio");'
+                'lib.hide(sys.argv[2])')
+        with later():
+            before = self.everything()
+            with Counted() as warm:
+                self.assertEqual(self.everything(), before)
+            self.assertEqual(warm.listed, ['documents'])
+            done = subprocess.run([sys.executable, '-c', code, str(ROOT / 'core'), self.rows[2]['id']],
+                                  env={**os.environ}, capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            found = self.everything()
+        rows = {row['id']: row for row in found['items']}
+        self.assertEqual((rows[self.one]['revision'], found['total'], found['hidden']),
+                         (3, before['total'] + 1, 2))
+        self.assertTrue(rows[self.rows[2]['id']]['hidden'])
+        self.assertIn('Other', {row['title'] for row in found['items']})
+        self.assertEqual(self.cold(), found)
+
+    def test_what_is_changed_by_hand_is_seen(self):
+        with later():
+            before = self.everything()
+            self.assertEqual(self.everything(), before)
+            # A document's own record, written where there was none, then changed in place.
+            record = self.folder(self.rows[1]['id']) / 'document.json'
+            record.write_text(json.dumps({'schema': 1, 'id': self.rows[1]['id'], 'hidden': True}))
+            self.assertEqual(self.everything()['hidden'], 2)
+            record.write_text(json.dumps({'schema': 1, 'id': self.rows[1]['id'], 'hidden': False}))
+            self.assertEqual(self.everything()['hidden'], 1)
+            record.unlink()
+            self.assertEqual(self.everything()['hidden'], 1)
+            # A revision taken away, and one put there under a number the library would not give.
+            shutil.rmtree(self.folder(self.one) / 'revisions' / '2')
+            rows = {row['id']: row for row in self.everything()['items']}
+            self.assertEqual(rows[self.one]['revision'], 1)
+            copied = self.folder(self.one) / 'revisions' / '7'
+            shutil.copytree(self.folder(self.one) / 'revisions' / '1', copied)
+            (copied / 'revision.json').write_text(json.dumps(
+                {**json.loads((copied / 'revision.json').read_text()), 'revision': 7, 'title': 'Put there by hand'}))
+            rows = {row['id']: row for row in self.everything()['items']}
+            self.assertEqual((rows[self.one]['revision'], rows[self.one]['title']), (7, 'Put there by hand'))
+            # A whole document taken away, and the index itself.
+            shutil.rmtree(self.folder(self.rows[3]['id']))
+            self.assertEqual(self.everything()['total'], before['total'] - 1)
+            (self.kept._state() / 'catalog.json').unlink()
+            found = self.everything()
+            with Counted() as warm:
+                self.assertEqual(self.everything(), found)
+            self.assertEqual((warm.listed, warm.read), (['documents'], []))
+        self.assertEqual(self.cold(), found)
+
+    def test_a_change_straight_after_a_reading_that_keeps_size_and_time_is_seen(self):
+        # A disk that records a time only every other second, and nothing finer: it could
+        # not tell this change from no change, so nothing read of a file this young is kept.
+        real = store._mark
+
+        def coarse(path):
+            mark = real(path)
+            return mark and (*mark[:-2], *(when - when % 2_000_000_000 for when in mark[-2:]))
+        record = self.folder(self.rows[1]['id']) / 'document.json'
+        record.write_text(json.dumps({'schema': 1, 'id': self.rows[1]['id'], 'hidden': False}))
+        seen = record.stat()
+        with mock.patch.object(store, '_mark', coarse):
+            self.assertEqual(self.everything()['hidden'], 1)
+            with open(record, 'r+') as stream:      # in place, and one space longer to be as long
+                stream.write(json.dumps({'schema': 1, 'id': self.rows[1]['id'], 'hidden': True}) + ' ')
+            os.utime(record, ns=(seen.st_atime_ns, seen.st_mtime_ns))
+            self.assertEqual((record.stat().st_size, record.stat().st_mtime_ns),
+                             (seen.st_size, seen.st_mtime_ns))
+            self.assertEqual(self.everything()['hidden'], 2)
+
+    def test_keyed_and_uploaded_together_are_what_each_gives_from_one_reading(self):
+        self.kept.add_upload('kept.txt', b'kept words', studio='blog')
+        self.kept.add_upload('deck.txt', b'deck words', studio='presentation')
+        keys, studios = ['blog:one', 'blog:missing'], ['blog', 'presentation', 'training']
+        expected = (self.kept.keyed(keys), {studio: self.kept.uploaded(studio) for studio in studios})
+        self.assertEqual((len(expected[0]), len(expected[1]['blog']), len(expected[1]['training'])), (1, 1, 0))
+        with mock.patch.object(store.Library, '_index', autospec=True,
+                               side_effect=store.Library._index) as index:
+            self.assertEqual(self.kept.held(keys, studios), expected)
+        self.assertEqual(index.call_count, 1)
+
+
+class BatchTests(LibraryCase):
+    """Several writes in one batch (Add existing work to library) build the search index
+    once, afterwards (#565), keep exactly what the same writes keep one at a time, and still
+    see what anyone else changes in between."""
+
+    WORKS = [(f'blog:post-{n}', f'Post {n}', f'# Post {n}\n\nWords of {n}.\n') for n in range(6)]
+
+    def setUp(self):
+        super().setUp()
+        self.kept = self.made()
+        for n in range(8):
+            self.kept.add_upload(f'notes-{n}.txt', f'words of {n}'.encode())
+        self.kept.catalog()
+
+    def add(self, found, work):
+        key, title, text = work
+        return found.adopt(key, 'blog', 'blog', 'imported', title, text=text)
+
+    def test_a_batch_reads_each_document_it_writes_and_builds_the_index_once_afterwards(self):
+        with later(), Counted() as batch:
+            with self.kept.batch():
+                kept = [self.add(self.kept, work) for work in self.WORKS]
+                within = self.kept._index()
+        self.assertEqual([one['changed'] for one in kept], [True] * 6)
+        self.assertEqual(batch.written.count('catalog.json'), 0)
+        self.assertEqual(batch.built, [one['document'] for one in kept])
+        self.assertLessEqual(batch.read.count('revision.json'), 2 * 6)
+        # The index the batch kept is the one a whole build from the records gives.
+        with Counted() as after:
+            whole = self.kept._index()
+            self.kept.catalog()
+            library.opened().catalog()
+        self.assertEqual(within, whole)
+        self.assertEqual((after.written, len(after.built)), (['catalog.json'], 14))
+        self.assertEqual(json.loads((self.kept._state() / 'catalog.json').read_text())['entries'], whole)
+
+    def test_a_batch_keeps_what_the_same_writes_keep_one_at_a_time(self):
+        def shape(found):
+            return sorted(({key: value for key, value in row.items()
+                            if key not in ('id', 'created_at', 'updated_at')}
+                           for row in found.catalog(limit=50, hidden=True)['items']), key=json.dumps)
+        with self.kept.batch():
+            for work in self.WORKS:
+                self.add(self.kept, work)
+            again = self.add(self.kept, self.WORKS[0])                       # the same again
+            revised = self.add(self.kept, ('blog:post-1', 'Post 1', 'Other words.\n'))
+            self.kept.hide(revised['document'])
+        self.assertEqual((again['changed'], again['revision'], revised['revision']), (False, 1, 2))
+        other = store.Library(self.base / 'one-at-a-time')
+        store._make(other.root)
+        for n in range(8):
+            other.add_upload(f'notes-{n}.txt', f'words of {n}'.encode())
+        for work in self.WORKS:
+            self.add(other, work)
+        other.hide(self.add(other, ('blog:post-1', 'Post 1', 'Other words.\n'))['document'])
+        self.assertEqual(shape(self.kept), shape(other))
+        self.assertEqual(self.kept.summary(), {'hidden': 1, 'imported': True})
+
+    def test_what_anyone_else_changes_during_a_batch_is_seen_by_it(self):
+        first, second, third = self.WORKS[:3]
+        with later(), self.kept.batch():
+            kept = self.add(self.kept, first)
+            other = library.opened()
+            # Another studio keeps the next one first: the batch finds it, and adds nothing.
+            theirs = self.add(other, second)
+            ours = self.add(self.kept, second)
+            self.assertEqual((ours['document'], ours['changed']), (theirs['document'], False))
+            # It revises one the batch wrote: adding the first text again is a third revision.
+            other.adopt(first[0], 'blog', 'blog', 'imported', first[1], text='Their words.\n')
+            self.assertEqual(self.add(self.kept, first)['revision'], 3)
+            # A document is hidden by hand, and another process keeps one more.
+            (self.kept.root / 'documents' / kept['document'] / 'document.json').write_text(json.dumps(
+                {'schema': 1, 'id': kept['document'], 'hidden': True}))
+            code = ('import sys; sys.path.insert(0, sys.argv[1]);'
+                    'from studio_core import document_library as l;'
+                    'l.opened().retain("blog:other", "blog", "blog", "Other", "From a studio")')
+            done = subprocess.run([sys.executable, '-c', code, str(ROOT / 'core')], env={**os.environ},
+                                  capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.add(self.kept, third)
+            held = self.kept.keyed([first[0], second[0], third[0], 'blog:other'])
+            within = self.kept._index()
+        self.assertEqual(sorted(held), sorted([first[0], second[0], third[0], 'blog:other']))
+        self.assertTrue(held[first[0]]['hidden'])
+        self.assertIsNone(self.kept._batch)
+        forget()
+        self.assertEqual(within, self.kept._index())
+        self.assertEqual(self.kept.catalog(limit=50, hidden=True)['total'], 8 + 4)
 
 
 if __name__ == '__main__':

@@ -73,7 +73,8 @@ PRODUCT = globals().get('PRODUCT', 'the studio')
 SHARED = (('Library', 'Application Support'), ('.local', 'share'))  # an installer's folder
 SKILLS = (('.claude', 'skills'), ('.agents', 'skills'), ('.cursor', 'skills'))
 GROUPS = hasattr(os, 'killpg')   # elsewhere only the command itself can be ended
-TICK = 0.05     # seconds between looks at whether a command should be ended
+TICK = 0.05     # seconds before the first look at whether a command should be ended
+SLOWEST = 0.2   # seconds between looks at one that has run a while: how long a Stop may wait
 GRACE = 2       # seconds to read what is left once a command has been ended
 QUICK = 30      # seconds a quick, read-only question (`ask`) has to answer
 OUTPUT = 32_000_000     # bytes a command run by `run_command` may print before it is ended
@@ -216,6 +217,18 @@ def _dismiss(watcher: subprocess.Popen | None) -> None:
             watcher.stdin.close()
 
 
+def _pauses():
+    """Seconds to wait before each look at a running command: TICK at first, so a quick
+    command costs no more than it did, then twice as long each time up to SLOWEST. A
+    command that closes its output as it ends, or whose reader fails, is seen at once
+    whatever the wait. Stop, the time limit and a command that ended while something it
+    started still holds its output wait for the next look."""
+    pause = TICK
+    while True:
+        yield pause
+        pause = min(pause * 2, SLOWEST)
+
+
 def supervise(command: list[str], cwd: Path | None, env: dict | None, stdin: str,
               seconds: float, errors, each, stop: threading.Event | None = None,
               watch: bool = True, piece: int | None = None) -> tuple[int, bool]:
@@ -280,18 +293,21 @@ def supervise(command: list[str], cwd: Path | None, env: dict | None, stdin: str
     writer.start()
     reader.start()
     limit, late = (None if seconds is None else time.monotonic() + seconds), False
+    pauses = _pauses()
     try:
         while process.poll() is None and not failed:
             if stop is not None and stop.is_set():
                 break
-            if limit is not None and time.monotonic() >= limit:
+            left = None if limit is None else limit - time.monotonic()
+            if left is not None and left <= 0:
                 late = True
                 break
+            pause = next(pauses) if left is None else min(next(pauses), left)
             if reader.is_alive():
-                reader.join(TICK)
-            else:
+                reader.join(pause)      # over at once when it has read the last, or failed
+            elif not failed:
                 with contextlib.suppress(subprocess.TimeoutExpired):
-                    process.wait(TICK)
+                    process.wait(pause)
     finally:
         kill()
         reader.join(GRACE)   # a process that left the group may still hold the output

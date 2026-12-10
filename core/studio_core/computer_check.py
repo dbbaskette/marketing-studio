@@ -2,7 +2,8 @@
 for those studios.
 
 It asks each tool for its version, asks one for its sign-in, and opens a connection to each
-assistant's service to see that this network lets it through. It runs only the commands
+assistant's service to see that this network lets it through; the service of an assistant
+that is not installed is not tried. It runs only the commands
 listed here and never starts an agent. Nothing a command prints about a sign-in is repeated.
 
 Each studio's scripts/computer.py is a facade: it calls `for_product` with its full product
@@ -16,7 +17,7 @@ import re
 import socket
 import ssl
 import subprocess
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -35,6 +36,11 @@ COMMANDS = {
     'pandoc': ('pandoc', '--version'),
 }
 SERVICE = {'claude': 'api.anthropic.com', 'codex': 'chatgpt.com', 'codex-key': 'api.openai.com'}
+# The services tried for each assistant, and only for one that is installed. One that is not
+# found is reported as missing whatever its service would have said, so nothing is opened for
+# it: on a network that lets nothing through, each connection waits TIMEOUT seconds. (Its
+# other commands need no such care: a command that is not there fails at once.)
+REACHED = {'claude': ('claude',), 'codex': ('codex', 'codex-key')}
 SKILL_FOLDERS = {'Claude Code': ('.claude', 'skills'), 'Codex': ('.agents', 'skills')}
 NODE_NEEDED = 20
 VERSION = re.compile(r'\d+(?:\.\d+)+')
@@ -158,7 +164,12 @@ def check(home: Path | None = None, google: bool = False) -> dict:
     home = home or Path.home()
     with ThreadPoolExecutor(max_workers=8) as pool:
         ran = {key: pool.submit(run, command) for key, command in COMMANDS.items()}
-        reached = {key: pool.submit(reach, host) for key, host in SERVICE.items()}
+        # Each assistant's services are tried as soon as it has answered, beside the rest.
+        answered, reached = {ran[key]: key for key in REACHED}, {}
+        for done in as_completed(answered):
+            if done.result()['found']:
+                reached.update({name: pool.submit(reach, SERVICE[name])
+                                for name in REACHED[answered[done]]})
         ran = {key: pending.result() for key, pending in ran.items()}
         reached = {key: pending.result() for key, pending in reached.items()}
     codex_in = ran['codex-sign-in'] if ran['codex']['found'] else None
@@ -170,9 +181,9 @@ def check(home: Path | None = None, google: bool = False) -> dict:
     if node['found'] and node['ok'] and major.isdigit() and int(major) < NODE_NEEDED:
         node = {**node, 'ok': False}
     items = [
-        assistant('claude', 'Claude Code', ran['claude'], None, reached['claude'],
+        assistant('claude', 'Claude Code', ran['claude'], None, reached.get('claude'),
                   SERVICE['claude'], 'run `claude` in a terminal and follow its sign-in'),
-        assistant('codex', 'Codex', ran['codex'], codex_in, reached[codex_host],
+        assistant('codex', 'Codex', ran['codex'], codex_in, reached.get(codex_host),
                   SERVICE[codex_host], 'run `codex login` in a terminal'),
         tool('node', 'Node', node, f'Install Node {NODE_NEEDED} or newer. The research and '
              'slide skills run on it.'),
