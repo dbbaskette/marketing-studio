@@ -10,6 +10,9 @@ import secrets
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
+from collections import OrderedDict
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -107,10 +110,48 @@ class WorkspaceError(Exception):
 
 # --- files and the session record -------------------------------------------
 
+# A file's hash is kept while the file is the same one, unchanged: the same place, device,
+# inode, size and both change times. One page of the desk asks for the same hash many times.
+HASHES_KEPT = 4096
+# A file changed this recently is hashed each time: a coarse clock can give a second write
+# of the same size the same times as the first, and its hash decides what an approval is for.
+HASH_SETTLED_NS = 2_000_000_000
+_hashes: OrderedDict[tuple, str] = OrderedDict()
+_hashes_lock = threading.Lock()
+_clock_ns = time.time_ns
+
+
+def _stamp(found: os.stat_result) -> tuple:
+    return (found.st_dev, found.st_ino, found.st_size, found.st_mtime_ns, found.st_ctime_ns)
+
+
+def _hash_read(path: Path) -> tuple[str, tuple, tuple]:
+    """Read and hash a file: its hash, and what it was before and after the reading."""
+    with open(path, 'rb') as stream:
+        before = _stamp(os.fstat(stream.fileno()))
+        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+        after = _stamp(os.fstat(stream.fileno()))
+    return digest, before, after
+
+
 def sha256_file(path: Path) -> str | None:
     if not path.is_file():
         return None
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    key = (os.path.realpath(path), *_stamp(os.stat(path)))
+    with _hashes_lock:
+        kept = _hashes.get(key)
+    if kept is not None:
+        return kept
+    digest, before, after = _hash_read(path)
+    # Kept only for the file that was asked about, not changed while it was read, and last
+    # changed long enough ago, by a clock that is not behind the file's own times.
+    settled = _clock_ns() - max(after[3], after[4])
+    if before == after == key[1:] and settled >= HASH_SETTLED_NS:
+        with _hashes_lock:
+            _hashes[key] = digest
+            while len(_hashes) > HASHES_KEPT:
+                _hashes.popitem(last=False)
+    return digest
 
 
 def write_atomic(path: Path, data: bytes) -> None:
@@ -816,11 +857,13 @@ def statuses(root: Path, session: dict) -> dict[str, str]:
     return known
 
 
-def person_statuses(root: Path, session: dict) -> dict[str, str]:
+def person_statuses(root: Path, session: dict, known: dict[str, str] | None = None
+                    ) -> dict[str, str]:
     """Status of every artifact as the person sees it. On the desk a plan or material the desk
     accepted on its way through is still a draft until the person marks it ready; a training
-    not on the desk reads its statuses as they are."""
-    known = statuses(root, session)
+    not on the desk reads its statuses as they are. `known` is what `statuses` just gave for
+    this session, to save computing it again; it is not changed."""
+    known = statuses(root, session) if known is None else dict(known)
     if not on_desk(session):
         return known
     ready = session.get('desk_ready') or {}

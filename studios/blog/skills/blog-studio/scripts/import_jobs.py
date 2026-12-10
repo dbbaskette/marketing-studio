@@ -65,6 +65,11 @@ _HELD = threading.Lock()  # Guards reading and writing a job's file between thre
 _RUNNING = set()  # The ids of jobs with a thread in this process.
 _ROOTS = {}  # id -> the workspace it runs in, kept when the page switches to another one.
 _CURRENT = [None]  # The id of the job holding _ONE.
+# A poll prunes a workspace's finished jobs at most this often: the page polls a job every
+# 600 ms to 2 s, and a prune reads every tool job's file. The first poll of a workspace in
+# this process always prunes, and so does every start and recovery.
+PRUNE_EVERY = 60
+_PRUNED = {}  # workspace -> when (time.time) a poll last pruned it.
 
 
 def running(ident):
@@ -99,6 +104,22 @@ def prune(root, everything=False):
             if everything or now - float(job.get('ended') or 0) >= KEEP:
                 target.unlink(missing_ok=True)
                 _ROOTS.pop(job.get('id'), None)
+
+
+def _prune_due(root):
+    """Prune for a poll, unless a poll pruned this workspace in the last PRUNE_EVERY seconds.
+    A job is kept KEEP seconds after it ends, so one deleted up to a minute later is still
+    deleted; the page stops polling a job once it has read its end."""
+    key, now = str(root), time.time()
+    with _HELD:
+        last = _PRUNED.get(key)
+        if last is not None and 0 <= now - last < PRUNE_EVERY:  # A clock set back prunes.
+            return
+        _PRUNED[key] = now  # Marked first: polls arriving meanwhile do not prune as well.
+    try:
+        prune(root)
+    except OSError:
+        pass
 
 
 def interrupted(root, ident):
@@ -341,10 +362,7 @@ def view(root, ident):
     """The job as the page polls it, or None when it is not an import (another tool job).
     It is read in the workspace it runs in, even after the page switched to another."""
     root = _where(root, ident)
-    try:
-        prune(root)
-    except OSError:
-        pass
+    _prune_due(root)
     try:
         job = _read(root, ident)
     except (ValueError, OSError):

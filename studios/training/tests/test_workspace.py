@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -35,6 +36,135 @@ class LevelCase(TrainingCase):
         chain = ('blueprint', 'document', 'brief')
         for level in levels:
             self.approved(*(f'{base}@{level}' for base in chain[:chain.index(last) + 1]))
+
+
+class HashCacheTests(unittest.TestCase):
+    """`sha256_file` keeps a hash only while the file is the same one, unchanged (GitHub issue
+    #566). A hash decides what an approval is for, so a changed file never keeps an old one.
+    Reads are counted; nothing here is timed."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.file = Path(folder.name) / 'document.md'
+        self.file.write_bytes(b'first words')
+        workspace._hashes.clear()
+        self.addCleanup(workspace._hashes.clear)
+        self.reads = []
+        real = workspace._hash_read
+
+        def counted(path):
+            self.reads.append(Path(path).name)
+            return real(path)
+        patcher = mock.patch.object(workspace, '_hash_read', counted)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def later(self, seconds: int = 3600):
+        """The clock as it will be once the files written so far have settled."""
+        at = workspace.time.time_ns() + seconds * 1_000_000_000
+        return mock.patch.object(workspace, '_clock_ns', lambda: at)
+
+    @staticmethod
+    def of(data: bytes) -> str:
+        return hashlib.sha256(data).hexdigest()
+
+    def in_place(self, data: bytes) -> None:
+        """Write over the file where it is: the same inode and, here, the same size."""
+        with open(self.file, 'r+b') as stream:
+            stream.write(data)
+
+    def test_a_settled_file_is_read_once(self):
+        with self.later():
+            found = [workspace.sha256_file(self.file) for _ in range(5)]
+            # Another way to name the same file is the same file.
+            found.append(workspace.sha256_file(self.file.parent / '.' / self.file.name))
+        self.assertEqual(found, [self.of(b'first words')] * 6)
+        self.assertEqual(self.reads, ['document.md'])
+
+    def test_what_is_not_a_file_has_no_hash_and_is_not_kept(self):
+        self.assertIsNone(workspace.sha256_file(self.file.parent / 'missing.md'))
+        self.assertIsNone(workspace.sha256_file(self.file.parent))
+        self.assertEqual((self.reads, len(workspace._hashes)), ([], 0))
+
+    def test_a_same_size_rewrite_right_after_the_first_hash_gives_a_new_hash(self):
+        # The real clock: the file was written a moment ago, so its hash is not kept at all.
+        self.assertEqual(workspace.sha256_file(self.file), self.of(b'first words'))
+        self.assertEqual(len(workspace._hashes), 0)
+        before = self.file.stat()
+        self.in_place(b'other words')
+        # As a coarse clock would leave it: the same size and the same modification time.
+        os.utime(self.file, ns=(before.st_atime_ns, before.st_mtime_ns))
+        after = self.file.stat()
+        self.assertEqual((after.st_ino, after.st_size, after.st_mtime_ns),
+                         (before.st_ino, before.st_size, before.st_mtime_ns))
+        self.assertEqual(workspace.sha256_file(self.file), self.of(b'other words'))
+        self.assertEqual(self.reads, ['document.md'] * 2)
+
+    def test_a_hash_is_kept_only_once_the_file_has_settled(self):
+        changed = max(self.file.stat().st_mtime_ns, self.file.stat().st_ctime_ns)
+        for since, kept in ((-5_000_000_000, 0), (0, 0), (workspace.HASH_SETTLED_NS - 1, 0),
+                            (workspace.HASH_SETTLED_NS, 1)):
+            with self.subTest(since=since), \
+                    mock.patch.object(workspace, '_clock_ns', lambda: changed + since):
+                self.assertEqual(workspace.sha256_file(self.file), self.of(b'first words'))
+                self.assertEqual(len(workspace._hashes), kept)
+
+    def test_a_same_size_rewrite_of_a_kept_file_gives_a_new_hash(self):
+        with self.later():
+            self.assertEqual(workspace.sha256_file(self.file), self.of(b'first words'))
+            self.assertEqual(len(workspace._hashes), 1)
+            self.in_place(b'other words')
+            self.assertEqual(workspace.sha256_file(self.file), self.of(b'other words'))
+            # And with its modification time put back, which its change time still tells.
+            before = self.file.stat()
+            self.in_place(b'third words')
+            os.utime(self.file, ns=(before.st_atime_ns, before.st_mtime_ns))
+            self.assertEqual(self.file.stat().st_mtime_ns, before.st_mtime_ns)
+            self.assertEqual(workspace.sha256_file(self.file), self.of(b'third words'))
+
+    def test_a_replaced_file_gives_a_new_hash(self):
+        with self.later():
+            self.assertEqual(workspace.sha256_file(self.file), self.of(b'first words'))
+            before = self.file.stat()
+            # Both exist at once, so the new one cannot be given the old one's inode.
+            fresh = self.file.with_name('document.md.new')
+            fresh.write_bytes(b'other words')
+            os.utime(fresh, ns=(before.st_atime_ns, before.st_mtime_ns))
+            os.replace(fresh, self.file)
+            after = self.file.stat()
+            self.assertNotEqual(after.st_ino, before.st_ino)
+            self.assertEqual((after.st_size, after.st_mtime_ns),
+                             (before.st_size, before.st_mtime_ns))
+            self.assertEqual(workspace.sha256_file(self.file), self.of(b'other words'))
+            workspace.write_atomic(self.file, b'third words')
+            self.assertEqual(workspace.sha256_file(self.file), self.of(b'third words'))
+
+    def test_a_file_changed_while_it_is_read_is_not_kept(self):
+        real = workspace._hash_read
+
+        def changing(path):
+            digest, before, after = real(path)
+            return digest, before, (*after[:3], after[3] + 1, after[4])
+        with self.later(), mock.patch.object(workspace, '_hash_read', changing):
+            self.assertEqual(workspace.sha256_file(self.file), self.of(b'first words'))
+        self.assertEqual(len(workspace._hashes), 0)
+
+    def test_only_so_many_hashes_are_kept_and_the_oldest_go_first(self):
+        files = []
+        for number in range(5):
+            files.append(self.file.with_name(f'{number}.md'))
+            files[-1].write_bytes(str(number).encode())
+        with self.later(), mock.patch.object(workspace, 'HASHES_KEPT', 3):
+            for file in files:
+                workspace.sha256_file(file)
+            self.assertEqual(len(workspace._hashes), 3)
+            self.reads.clear()
+            self.assertEqual([workspace.sha256_file(file) for file in files[2:]],
+                             [self.of(str(number).encode()) for number in range(2, 5)])
+            self.assertEqual(self.reads, [])
+            self.assertEqual(workspace.sha256_file(files[0]), self.of(b'0'))
+            self.assertEqual((self.reads, len(workspace._hashes)), (['0.md'], 3))
 
 
 class InitTests(TrainingCase):

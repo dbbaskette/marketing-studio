@@ -181,8 +181,9 @@ class Jobs:
         stop_owned(self.store._project(ident) / 'jobs' / request_id)
         return saved
 
-    def recovery(self, ident):
-        project = self.store.read(ident)
+    def recovery(self, ident, project=None):
+        """`project` is the current revision when the caller has just read it."""
+        project = self.store.read(ident) if project is None else project
         found = {a['id']: a['state'] for a in project['attempts']}
         root = self.store._project(ident) / 'jobs'
         require(not root.is_symlink(), 'Image history cannot traverse links.')
@@ -232,14 +233,18 @@ class Jobs:
                 'result': answer, 'cancelled_locally': (folder / 'cancelled.json').exists(),
                 'automatic_retry': False}
 
-    def history(self, ident):
-        self.store.read(ident)
+    def history(self, ident, project=None, recovery=None):
+        """`project` and `recovery` (this infographic's `recovery`) when the caller has just
+        read them."""
+        if project is None:
+            self.store.read(ident)
         root = self.store._project(ident) / 'jobs'
         require(not root.is_symlink(), 'Image request history cannot traverse links.')
         found = []
         # Saved artwork a failed or uncertain request left behind, and requests recovered from
         # it, so the usage row says the same as Image work needs attention.
-        available = {r['attempt_id'] for r in self.recovery(ident) if r['local_artwork_available']}
+        available = {r['attempt_id'] for r in (self.recovery(ident) if recovery is None else recovery)
+                     if r['local_artwork_available']}
         for folder in root.iterdir() if root.exists() else ():
             if identifier(folder.name) and (folder / 'intent.json').exists():
                 item = self._details(ident, folder.name)

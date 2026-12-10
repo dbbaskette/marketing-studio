@@ -2167,6 +2167,95 @@ class ListTests(PageCase):
                          ['failed', 'waiting'])
 
 
+class ListHashTests(PageCase):
+    """One GET /api/trainings reads each file of a desk training once and computes its
+    statuses once for the page (GitHub issue #566). Reads and calls are counted, never
+    timed."""
+
+    def setUp(self):
+        super().setUp()
+        self.path = self.started(levels=['101'], materials=['document', 'brief'])
+        workspace._hashes.clear()
+        self.addCleanup(workspace._hashes.clear)
+        # The files were written a moment ago; a hash is kept only once its file has settled.
+        at = time.time_ns() + 3_600_000_000_000
+        self.reads, real = [], workspace._hash_read
+
+        def counted(path):
+            self.reads.append(os.path.realpath(path))
+            return real(path)
+        for patcher in (mock.patch.object(workspace, '_clock_ns', lambda: at),
+                        mock.patch.object(workspace, '_hash_read', counted)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def without_snapshot(self):
+        """The page as it was: `with_standing` computes the statuses again."""
+        real = page.RunnerPage.with_standing
+        return mock.patch.object(page.RunnerPage, 'with_standing',
+                                 lambda self, item, *, snapshot=None: real(self, item))
+
+    def test_an_unchanged_file_is_read_once_across_the_list(self):
+        first = self.get('trainings')
+        self.assertIn('standing', first['trainings'][0])
+        self.assertGreaterEqual(len(self.reads), 5, self.reads)
+        self.assertEqual(len(self.reads), len(set(self.reads)), 'each file is read once')
+        for file in ('intake.md', '101/document.md', '101/product-brief.md'):
+            self.assertIn(os.path.realpath(Path(self.path) / file), self.reads)
+        self.reads.clear()
+        self.assertEqual(self.get('trainings'), first)
+        self.assertEqual(self.reads, [])
+
+    def test_a_file_rewritten_in_place_is_read_again_and_said_as_changed(self):
+        root = Path(self.path)
+        session = workspace.load(root)
+        name = workspace.qualify('document', '101')
+        file = root / workspace.artifact(root, session, name)['file']
+        before = workspace.statuses(root, session)[name]
+        self.get('trainings')
+        self.reads.clear()
+        data, kept = file.read_bytes(), file.stat()
+        with open(file, 'r+b') as stream:   # the same inode and size, other bytes
+            stream.write(bytes([data[0] ^ 1]) + data[1:])
+        os.utime(file, ns=(kept.st_atime_ns, kept.st_mtime_ns))
+        self.get('trainings')
+        self.assertEqual(self.reads, [os.path.realpath(file)])
+        # The approval was for the earlier bytes: a hash kept from them would still say approved.
+        self.assertEqual((before, workspace.statuses(root, workspace.load(root))[name]),
+                         ('approved', 'draft'))
+
+    def test_the_list_is_the_same_with_and_without_the_snapshot(self):
+        calls = []
+        real = workspace.statuses
+
+        def counted(root, session):
+            calls.append(root)
+            return real(root, session)
+        with mock.patch.object(workspace, 'statuses', counted):
+            with_it = self.get('trainings')
+            passed = len(calls)
+            with self.without_snapshot():
+                without = self.get('trainings')
+        self.assertEqual(with_it, without)
+        self.assertIn('standing', with_it['trainings'][0])
+        self.assertGreater(len(calls) - passed, passed, 'computed again without it')
+
+    def test_standing_is_the_same_with_a_snapshot_and_ignores_one_of_another_session(self):
+        root = Path(self.path)
+        session = workspace.load(root)
+        plain = workspace.statuses(root, session)
+        person = workspace.person_statuses(root, session, known=plain)
+        self.assertEqual(person, workspace.person_statuses(root, session))
+        self.assertEqual(plain, workspace.statuses(root, session), 'what is passed is not changed')
+        alone = drafts.standing(self.engine, root)
+        self.assertEqual(drafts.standing(self.engine, root, snapshot=(session, plain, person)),
+                         alone)
+        wrong = {name: 'not-started' for name in plain}
+        other = {**session, 'title': 'Another reading'}
+        self.assertEqual(drafts.standing(self.engine, root, snapshot=(other, wrong, wrong)),
+                         alone)
+
+
 
 class LaterTests(PageCase):
     """What milestone 3 adds: the person's documents, the copies, what a gate gains, and

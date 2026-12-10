@@ -3147,13 +3147,84 @@ def view(root, name, query):
     return None
 
 
+# GET /api/* views answered without the page's one-at-a-time lock (`serialized` in server),
+# so a slow one never holds up a poll or a save, and a slow change never holds these up
+# (GitHub issue #566). Each is here for one of two reasons; a view that fits neither stays
+# out, and waits its turn as before.
+UNSERIALIZED_VIEWS = frozenset(
+    {
+        # 1. Nothing is written under the workspace, or only under a lock of its own.
+        # An import's job: import_jobs reads and prunes job files under its own lock (_HELD).
+        # Any other tool job falls through to article_tools.job_view under studio.locked.
+        'tool-job',
+        # Running jobs from memory (blog_activity.Running, under its own lock) and the
+        # Activity log read from this computer. Writes nothing.
+        'activity',
+        # This computer's checks (computer.report): commands and connections, no workspace.
+        # The brand skill list is kept in memory under brand_skill._CACHE_LOCK.
+        'computer',
+        # Reads of the workspace, the shared settings and GitHub. Their one possible write is
+        # moving legacy settings (studios_config.migrate), under its own lock, as every
+        # studio.locked call on any thread already runs it.
+        'brand',
+        'team',
+        'capabilities',
+        # The unfinished start form, read from this computer's private folder: "read" makes
+        # no folder, lock or file (studio_core.intake_drafts.dispatch).
+        'intake-draft',
+        # 2. The whole view runs inside studio.locked(root), the workspace lock that already
+        # keeps the writing worker and background imports (other threads of this process)
+        # and other commands apart from it. Whatever it reads or writes is under that lock.
+        'voices',
+        'voice',
+        'voice-guides',
+        'styles',
+        'style',
+        'interview',
+        'variants',
+        'variant',
+        'tools',
+        'tool-history',
+        'prepublish',
+        'desk',
+        'desk-versions',
+        'desk-angles',
+        'desk-proofread',
+        'desk-images',
+        'published-find-text',
+        'geo-reports',
+        'geo-report',
+        'geo-report-download',
+        'manuscript',
+        'runs',
+        'run',
+        'run-options',
+        'run-file',
+        'run-settings',
+        'saved-file',
+    }
+)
+# POST /api/* changes made without that lock: every write is under a lock of its own.
+UNSERIALIZED_CHANGES = frozenset(
+    {
+        # Stops a background import: the job file is read and written under import_jobs._HELD.
+        'import-stop',
+        # A published post read by its link: the read holds no lock (it may take a minute),
+        # and both the checks before it and the staging after it are inside studio.locked.
+        'published-preview',
+    }
+)
+
+
 def server(root, port=0, bind=True, shared_setup=False, keep_workspace=True):
     """The local desk server and its session URL.
 
     Connections are handled on daemon threads, so a silent or slow connection never holds
-    up another one. Workspace access stays serialized: one process-level lock covers every
-    API handler. bind=False builds the same server without opening a port (for checks that
-    drive the handler directly).
+    up another one. Changes to the workspace stay serialized: one process-level lock covers
+    every API handler but the views and changes named in UNSERIALIZED_VIEWS and
+    UNSERIALIZED_CHANGES, which write nothing or write under a lock of their own.
+    bind=False builds the same server without opening a port (for checks that drive the
+    handler directly).
     """
     token = secrets.token_urlsafe(32)
     api_lock = threading.Lock()
@@ -3320,8 +3391,12 @@ def server(root, port=0, bind=True, shared_setup=False, keep_workspace=True):
                 return status, kind, body, {**HEADERS, **extra}
             result = None
             if parsed.path.startswith('/api/'):
-                with serialized():
-                    result = view(root, parsed.path[5:], parse_qs(parsed.query))
+                name = parsed.path[5:]
+                if name in UNSERIALIZED_VIEWS:
+                    result = view(root, name, parse_qs(parsed.query))
+                else:
+                    with serialized():
+                        result = view(root, name, parse_qs(parsed.query))
             if result is None:
                 return made(404, {'error': 'Unknown view.'})
             return made(200, result)
@@ -3355,9 +3430,11 @@ def server(root, port=0, bind=True, shared_setup=False, keep_workspace=True):
                 data['local'] = not remote_caller(headers)
             if target[5:] in import_jobs.ROUTES:
                 # A slow import or Google call answers at once with a job that runs the same
-                # route on its own thread; the page follows it with GET tool-job.
-                with serialized():
-                    return made(200, import_jobs.start(root, target[5:], data))
+                # route on its own thread; the page follows it with GET tool-job. Starting
+                # one saves only its job file, under import_jobs' own lock.
+                return made(200, import_jobs.start(root, target[5:], data))
+            if target[5:] in UNSERIALIZED_CHANGES:
+                return made(200, dispatch(root, target[5:], data))
             with serialized():
                 result = dispatch(root, target[5:], data)
                 if result.get('switch_workspace') and Path(result['switch_workspace']) != root:

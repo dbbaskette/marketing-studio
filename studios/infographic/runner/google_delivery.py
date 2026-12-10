@@ -259,8 +259,18 @@ def checked_result(result, intent):
     }
 
 
-def listing(store, ident):
-    project = store.read(ident)
+def listing(store, ident, project=None, reviewed=None):
+    """`project` is the current revision, and `reviewed` its (latest review, whether the
+    checks used it), when the caller has just read them."""
+    project = store.read(ident) if project is None else project
+    known = [reviewed] if reviewed is not None else []
+
+    def review():
+        if not known:
+            latest = visual_review.latest(store, project)
+            known.append((latest, visual_review.checked(store, project, latest)))
+        return known[0]
+
     jobs = store._project(ident) / "jobs"
     require(not jobs.is_symlink(), "Google delivery jobs cannot be links.")
     found = []
@@ -285,9 +295,8 @@ def listing(store, ident):
                     **result,
                     "current": project["revision"] == intent["revision"]
                     and project["approval"] is not None
-                    and visual_review.checked(store, project)
-                    and digest(visual_review.latest(store, project))
-                    == intent["review_digest"],
+                    and review()[1]
+                    and digest(review()[0]) == intent["review_digest"],
                 }
             )
         except (ValueError, OSError):

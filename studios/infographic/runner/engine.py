@@ -28,19 +28,22 @@ class Engine:
         self.progress = lambda label: None
 
     def inspect(self, ident):
-        project = self.store.read(ident)
+        # Shown only, so read once and at a glance (workspace.Store.read): the revision, the
+        # review, the image requests and the sources are each looked at once and handed on.
+        project = self.store.read(ident, glance=True)
         from .image_jobs import Jobs
         from .google_delivery import listing
         from . import library
-        review, review_checked, deliveries = (visual_review.latest(self.store, project),
-                                              visual_review.checked(self.store, project), self.deliveries(ident))
+        review = visual_review.latest(self.store, project)
+        review_checked = visual_review.checked(self.store, project, review)
+        deliveries = self.deliveries(ident, project, review_checked=review_checked, glance=True)
         # Every revision the page names is a page revision (history.Pages): the history read
         # below seeds it, so naming deliveries and approvals reads little more.
         pages = history.Pages(self.store, ident)
         listed = history.entries(self.store, ident, pages=pages)
         for delivery in deliveries:
             delivery['page_revision'] = pages.of(delivery['revision'])
-        sent = listing(self.store, ident)
+        sent = listing(self.store, ident, project, (review, review_checked))
         for one in sent:
             one['page_revision'] = pages.of(one['revision'])
         # The kept Document Library entry records the saved revision; the page names its page
@@ -49,12 +52,14 @@ class Engine:
         if kept and type(kept.get('revision')) is int and 'page_revision' not in kept:
             kept['page_revision'] = pages.of(kept['revision'])
         recovery = build_recovery.read(self.store, ident, project=project)
+        jobs = Jobs(self.store, self.adapters)
+        pending = jobs.recovery(ident, project)
         return {'workflow_recovery': recovery, 'project': project, 'history': listed, 'page_revision': pages.of(project['revision']),
                 'approval_words': progress.approved_words(project['approval'], pages.of) if project['approval'] else None,
                 'planning_response': planning_responses.status(self.store, project),
                 'source_findings': evidence.findings(project['facts']),
-                'recovery': Jobs(self.store, self.adapters).recovery(ident),
-                'image_history': Jobs(self.store, self.adapters).history(ident),
+                'recovery': pending,
+                'image_history': jobs.history(ident, project, pending),
                 'visual_review': review, 'review_checked': review_checked,
                 'google_deliveries': sent, 'deliveries': deliveries,
                 'library': {'sources': library.marked(self.store, project),
@@ -64,14 +69,20 @@ class Engine:
                 'roadmap': progress.roadmap(project, deliveries, review=review, review_checked=review_checked,
                                             page=pages.of)}
 
-    def deliveries(self, ident):
-        project = self.store.read(ident)
-        found = exports.manifests(self.store, project)
+    def deliveries(self, ident, project=None, *, review_checked=None, glance=False):
+        """Saved deliveries, each saying whether it is the approved current one. `project` and
+        `review_checked` when the caller has just read them. `glance` is for showing the desk
+        only: sources that were verified in full are then looked at by stat (sources.unchanged)
+        and manifests are not validated again. Every decision leaves it off and reads every byte."""
+        project = self.store.read(ident) if project is None else project
+        found = exports.manifests(self.store, project, glance=glance)
         if not found:
             return []
-        review_checked = visual_review.checked(self.store, project)
+        if review_checked is None:
+            review_checked = visual_review.checked(self.store, project)
+        verified = sources.unchanged if glance else sources.read
         try:
-            for source in project['sources']:sources.read(self.store,project,source)
+            for source in project['sources']:verified(self.store,project,source)
             sources_intact=True
         except (ValueError,OSError):sources_intact=False
         for manifest in found:

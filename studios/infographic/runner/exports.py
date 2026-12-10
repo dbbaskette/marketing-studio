@@ -41,8 +41,10 @@ def validate_manifest(value, export_id, project=None):
     return value
 
 
-def manifests(store, project):
-    """Validated delivery metadata only; no raster/source reads or provider work."""
+def manifests(store, project, *, glance=False):
+    """Validated delivery metadata only; no raster/source reads or provider work. `glance`
+    (workspace.Store.read) is for showing only: a manifest validated earlier is not validated
+    again while its file is unchanged."""
     ident = project['id']
     root = store._project(ident) / 'exports'
     require(not root.is_symlink(), 'The export directory cannot be a link.')
@@ -52,9 +54,9 @@ def manifests(store, project):
     for folder in root.iterdir():
         if folder.name.startswith('e_') and not folder.is_symlink() and folder.is_dir():
             try:
-                manifest = json.loads(_read(store.root,
-                    f'projects/{ident}/exports/{folder.name}/manifest.json', 100_000))
-                validate_manifest(manifest, folder.name)
+                manifest = store.checked_json(
+                    f'projects/{ident}/exports/{folder.name}/manifest.json', 100_000,
+                    lambda value: validate_manifest(value, folder.name), glance=glance)
             except (OSError, ValueError):
                 continue
             found.append({**manifest, 'current': manifest['basis'] == basis(project)

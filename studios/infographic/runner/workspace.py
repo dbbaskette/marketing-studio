@@ -23,7 +23,7 @@ import time
 from studio_core import activity_log, studios_config, workspace_setup
 
 from .contracts import (MAX_ASSET_BYTES, MAX_RECORD_BYTES, PRODUCT, Invalid, Stopped,
-                        advance, basis, canonical, new_project, renamed, renaming)
+                        advance, basis, canonical, digest, new_project, renamed, renaming)
 from .validation import identifier, image_size, relative_path, require, sha, validate_project
 
 NOFOLLOW = getattr(os, 'O_NOFOLLOW', 0)
@@ -31,6 +31,10 @@ NOFOLLOW = getattr(os, 'O_NOFOLLOW', 0)
 # set, nothing more of that operation is saved: every revision it would publish is refused.
 STOPPING = ContextVar('infographic_stopping', default=None)
 DIRECTORY = getattr(os, 'O_DIRECTORY', 0)
+# Verified bytes are kept only for a file last changed at least this long before it was read:
+# a coarse file timestamp can otherwise hide a rewrite of the same size.
+SETTLED_NS = 2_000_000_000
+KEPT_BYTES = 64_000_000
 
 
 def data_root() -> Path:
@@ -63,8 +67,8 @@ def _atomic(path: Path, data: bytes, *, mode=0o600):
         pending.unlink(missing_ok=True)
 
 
-def _read(root: Path, relative: str, limit: int) -> bytes:
-    """Open every owned path component without following a link."""
+def _open(root: Path, relative: str):
+    """Open every owned path component without following a link. Raises OSError."""
     if not relative_path(relative):
         raise Invalid('Use a safe workspace-relative file name.')
     directory = None
@@ -76,19 +80,81 @@ def _read(root: Path, relative: str, limit: int) -> bytes:
             os.close(directory)
             directory = child
         descriptor = os.open(parts[-1], os.O_RDONLY | os.O_NONBLOCK | NOFOLLOW, dir_fd=directory)
-        with os.fdopen(descriptor, 'rb') as stream:
-            info = os.fstat(stream.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
-                raise Invalid('The requested file is not a regular file within its size limit.')
-            result = stream.read(limit + 1)
-        if len(result) > limit:
-            raise Invalid('The requested file exceeds its size limit.')
-        return result
-    except OSError as failure:
-        raise Invalid('The requested Infographic Studio file is missing or unsafe.') from failure
+        return os.fdopen(descriptor, 'rb')
     finally:
         if directory is not None:
             os.close(directory)
+
+
+def _regular(stream, limit: int):
+    info = os.fstat(stream.fileno())
+    if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+        raise Invalid('The requested file is not a regular file within its size limit.')
+    return info
+
+
+def _contents(stream, limit: int) -> bytes:
+    """Every byte of an opened file. All reads of saved files come through here."""
+    result = stream.read(limit + 1)
+    if len(result) > limit:
+        raise Invalid('The requested file exceeds its size limit.')
+    return result
+
+
+def _read(root: Path, relative: str, limit: int) -> bytes:
+    """Open every owned path component without following a link."""
+    try:
+        with _open(root, relative) as stream:
+            _regular(stream, limit)
+            return _contents(stream, limit)
+    except OSError as failure:
+        raise Invalid('The requested Infographic Studio file is missing or unsafe.') from failure
+
+
+def _now_ns() -> int:
+    return time.time_ns()
+
+
+def _signature(info) -> tuple:
+    """What changes when a file is edited in place, replaced or rewritten."""
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def _settled(info) -> bool:
+    return _now_ns() - max(info.st_mtime_ns, info.st_ctime_ns) >= SETTLED_NS
+
+
+class _Kept:
+    """What was verified of immutable saved files, for showing them again without reading,
+    hashing and validating every byte. An entry answers only while the file's signature is
+    the one it was verified under; the least recently used go once `limit` bytes are held."""
+
+    def __init__(self, limit=KEPT_BYTES):
+        self._lock = threading.Lock()
+        self._entries = {}
+        self._limit = limit
+        self._held = 0
+
+    def get(self, key, signature):
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None or entry[0] != signature:
+                return None
+            self._entries[key] = self._entries.pop(key)     # most recently used last
+            return entry
+
+    def put(self, key, signature, raw, value):
+        size = len(raw) if raw is not None else 200
+        with self._lock:
+            previous = self._entries.pop(key, None)
+            if previous is not None:
+                self._held -= previous[3]
+            if size > self._limit:
+                return
+            self._entries[key] = (signature, raw, value, size)
+            self._held += size
+            while self._held > self._limit:
+                self._held -= self._entries.pop(next(iter(self._entries)))[3]
 
 
 def _json(root: Path, relative: str, limit=MAX_RECORD_BYTES):
@@ -132,6 +198,71 @@ class Store:
         self._thread_lock = threading.RLock()
         self._held = threading.local()
         self._legacy_pages = {}
+        self._kept = _Kept()
+
+    def _holding(self) -> bool:
+        return getattr(self._held, 'active', False)
+
+    def _file(self, relative: str, limit: int, glance: bool):
+        """One saved file as (bytes, what was kept of them, signature). With `glance`, and
+        only outside the workspace lock, bytes verified earlier answer while the file's
+        signature is unchanged; otherwise every byte is read and nothing kept is used.
+        The signature is None unless the caller may keep its verdict with `_keep`."""
+        try:
+            with _open(self.root, relative) as stream:
+                info = _regular(stream, limit)
+                signature = _signature(info)
+                if glance and not self._holding():
+                    entry = self._kept.get(relative, signature)
+                    if entry is not None:
+                        return entry[1], entry[2], None
+                raw = _contents(stream, limit)
+        except OSError as failure:
+            raise Invalid('The requested Infographic Studio file is missing or unsafe.') from failure
+        return raw, None, signature if _settled(info) else None
+
+    def _keep(self, relative: str, signature, raw: bytes, value) -> None:
+        if signature is not None:
+            self._kept.put(relative, signature, raw, value)
+
+    def checked_json(self, relative: str, limit: int, check, *, glance=False):
+        """A saved immutable JSON record that `check` accepts (it raises otherwise). With
+        `glance`, a record it accepted earlier is not checked again while its file is unchanged."""
+        raw, known, signature = self._file(relative, limit, glance)
+        value = json.loads(raw)
+        if known is None:
+            check(value)
+            self._keep(relative, signature, raw, True)
+        return value
+
+    def _stats(self, names) -> list:
+        found = []
+        for relative in names:
+            try:
+                with _open(self.root, relative) as stream:
+                    found.append(_regular(stream, MAX_ASSET_BYTES))
+            except OSError as failure:
+                raise Invalid('The requested Infographic Studio file is missing or unsafe.') from failure
+        return found
+
+    def signatures(self, names) -> tuple:
+        """The signature of each named saved file, by stat alone: no byte is read."""
+        return tuple(_signature(info) for info in self._stats(names))
+
+    def remembered(self, key, signatures) -> bool:
+        """Whether `remember` recorded this verdict for files that still have these signatures.
+        Never under the workspace lock: what is decided or saved there is verified in full."""
+        return not self._holding() and self._kept.get(key, signatures) is not None
+
+    def remember(self, key, before, names) -> None:
+        """Record a verdict reached by reading every byte of `names`, whose signatures were
+        `before` when reading began, unless a file changed meanwhile or only just changed."""
+        try:
+            after = self._stats(names)
+        except ValueError:
+            return
+        if all(_settled(info) for info in after) and tuple(_signature(info) for info in after) == before:
+            self._kept.put(key, before, None, True)
 
     @classmethod
     def current(cls, data: Path | None = None):
@@ -269,11 +400,40 @@ class Store:
                 raise Invalid('Infographic Studio project folders cannot be links.')
         return path
 
-    def read(self, ident: str) -> dict:
-        project, _ = self._current(ident)
+    def read(self, ident: str, *, glance=False) -> dict:
+        """The current saved revision. `glance` is for showing it only (the home list, the
+        desk, the activity poll): the revision's bytes, once read, hashed and validated, are
+        not verified again while its file's signature is unchanged. Nothing that decides or
+        saves passes it, and it is ignored under the workspace lock."""
+        project, _ = self._current(ident, glance=glance)
         return project
 
-    def _current(self, ident: str):
+    def _revision(self, name: str, ident: str, number: int, fingerprint: str, *, glance, pointed):
+        """One immutable saved revision file, verified: (project, its content digest when
+        known without hashing again, else None). `pointed` words a failure as the current
+        pointer's read does; otherwise as history's."""
+        raw, identity, signature = self._file(name, MAX_RECORD_BYTES, glance)
+        if identity is not None:
+            return json.loads(raw), identity
+        if hashlib.sha256(raw).hexdigest() != fingerprint:
+            raise Invalid('The saved infographic revision has changed unexpectedly.' if pointed
+                          else 'An immutable history entry is damaged.')
+        try:
+            project = json.loads(raw)
+        except (ValueError, UnicodeError, RecursionError) as failure:
+            if not pointed:
+                raise
+            raise Invalid('The saved infographic revision cannot be read.') from failure
+        validate_project(project)
+        if project['id'] != ident or project['owner'] != self.owner or project['revision'] != number:
+            raise Invalid('The infographic identity or workspace owner does not match.' if pointed
+                          else 'History identity does not match.')
+        if signature is not None:
+            identity = digest(project)
+            self._keep(name, signature, raw, identity)
+        return project, identity
+
+    def _current(self, ident: str, *, glance=False):
         self._verify_owner()
         self._project(ident)
         pointer = _json(self.root, f'projects/{ident}/current.json', 10_000)
@@ -282,16 +442,8 @@ class Store:
                 or type(pointer.get('revision')) is not int or pointer['revision'] < 0 or not sha(pointer.get('sha256')):
             raise Invalid('The infographic revision pointer is invalid.')
         name = f"projects/{ident}/versions/{pointer['revision']}-{pointer['sha256']}.json"
-        raw = _read(self.root, name, MAX_RECORD_BYTES)
-        if hashlib.sha256(raw).hexdigest() != pointer['sha256']:
-            raise Invalid('The saved infographic revision has changed unexpectedly.')
-        try:
-            project = json.loads(raw)
-        except (ValueError, UnicodeError, RecursionError) as failure:
-            raise Invalid('The saved infographic revision cannot be read.') from failure
-        validate_project(project)
-        if project['id'] != ident or project['owner'] != self.owner or project['revision'] != pointer['revision']:
-            raise Invalid('The infographic identity or workspace owner does not match.')
+        project, _ = self._revision(name, ident, pointer['revision'], pointer['sha256'],
+                                    glance=glance, pointed=True)
         return project, pointer
 
     def _page_revision(self, project, pointer):
@@ -446,8 +598,14 @@ class Store:
         else:
             _atomic(path, data)
 
-    def history(self, ident: str, *, revision=None, before=None, limit=100) -> list[dict]:
-        self.read(ident)
+    def history(self, ident: str, *, revision=None, before=None, limit=100, glance=False) -> list[dict]:
+        return [project for project, _ in self.saved(ident, revision=revision, before=before,
+                                                     limit=limit, glance=glance)]
+
+    def saved(self, ident: str, *, revision=None, before=None, limit=100, glance=False) -> list[tuple]:
+        """`history`, each revision with its content digest when that is known without
+        hashing it again (else None). `glance` is as for `read`: for showing only."""
+        self.read(ident, glance=glance)
         require(type(limit) is int and 1 <= limit <= 1000
                 and (revision is None or type(revision) is int and revision >= 0)
                 and (before is None or type(before) is int and before >= 0), 'Choose a bounded history page or exact revision.')
@@ -461,14 +619,9 @@ class Store:
             if number.isdecimal() and sha(fingerprint) and (before is None or int(number) < before):
                 candidates.append((int(number), fingerprint, path))
         for number, fingerprint, path in sorted(candidates, reverse=True)[:limit]:
-            raw = _read(self.root, path.relative_to(self.root).as_posix(), MAX_RECORD_BYTES)
-            require(hashlib.sha256(raw).hexdigest() == fingerprint, 'An immutable history entry is damaged.')
-            saved = json.loads(raw)
-            validate_project(saved)
-            require(saved['id'] == ident and saved['owner'] == self.owner
-                    and saved['revision'] == number, 'History identity does not match.')
-            result.append(saved)
-        return sorted(result, key=lambda item: item['revision'])
+            result.append(self._revision(path.relative_to(self.root).as_posix(), ident, number,
+                                         fingerprint, glance=glance, pointed=False))
+        return sorted(result, key=lambda item: item[0]['revision'])
 
     def saved_at(self, ident: str, revision: int, fingerprint: str):
         """When an immutable revision was written, from its own file; None if unknown."""
@@ -488,11 +641,11 @@ class Store:
             if not identifier(folder.name):
                 continue
             try:
-                project, pointer = self._current(folder.name)
+                project, pointer = self._current(folder.name, glance=True)
                 from .progress import readiness
                 from . import build_recovery, exports
                 result.append({'id': project['id'], 'title': project['brief']['title'],
-                               'revision': project['revision'], 'readiness': readiness(project, build_recovery.read(self, project['id'], project=project), exports.manifests(self, project)),
+                               'revision': project['revision'], 'readiness': readiness(project, build_recovery.read(self, project['id'], project=project), exports.manifests(self, project, glance=True)),
                                'page_revision': self._page_revision(project, pointer)})
             except Invalid:
                 result.append({'id': folder.name, 'problem': 'This infographic cannot be read safely.'})

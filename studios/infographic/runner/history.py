@@ -27,7 +27,7 @@ class Pages:
     def _basis(self, revision):
         if revision not in self.bases:
             try:
-                found = self.store.history(self.ident, revision=revision)
+                found = self.store.history(self.ident, revision=revision, glance=True)
             except (ValueError, OSError):
                 found = []
             self.bases[revision] = basis(found[0]) if len(found) == 1 else None
@@ -60,7 +60,8 @@ def entries(store, ident, *, before=None, pages=None):
     page revision it belongs to. `pages` (a Pages) is seeded with what is read here."""
     from .labels import change, _content
     # One older revision explains the oldest entry on this page.
-    saved = store.history(ident, before=before, limit=101)
+    known = store.saved(ident, before=before, limit=101, glance=True)
+    saved = [project for project, _ in known]
     pages = pages if pages is not None else Pages(store, ident)
     pages.seed(saved)
     shown = saved[-100:]
@@ -74,7 +75,7 @@ def entries(store, ident, *, before=None, pages=None):
         previous = saved[position - 1] if position else None
         if position >= 2:
             older.add(contents[position - 2])
-        fingerprint = digest(p)
+        fingerprint = known[position][1] or digest(p)
         result.append({'revision': p['revision'], 'sha256': fingerprint, 'title': p['brief']['title'],
                        'scene_id': (p['scene'] or {}).get('id'), 'approved': p['approval'] is not None,
                        'page_revision': pages.of(p['revision']),

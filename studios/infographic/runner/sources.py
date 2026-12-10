@@ -209,3 +209,17 @@ def read(store, project: dict, source: dict) -> str:
                     and 0 <= point['start'] < point['end'] <= len(value) for point in coverage['locations']),
                 'A document location no longer belongs to the captured text.')
     return value
+
+
+def unchanged(store, project: dict, source: dict) -> None:
+    """`read`'s verdict, for showing the desk only (never for a check, an approval or an
+    export, which call `read`). Raises as `read` does. Once `read` has accepted every byte of
+    a source, its files are looked at by stat alone (presence, size, identity, change times)
+    until one of them changes; then, and under the workspace lock, every byte is read again."""
+    names = [f'projects/{project["id"]}/{source[key]}' for key in ('file', 'normalized_file') if key in source]
+    key = ('source', project['id'], digest(source))
+    before = store.signatures(names)
+    if store.remembered(key, before):
+        return
+    read(store, project, source)
+    store.remember(key, before, names)

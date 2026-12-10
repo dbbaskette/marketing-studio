@@ -37,6 +37,14 @@ ATTRS = {'id', 'viewBox', 'width', 'height', 'x', 'y', 'x1', 'x2', 'y1', 'y2', '
 
 
 def safe_svg(text: str) -> str:
+    return _sanitised(text)[0]
+
+
+def _sanitised(text: str) -> tuple[str, set, bool, list]:
+    """The one parse of a page's SVG: the sanitised text `safe_svg` returns, and what
+    `document` needs from the same tree, in document order: the font families named, whether
+    a text block names none, and each image's embedded reference. Re-serialising and parsing
+    again would give the same three, so nothing is parsed twice."""
     if not isinstance(text, str) or len(text.encode('utf-8')) > MAX_SVG_BYTES:
         raise ValueError('The SVG exceeds the rendering limit.')
     if '<!' in text or '<?' in text:
@@ -55,11 +63,19 @@ def safe_svg(text: str) -> str:
             or viewbox[:2] != [0, 0] or min(viewbox[2:]) <= 0:
         raise ValueError('The SVG needs a finite positive page viewBox starting at zero.')
     clips = {element.get('id') for element in root.iter() if element.tag == '{' + SVG + '}clipPath'}
+    families, unnamed, references = set(), False, []
     for element in root.iter():
         if not element.tag.startswith('{' + SVG + '}') or element.tag.split('}', 1)[1] not in TAGS:
             raise ValueError('The SVG contains an unsupported element.')
         if element.tag.endswith('}image') and not element.get('href'):
             raise ValueError('Every SVG image needs an embedded reference.')
+        family = element.get('font-family')
+        if family:
+            families.add(family)
+        elif element.tag.endswith('}text'):
+            unnamed = True
+        if element.tag.endswith('}image'):
+            references.append(element.get('href'))
         for key, value in element.attrib.items():
             if key == 'clip-path':
                 match = re.fullmatch(r'url\(#([A-Za-z][A-Za-z0-9_-]{0,100})\)', value)
@@ -81,7 +97,7 @@ def safe_svg(text: str) -> str:
                     raise ValueError('The image bytes do not match their declared type.')
                 image_size(data, 'image/png' if value.startswith('data:image/png;') else 'image/jpeg')
     ET.register_namespace('', SVG)
-    return ET.tostring(root, encoding='unicode')
+    return ET.tostring(root, encoding='unicode'), families, unnamed, references
 
 
 def dimensions(preset: str) -> dict:
@@ -93,15 +109,19 @@ def dimensions(preset: str) -> dict:
 
 
 def document(svg: str, preset: str, fonts: list[str]) -> str:
+    return _document(svg, preset, fonts)[0]
+
+
+def _document(svg: str, preset: str, fonts: list[str]) -> tuple[str, str]:
+    """The page to render and the sanitised SVG inside it, from one parse of `svg`."""
     d = dimensions(preset)
-    svg = safe_svg(svg)
+    svg, used, unnamed, references = _sanitised(svg)
     if not fonts or len(fonts) > 16 or any(not isinstance(f, str) or not re.fullmatch(
             r'[A-Za-z0-9][A-Za-z0-9 ._-]{0,100}', f) for f in fonts):
         raise ValueError('Name the actual local fonts the page requires.')
-    used = {e.get('font-family') for e in ET.fromstring(svg).iter() if e.get('font-family')}
     if not used.issubset(fonts):
         raise ValueError('Every scene font must be listed for verification.')
-    if any(e.tag.endswith('}text') and not e.get('font-family') for e in ET.fromstring(svg).iter()):
+    if unnamed:
         raise ValueError('Every text block must declare its actual local font.')
     # Only this trusted script runs; SVG scripts, styles, links and external images
     # have already been refused. local() verifies actual installed font faces.
@@ -152,14 +172,14 @@ def document(svg: str, preset: str, fonts: list[str]) -> str:
     overflow, boxes, complete: true});
 })().catch(() => { document.getElementById('metrics').textContent = '{"complete":false}'; });
 """.replace('FONTS', json.dumps(fonts))
-    staged = ''.join('<img alt="" src="' + html.escape(e.get('href'), quote=True) + '">'
-                     for e in ET.fromstring(svg).iter() if e.tag.endswith('}image'))
+    staged = ''.join('<img alt="" src="' + html.escape(reference, quote=True) + '">'
+                     for reference in references)
     return f'''<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src 'self' data:">
 <style>@page{{size:{d['width_pt']}pt {d['height_pt']}pt;margin:0}}
 html,body{{margin:0;padding:0;overflow:hidden}}svg{{display:block;width:{d['width_px']}px;height:{d['height_px']}px}}
 pre{{display:none}}@media print{{svg{{width:{d['width_pt']}pt;height:{d['height_pt']}pt}}}}</style>
-</head><body><div id="asset-checks" hidden>{staged}</div>{svg}<pre id="metrics"></pre><script>{script}</script></body></html>'''
+</head><body><div id="asset-checks" hidden>{staged}</div>{svg}<pre id="metrics"></pre><script>{script}</script></body></html>''', svg
 
 
 RENDER_ERRORS = {
@@ -289,7 +309,7 @@ def render(svg: str, *, preset: str, fonts: list[str], executable: Path,
     if destination.exists() or destination.is_symlink():
         raise ValueError('The rendering attempt needs a new output folder.')
     parent = destination.parent.resolve(strict=True)
-    d, page = dimensions(preset), document(svg, preset, fonts)
+    d, (page, sanitised) = dimensions(preset), _document(svg, preset, fonts)
     with tempfile.TemporaryDirectory(prefix='.infographic-render-', dir=parent) as name:
         work = Path(name)
         source = work / 'scene.html'
@@ -310,7 +330,7 @@ def render(svg: str, *, preset: str, fonts: list[str], executable: Path,
         ready.mkdir()
         for path in (png, pdf):
             path.replace(ready / path.name)
-        (ready / 'page.svg').write_text(safe_svg(svg), encoding='utf-8')
+        (ready / 'page.svg').write_text(sanitised, encoding='utf-8')
         (ready / 'measurements.json').write_text(json.dumps(metrics, indent=2) + '\n', encoding='utf-8')
         ready.rename(parent / destination.name)
     return {'preset': preset, **d, 'pdf_pages': 1, 'measured_elements': len(metrics['boxes'])}
