@@ -246,6 +246,26 @@ class GoogleIntakeTests(unittest.TestCase):
         self.assertEqual((folder / 'DRAFT.md').read_text(), 'Unsent local edits.')
         self.assertEqual(studio.item(self.root, 'articles', result['id'])[1]['google'], before)
 
+    def test_a_folder_a_set_aside_blog_left_behind_does_not_stop_an_import(self):
+        # A blog set aside after its claim failed leaves only what is kept on this computer:
+        # its raw Google copy, and no blog record. It is not a blog, and reading a Doc again
+        # imports it rather than refusing with "Unknown articles ID".
+        left = studio.inside(self.root, 'articles') / 'a-set-aside-blog-8267bbc3'
+        (left / '.google-native').mkdir(parents=True)
+        (left / '.google-native' / 'transfer-native.json').write_text('{}')
+        self.assertTrue(studio.not_a_blog(left))
+        capture = self.preview()
+        self.assertEqual(capture['status'], 'preview')
+        result = self.start(capture)
+        self.assertEqual(result['status'], 'started-from-google')
+        # Read again, it is the blog just made.
+        self.assertEqual(self.preview()['id'], result['id'])
+        # A folder with a blog's own files is still read, and still refused when broken.
+        (left / 'DRAFT.md').write_text('Writing without a record.')
+        self.assertFalse(studio.not_a_blog(left))
+        with self.assertRaisesRegex(ValueError, 'Unknown articles ID'):
+            self.preview()
+
     def test_two_previews_import_only_one_blog_and_ignore_private_workspace_folders(self):
         (studio.inside(self.root, 'articles') / '.private-team-state').mkdir()
         first, second = self.preview(), self.preview()

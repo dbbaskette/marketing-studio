@@ -749,6 +749,75 @@ class TeamTests(unittest.TestCase):
         self.assertTrue(gitstate.unshared(teams.space(self.root), ident))
         self.assertTrue(teams.refresh(self.root, push=True)['shared'])
 
+    def test_a_blog_made_here_is_kept_when_its_claim_cannot_reach_the_team(self):
+        from test_blog_runner import manuscript
+
+        ident = manuscript(self.root, 'A fictional launch draft.', 'Fictional launch')
+        files = sorted(path.name for path in (self.root / ident).iterdir())
+        url = support.git(self.root.parent, 'remote', 'get-url', 'origin')
+        support.git(self.root.parent, 'remote', 'set-url', 'origin', str(self.base / 'missing.git'))
+        teams.saved(self.root, ident)  # claims it: the team repository cannot be reached
+        # Nothing was set aside: the blog and its record are here, claimed by this computer.
+        self.assertTrue((self.root / ident / 'session.json').is_file())
+        self.assertLessEqual(set(files), {path.name for path in (self.root / ident).iterdir()})
+        self.assertTrue(teams.team.ours(teams.space(self.root), teams.record(self.root, ident)))
+        self.assertFalse(gitstate.kept(teams.space(self.root), ident))
+        self.assertIn('Take blog ' + ident, support.git(self.root.parent, 'log', '--format=%s'))
+        studio.item(self.root, 'articles', ident)
+        # Once the team can be reached, the next decision shares it.
+        support.git(self.root.parent, 'remote', 'set-url', 'origin', url)
+        teams.saved(self.root, ident)
+        teams.refresh(self.root, push=True)
+        self.assertIn('blogs/' + ident + '/session.json',
+                      support.git(self.remote, 'ls-tree', '-r', '--name-only', 'main'))
+
+    def test_an_import_job_claims_and_shares_the_blog_it_makes(self):
+        # Starting a blog from a Google Doc runs as a background job, whose own record says
+        # `working` while it claims the blog: the claim's check for a step still in progress
+        # must not take the job for one, or no such blog could ever be made in a team.
+        import time
+
+        import import_jobs
+        import tool_jobs
+        from test_blog_runner import manuscript
+
+        made = {}
+
+        def route(root, name, data):
+            made['id'] = manuscript(root, 'A fictional launch draft.', 'Fictional launch')
+            return {'id': made['id'], 'team_sync': teams.saved(root, made['id'])}
+
+        job = import_jobs.start(self.root, 'google-start', {}, runner=route)['job']
+        ends = time.monotonic() + 30
+        while tool_jobs.read(self.root, job['id'])['status'] == 'working':
+            self.assertLess(time.monotonic(), ends, 'the job never ended')
+            time.sleep(0.02)
+        ended = tool_jobs.read(self.root, job['id'])
+        self.assertEqual(ended['status'], 'ready', ended.get('error'))
+        ident = made['id']
+        self.assertTrue((self.root / ident / 'session.json').is_file())
+        self.assertTrue(teams.team.ours(teams.space(self.root), teams.record(self.root, ident)))
+        self.assertFalse(gitstate.kept(teams.space(self.root), ident))
+        self.assertIn('blogs/' + ident + '/run.json',
+                      support.git(self.remote, 'ls-tree', '-r', '--name-only', 'main'))
+
+    def test_a_blog_made_here_is_kept_while_another_step_runs_in_the_repository(self):
+        from test_blog_runner import manuscript
+
+        ident = manuscript(self.root, 'A fictional launch draft.', 'Fictional launch')
+        other = self.root / '.blog-runs/tools/another-job.json'
+        other.parent.mkdir(parents=True, exist_ok=True)
+        other.write_text(json.dumps({'status': 'working'}))
+        teams.saved(self.root, ident)   # the claim cannot be shared while that step runs
+        self.assertTrue((self.root / ident / 'session.json').is_file())
+        self.assertTrue(teams.team.ours(teams.space(self.root), teams.record(self.root, ident)))
+        self.assertFalse(gitstate.kept(teams.space(self.root), ident))
+        other.unlink()
+        teams.saved(self.root, ident)
+        teams.refresh(self.root, push=True)
+        self.assertIn('blogs/' + ident + '/session.json',
+                      support.git(self.remote, 'ls-tree', '-r', '--name-only', 'main'))
+
     def test_takeover_keeps_unshared_work_and_requires_online_claim(self):
         found = self.create()
         ident = found['id']

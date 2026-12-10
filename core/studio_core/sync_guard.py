@@ -4,6 +4,8 @@ import base64
 import os
 import re
 import stat
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from .blog_migration import dependencies, migration_supported
@@ -35,6 +37,23 @@ TRAINING_MIGRATION = 'the Training Studio desk migration record cannot be verifi
 
 # Training Studio's material scheduling pin (studios/training/runner/material_flow.py PIN).
 MATERIAL_FLOW = {'schema': 1, 'order': 'readable-first'}
+
+
+# The Blog Studio tool job this thread is itself running, by its ID. Its own record says
+# `working` for as long as it runs, and it is not a step to wait for: a job that shares
+# what it has just made would otherwise wait for itself, and never share.
+_OWN = ContextVar('studio_own_worker', default=None)
+
+
+@contextmanager
+def own_worker(ident):
+    """While this holds, the running-step check on this thread does not count the Blog
+    Studio tool job `ident`, which is the caller's own. Every other record still counts."""
+    token = _OWN.set(ident)
+    try:
+        yield
+    finally:
+        _OWN.reset(token)
 
 
 def unchecked(folder=None, reason=None) -> str:
@@ -171,6 +190,8 @@ def worker_in_progress(repo: Path, refusal=ValueError, *, recovering_presentatio
                     if not isinstance(value, dict) or not isinstance(value.get('status'), str):
                         unknown(ValueError('Unreadable worker status'), folder.parent, NO_STATUS)
                     if value['status'] == 'working':
+                        if directory != folder and path.stem == _OWN.get():
+                            continue    # the caller's own job (own_worker)
                         return True
             except OSError as error:
                 unknown(error, directory.parent, UNREADABLE.format(name=directory.name))

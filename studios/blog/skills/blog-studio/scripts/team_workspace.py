@@ -410,10 +410,18 @@ def kept_locally(root, ident, session):
 def _take(root, ident, found):
     prior = record(root, ident)
     claim = team.claim(found)
+    # A blog this computer has only just made was never shared: no other computer can hold
+    # it, so a claim that cannot be shared now does not unmake it.
+    new = not gitstate.known(found, ident)
     with internal():
         studio.write_json(root / ident / 'run.json', {**prior, 'schema': 1, 'driver': claim})
     gitstate.commit(found, 'Take blog ' + ident, [ident])
     report = gitstate.sync(found, before=lambda at: _learn(root, found, at))
+    if new and not report['shared'] and team.ours(found, record(root, ident)):
+        # Not shared now (the team could not be reached, or a step elsewhere in the
+        # repository is still running): kept here, claimed and committed, and shared with
+        # the next decision.
+        return
     # A claim must reach the shared branch before any worker or edit may proceed.
     if found.address and (not report['shared'] or not team.ours(found, record(root, ident))):
         gitstate.set_aside(found, ident)

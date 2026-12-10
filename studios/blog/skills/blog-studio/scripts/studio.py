@@ -211,6 +211,22 @@ def metadata_path(directory, kind):
     return directory / ('session.json' if kind == 'articles' else 'record.json')
 
 
+def not_a_blog(entry):
+    """True for a folder among the blogs that holds no blog record and only what is kept on
+    this computer (hidden entries), such as the raw Google copy a blog that was set aside
+    leaves behind. Nothing can be read from it, so it links no Google Doc. The check of
+    which blogs use a source still counts it, as it counts any blog it cannot read."""
+    try:
+        return (
+            entry.is_dir()
+            and not entry.is_symlink()
+            and not (entry / 'session.json').exists()
+            and all(child.name.startswith('.') for child in entry.iterdir())
+        )
+    except OSError:
+        return False
+
+
 def article_records(root, excluding=()):
     """Live records for reference/ownership guards; an unknown blog is never unreferenced."""
     from studio_core.blog_migration import session_supported
