@@ -15,7 +15,7 @@ import time
 
 from . import catalog, control, network, shared, state
 from .errors import WorkspaceError
-from .launcher import Launcher, describe_job, end_jobs, launch_problem
+from .launcher import Launcher, describe_job, end_jobs, inspection, launch_problem
 from .page import Home
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,11 +44,13 @@ def working(busy):
 def snapshot(launcher, desk, lan):
     """What the 'state' command answers: this same-user socket's caller may hold the link."""
     studios = []
-    for identifier in catalog.STUDIOS:
-        if launcher.process(identifier):
-            studios.append({'id': identifier, 'name': name(identifier),
-                            'jobs': launcher.jobs(identifier),
-                            'earlier': not launcher.running(identifier)})
+    # Every studio is looked at from one process list; nothing is signalled here.
+    with inspection():
+        for identifier in catalog.STUDIOS:
+            if launcher.process(identifier):
+                studios.append({'id': identifier, 'name': name(identifier),
+                                'jobs': launcher.jobs(identifier),
+                                'earlier': not launcher.running(identifier)})
     phone = lan.snapshot() if lan else None
     return {'pid': os.getpid(), 'port': desk.port, 'url': desk.url,
             'lan': lan.host if lan else None, 'phone': phone['url'] if phone else None,

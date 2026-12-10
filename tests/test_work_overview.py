@@ -158,9 +158,9 @@ class KeptOverviewTests(unittest.TestCase):
     def counted(self):
         real=work_overview.listing
         self.made=[]
-        def made(identifier):
+        def made(identifier,*record):
             self.made.append(identifier)
-            return real(identifier)
+            return real(identifier,*record)
         patch=mock.patch.object(work_overview,'listing',side_effect=made)
         patch.start();self.addCleanup(patch.stop)
 
@@ -193,12 +193,31 @@ class KeptOverviewTests(unittest.TestCase):
         work_overview.snapshot(self.STUDIOS)
         self.assertEqual(len(self.made),2)
 
+    def test_one_read_reads_the_workspace_record_once_and_a_record_passed_in_is_not_read_again(self):
+        # GitHub issue #565: the record was read for the key, and again for the listing.
+        self.item('outline')
+        asked=work_overview.workspaces.remembered
+        expected=work_overview.listing('training')
+        asked.reset_mock()
+        found=work_overview.snapshot(self.STUDIOS,fresh=True)['training']
+        self.assertEqual(asked.call_count,1)
+        asked.reset_mock()
+        given=work_overview.snapshot(self.STUDIOS,fresh=True,remembered={'training':{'root':str(self.root)}})
+        self.assertEqual(asked.call_count,0)
+        drop=lambda row:{key:value for key,value in row.items() if key!='seconds'}
+        self.assertEqual(drop(found),drop(expected))
+        self.assertEqual(drop(given['training']),drop(expected))
+        # A studio that remembers no workspace is passed in as None, and is not read again either.
+        self.assertEqual(work_overview.listing('training',None)['state'],'empty')
+        self.assertEqual(work_overview.freshness('training',None)[4],None)
+        self.assertEqual(asked.call_count,0)
+
     def test_an_older_listing_never_replaces_a_newer_one(self):
         import threading
         self.item('outline')
         release=threading.Event();self.addCleanup(release.set)
         started=threading.Event();answers=iter(['older','newer'])
-        def listed(identifier):
+        def listed(identifier,*record):
             made=next(answers)
             if made=='older':
                 started.set()

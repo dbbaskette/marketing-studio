@@ -15,7 +15,7 @@ from unittest import mock
 
 import marketing_studio  # noqa: F401  puts the core on the import path
 from studio_core import document_library as library
-from studio_core.document_library import adopt
+from studio_core.document_library import adopt, store
 
 
 def sha(data):
@@ -292,6 +292,62 @@ class ConfirmTests(AdoptCase):
         again = adopt.preview(self.known)
         self.assertEqual((again['adding'], again['kept']), (1, 4))
         self.assertEqual(adopt.confirm(self.known, again['signature'])['added'], 1)
+
+    def test_adding_many_reads_the_index_once_to_preview_and_builds_it_once_after_adding(self):
+        # Counted, never timed (#565): the library already holds work, and twelve more arrive.
+        made = library.opened(create=True)
+        made.add_upload('kept.txt', b'kept words', studio='blog')
+        made.retain('presentation:deck', 'presentation', 'presentation', 'Deck', 'Slides.\n')
+        for n in range(12):
+            self.blogs.source(f'post-{n:02d}-0a1b2c3d', f'Post {n}', f'# Post {n}\n\nWords.\n',
+                              library={'origin_kind': 'import'})
+        made.catalog()
+        with mock.patch.object(store.Library, '_index', autospec=True,
+                               side_effect=store.Library._index) as index:
+            found = adopt.preview(self.known)
+        self.assertEqual((index.call_count, found['adding']), (1, 17))
+        written, built = [], []
+        write, entry = store._atomic, store.Library._entry
+
+        def writing(path, data):
+            written.append(Path(path).name)
+            return write(path, data)
+
+        def building(held, ident):
+            built.append(ident)
+            return entry(held, ident)
+        with mock.patch.object(store, '_atomic', writing), \
+                mock.patch.object(store.Library, '_entry', building):
+            done = adopt.confirm(self.known, found['signature'])
+            self.assertEqual((done['added'], done['revised'], done['unchanged'], done['failed']),
+                             (17, 0, 0, []))
+            # Each write read again only the document it wrote; no catalog.json was written.
+            self.assertEqual((written.count('catalog.json'), len(built), len(set(built))), (0, 17, 17))
+            rows = self.catalog()
+            self.assertEqual(len(library.opened().catalog(limit=50)['items']), 19)
+        self.assertEqual((written.count('catalog.json'), len(built)), (1, 17 + 19))
+        self.assertEqual(len(rows), 19)
+        again = adopt.preview(self.known)
+        self.assertEqual((again['kept'], again['adding']), (17, 0))
+
+    def test_work_another_studio_keeps_while_adding_is_found_and_not_added_twice(self):
+        found = adopt.preview(self.known)
+        real, calls, theirs = store.Library.adopt, [], []
+
+        def raced(held, *args, **kwargs):
+            calls.append(args[0])
+            if len(calls) == 3:
+                # Its own studio keeps this very work between two of this confirm's writes.
+                theirs.append(real(library.opened(), *args, **kwargs))
+            return real(held, *args, **kwargs)
+        with mock.patch.object(store.Library, 'adopt', raced):
+            done = adopt.confirm(self.known, found['signature'])
+        self.assertEqual((theirs[0]['changed'], theirs[0]['revision']), (True, 1))
+        self.assertEqual((done['added'], done['revised'], done['unchanged'], done['failed']),
+                         (4, 0, 1, []))
+        rows = self.catalog()
+        self.assertEqual(len({self.revision(row)['key'] for row in rows}), 5)
+        self.assertEqual([row['revision'] for row in rows], [1] * 5)
 
 
 class HomeTests(AdoptCase):

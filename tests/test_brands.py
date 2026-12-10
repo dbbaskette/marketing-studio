@@ -23,7 +23,8 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from marketing_studio import brand_files, brand_job, brand_skill, brand_store, shared, workspaces
+from marketing_studio import (
+    brand_files, brand_git, brand_job, brand_parts, brand_skill, brand_store, shared, workspaces)
 from marketing_studio.errors import WorkspaceError
 from marketing_studio.launcher import Launcher
 from marketing_studio.page import Home
@@ -1266,6 +1267,7 @@ class DoingEachJobOnce(BrandsCase):
         key = self.new_brand()
         self.extract(key)
         self.interpret(key)
+        brand_parts._PARTS.clear()   # no part kept by an earlier view
         with mock.patch.object(brand_store, 'walk', wraps=brand_store.walk) as walked, \
                 mock.patch.object(brand_store, 'digest', wraps=brand_store.digest) as hashed:
             shown = brand_store.view(key)
@@ -1354,6 +1356,323 @@ class DoingEachJobOnce(BrandsCase):
             self.call('save', key=key)
         self.assertEqual(brand_store.SAVING, set())
         self.assertTrue(self.call('save', key=key)['committed'])
+
+
+class AskingAgain(BrandsCase):
+    """GitHub issue #565. Counted, never timed: what a page asking again does not do again
+    (find the brand skill, ask Git about the brands folder, walk, read and hash a working
+    copy), with the same answers, and a change made by hand or by another process seen at once."""
+
+    def counted_runs(self):
+        """Harness Brand's commands run from here on, each as its arguments."""
+        ran, real = [], brand_skill.run
+
+        def run(command, *args, **given):
+            ran.append(list(command[2:]))
+            return real(command, *args, **given)
+        patch = mock.patch.object(brand_skill, 'run', run)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return ran
+
+    def counted_git(self):
+        ran, real = [], brand_store.git
+
+        def git(repo, *args, **given):
+            ran.append(args)
+            return real(repo, *args, **given)
+        patch = mock.patch.object(brand_store, 'git', git)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return ran
+
+    def a_skill_of_its_own(self):
+        """A copy of the stand-in Harness Brand that a test may change."""
+        shutil.copytree(STAND_IN.parent, self.root / 'skills')
+        patch = mock.patch.dict(os.environ, {'BRAND_SKILL_RUNTIME': str(self.root / 'skills/harness-brand')})
+        patch.start()
+        self.addCleanup(patch.stop)
+        return self.root / 'skills/harness-brand'
+
+    def test_the_brand_skill_is_found_once_while_nothing_it_was_found_from_changed(self):
+        ran = self.counted_runs()
+        first = brand_skill.find(None, self.brands)
+        self.assertEqual(ran, [['version']])
+        for _ in range(4):
+            self.assertEqual(brand_skill.find(None, self.brands), first)
+        self.assertEqual(ran, [['version']])
+        self.assertEqual((first.name, first.version, first.runtime, first.data),
+                         ('Harness Brand', '1.0.0', STAND_IN.resolve(), self.brands))
+        # Another brands folder is another question, asked once.
+        other = brand_skill.find(None, self.root / 'other-brands')
+        self.assertEqual((other.data, len(ran)), (self.root / 'other-brands', 2))
+        # Kept only for KEPT_FOR seconds: an older finding is looked for again.
+        with brand_skill._HELD:
+            for key, (when, found) in list(brand_skill._KEPT.items()):
+                brand_skill._KEPT[key] = (when - brand_skill.KEPT_FOR, found)
+        self.assertEqual(brand_skill.find(None, self.brands), first)
+        self.assertEqual(len(ran), 3)
+
+    def test_a_brand_skill_changed_behind_marketing_studio_is_looked_for_again_at_once(self):
+        skill = self.a_skill_of_its_own()
+        ran = self.counted_runs()
+        self.brands.mkdir()
+        os.utime(self.brands, (1, 1))   # so that a brand added to it changes its time for certain
+        first = brand_skill.find(None, self.brands)
+        self.assertEqual(brand_skill.find(None, self.brands), first)
+        self.assertEqual(len(ran), 1)
+        # A brand saved into the brands folder, by anyone.
+        (self.brands / 'added').mkdir()
+        self.assertEqual(brand_skill.find(None, self.brands), first)
+        self.assertEqual(len(ran), 2)
+        # What its command says of itself: the environment it is run with.
+        with mock.patch.dict(os.environ, {'STAND_IN_NAME': 'Tanzu Brand'}):
+            with self.assertRaisesRegex(WorkspaceError, 'The brand skill in use is Tanzu Brand'):
+                brand_skill.find(None, self.brands)
+            # A refusal is never kept: it is looked for again.
+            with self.assertRaisesRegex(WorkspaceError, 'The brand skill in use is Tanzu Brand'):
+                brand_skill.find(None, self.brands)
+        self.assertEqual(len(ran), 4)
+        # Its command rewritten in place by another process, as an update or a person would:
+        # one that no longer mentions brands is no brand skill's command.
+        script = skill / 'scripts/harness-brand.mjs'
+        kept = script.read_text()
+        self.assertEqual(brand_skill.find(None, self.brands), first)
+        script.write_text('// Not the command any more.\n')
+        with self.assertRaisesRegex(WorkspaceError, 'No brand skill was found'):
+            brand_skill.find(None, self.brands)
+        script.write_text(kept)
+        self.assertEqual(brand_skill.find(None, self.brands), first)
+        # Removed altogether.
+        shutil.rmtree(skill)
+        with self.assertRaisesRegex(WorkspaceError, 'No brand skill was found'):
+            brand_skill.find(None, self.brands)
+
+    def test_a_brand_skill_that_is_not_harness_brand_is_asked_its_name_once(self):
+        # Two installed brand skills, neither listing a brand and neither Harness Brand: the
+        # first was asked its name in the search, and again to say which is in use.
+        home = self.root / 'two-skills'
+        for name in ('a-brand', 'b-brand'):
+            (home / '.claude/skills' / name / 'scripts').mkdir(parents=True)
+            (home / '.claude/skills' / name / 'SKILL.md').write_text('# A brand skill\n')
+            (home / '.claude/skills' / name / 'scripts' / f'{name}.mjs').write_text('// lists brands\n')
+        asked = []
+
+        def run(command, *args, **given):
+            asked.append((Path(command[1]).stem, *command[2:]))
+            return (0, '[]', '') if command[2] == 'brands' else (0, f'{Path(command[1]).stem} 2.0.0\n', '')
+        with mock.patch.dict(os.environ), mock.patch.object(brand_skill, 'run', run):
+            del os.environ['BRAND_SKILL_RUNTIME']
+            with self.assertRaisesRegex(WorkspaceError, 'The brand skill in use is a-brand, not Harness Brand'):
+                brand_skill.find(home=home, which=lambda name: '/synthetic/node')
+        self.assertEqual([one for one in asked if one[1] == 'version'],
+                         [('a-brand', 'version'), ('b-brand', 'version')])
+
+    def test_git_is_asked_about_the_brands_folder_once_while_nothing_it_reads_changed(self):
+        self.made()
+        values = shared.read()[0]
+        ran = self.counted_git()
+        first = brand_store.storage(values)
+        self.assertEqual(ran, [('rev-parse', '--show-toplevel')])
+        for _ in range(4):
+            self.assertEqual(brand_store.storage(values), first)
+        self.assertEqual((first.folder, first.repo, first.team, first.address),
+                         (self.brands.resolve(), self.brands.resolve(), False, None))
+        # The Rebrand card's poll asks nothing of Git either.
+        for _ in range(3):
+            self.call('rebrand')
+        self.assertEqual(len(ran), 1)
+        # Kept only for KEPT_FOR seconds.
+        with brand_git._PLACES_GUARD:
+            for key, (when, place) in list(brand_git._PLACES.items()):
+                brand_git._PLACES[key] = (when - brand_git.KEPT_FOR, place)
+        self.assertEqual(brand_store.storage(values), first)
+        self.assertEqual(len(ran), 2)
+
+    def test_a_brands_repository_changed_behind_marketing_studio_is_asked_about_again_at_once(self):
+        self.made()
+        values = shared.read()[0]
+        ran = self.counted_git()
+        self.assertEqual(brand_store.storage(values).repo, self.brands.resolve())
+        self.assertEqual(brand_store.storage(values).repo, self.brands.resolve())
+        self.assertEqual(len(ran), 1)
+        # Its repository removed by hand: a plain folder now, and Git is asked whether
+        # another repository holds it.
+        shutil.rmtree(self.brands / '.git')
+        self.assertIsNone(brand_store.storage(values).repo)
+        self.assertIsNone(brand_store.storage(values).repo)
+        self.assertEqual(len(ran), 2)
+        # A repository made around it by another process is refused at once, every time.
+        subprocess.run(['git', 'init', '--quiet', str(self.root)], check=True, capture_output=True)
+        for _ in range(2):
+            with self.assertRaisesRegex(WorkspaceError, 'outside any existing repository'):
+                brand_store.storage(values)
+        self.assertEqual(len(ran), 4)
+        shutil.rmtree(self.root / '.git')
+        self.assertIsNone(brand_store.storage(values).repo)
+
+    def test_a_copy_pointed_at_another_repository_behind_marketing_studio_is_refused_at_once(self):
+        address = 'me@example.com:team/brands.git'
+        folder = brand_store.brand_data.place(address)
+        subprocess.run(['git', 'init', '--quiet', str(folder)], check=True, capture_output=True)
+        self.log(folder, 'remote', 'add', 'origin', address)
+        values = {'brand': {'brands': address}}
+        ran = self.counted_git()
+        first = brand_store.storage(values)
+        self.assertEqual(brand_store.storage(values), first)
+        self.assertEqual((first.team, first.address, len(ran)), (True, address, 2))
+        self.log(folder, 'remote', 'set-url', 'origin', 'me@example.com:team/other.git')
+        with self.assertRaisesRegex(WorkspaceError, 'belongs to a different brands repository'):
+            brand_store.storage(values)
+
+    def running(self, key):
+        """A task of this working copy that runs until the test lets it end: (say, end).
+        `say(text)` has the task print a line, and returns once it is shown."""
+        lines, said, ending = [], threading.Semaphore(0), threading.Event()
+        todo = threading.Semaphore(0)
+
+        def job(line, stop):
+            while True:
+                while not todo.acquire(timeout=0.1):
+                    if stop.is_set():
+                        return
+                if ending.is_set():
+                    return
+                line(lines[-1])
+                said.release()
+
+        def say(text):
+            lines.append(text)
+            todo.release()
+            self.assertTrue(said.acquire(timeout=10))
+
+        def end():
+            ending.set()
+            todo.release()
+            brand_store.wait(key, 30)
+        brand_store.begin(key, 'extract', job)
+        self.addCleanup(end)
+        return say, end
+
+    def test_polls_while_a_task_runs_walk_read_and_hash_nothing(self):
+        key = self.new_brand()
+        self.extract(key)
+        self.interpret(key)
+        say, end = self.running(key)
+        say('Reading the sources')
+        with mock.patch.object(brand_store, 'walk', wraps=brand_store.walk) as walked, \
+                mock.patch.object(brand_store, 'digest', wraps=brand_store.digest) as hashed, \
+                mock.patch.object(brand_parts, 'part_content', wraps=brand_parts.part_content) as read:
+            first = self.call('work', key=key)             # a running task's first view: read whole
+            self.assertEqual(walked.call_count, 1)
+            done = (walked.call_count, hashed.call_count, read.call_count)
+            polls = [self.call('work', key=key) for _ in range(5)]
+            self.assertEqual((walked.call_count, hashed.call_count, read.call_count), done)
+            self.assertEqual(polls, [first] * 5)
+            self.assertEqual((first['task']['state'], first['task']['lines'], first['ready']),
+                             ('running', ['Reading the sources'], 'Wait for what is running to finish.'))
+            self.assertEqual(len(first['parts']), len(brand_store.PARTS))
+            # A new line is shown at once, with nothing walked.
+            say('Measuring the template')
+            shown = self.call('work', key=key)
+            self.assertEqual(shown['task']['lines'], ['Reading the sources', 'Measuring the template'])
+            self.assertEqual({**shown, 'task': first['task']}, first)
+            self.assertEqual((walked.call_count, hashed.call_count, read.call_count), done)
+            # What a caller does to a view reaches no later one.
+            given = brand_store.view(key)
+            given['sources'].clear()
+            given['parts'][0]['content'] = 'changed by the caller'
+            self.assertEqual(self.call('work', key=key), shown)
+            self.assertEqual((walked.call_count, hashed.call_count, read.call_count), done)
+            # The same as a view read whole now.
+            self.assertEqual(json.loads(json.dumps(brand_parts._view(key)[0])), shown)
+        end()
+        # Once the task has ended the working copy is walked and read again.
+        with mock.patch.object(brand_store, 'walk', wraps=brand_store.walk) as walked:
+            ended = self.call('work', key=key)
+            self.call('work', key=key)
+        self.assertEqual((ended['task']['state'], walked.call_count), ('done', 2))
+        self.assertEqual(brand_parts._SHOWN, {})
+
+    def test_a_working_copy_changed_by_hand_while_a_task_runs_is_read_again_at_once(self):
+        key = self.new_brand()
+        self.extract(key)
+        self.interpret(key)
+        here = brand_store.inside(brand_store.record(key))
+        say, end = self.running(key)
+        say('Working')
+        with mock.patch.object(brand_store, 'walk', wraps=brand_store.walk) as walked:
+            self.call('work', key=key)
+            self.call('work', key=key)
+            self.assertEqual(walked.call_count, 1)
+            # A source put there by hand is listed by the next poll.
+            (here / 'sources/by-hand.md').write_text('# Added by hand\n')
+            self.assertIn('by-hand.md', {one['name'] for one in self.call('work', key=key)['sources']})
+            self.assertEqual(walked.call_count, 2)
+            self.call('work', key=key)
+            self.assertEqual(walked.call_count, 2)
+            # A source that grew where it is, too.
+            with (here / 'sources/by-hand.md').open('a') as stream:
+                stream.write('More.\n')
+            sizes = {one['name']: one['size'] for one in self.call('work', key=key)['sources']}
+            self.assertEqual((sizes['by-hand.md'], walked.call_count), (22, 3))
+            # A part rewritten by another process is shown, and waits for review again.
+            guide = here / 'pack/guide.md'
+            guide.write_text(guide.read_text() + '\nHeadlines end without a full stop.\n')
+            parts = {part['id']: part for part in self.call('work', key=key)['parts']}
+            self.assertIn('Headlines end without a full stop.', parts['guide']['content'])
+            self.assertEqual(walked.call_count, 4)
+            # A link put where a part was is refused by the walk, as it always was.
+            (here / 'pack/audit.json').unlink()
+            (here / 'pack/audit.json').symlink_to(self.root / 'gitconfig')
+            with self.assertRaisesRegex(WorkspaceError, 'symbolic links'):
+                self.call('work', key=key)
+            (here / 'pack/audit.json').unlink()
+        end()
+
+    def test_a_part_is_read_and_hashed_again_only_when_its_file_changed(self):
+        key = self.new_brand()
+        self.extract(key)
+        self.interpret(key)
+        self.call('part', key=key, part='guide', action='accept')
+        guide = brand_store.inside(brand_store.record(key)) / 'pack/guide.md'
+        brand_parts._PARTS.clear()
+        count = len(brand_store.PARTS)
+        # As if the files had been left alone for a minute: a file only just written is
+        # not kept (below).
+        with mock.patch.object(brand_parts, '_now', lambda: time.time_ns() + 60 * 10 ** 9), \
+                mock.patch.object(brand_store, 'digest', wraps=brand_store.digest) as hashed, \
+                mock.patch.object(brand_parts, 'part_content', wraps=brand_parts.part_content) as read:
+            first = brand_store.view(key)
+            self.assertEqual((hashed.call_count, read.call_count), (count, count))
+            self.assertEqual(brand_store.view(key), first)
+            self.assertEqual((hashed.call_count, read.call_count), (count, count))
+            states = {part['id']: part['state'] for part in first['parts']}
+            self.assertEqual((states['guide'], states['audit']), ('accepted', 'review'))
+            # Rewritten by hand: read and hashed again, alone, and no longer the text accepted.
+            guide.write_text(guide.read_text() + '\nAdded by hand.\n')
+            shown = {part['id']: part for part in brand_store.view(key)['parts']}
+            self.assertEqual((hashed.call_count, read.call_count), (count + 1, count + 1))
+            self.assertEqual(shown['guide']['state'], 'review')
+            self.assertIn('Added by hand.', shown['guide']['content'])
+            self.assertEqual({name: part for name, part in shown.items() if name != 'guide'},
+                             {part['id']: part for part in first['parts'] if part['id'] != 'guide'})
+            # Replaced by another process with a file of the same size: a new file, read again.
+            other = guide.with_name('guide.md.theirs')
+            other.write_text(guide.read_text().replace('Added by hand.', 'ADDED BY HAND.'))
+            os.replace(other, guide)
+            self.assertIn('ADDED BY HAND.', {part['id']: part for part in brand_store.view(key)['parts']}['guide']['content'])
+            self.assertEqual(hashed.call_count, count + 2)
+            # Save decides by the same reading.
+            self.assertIn('Brand rules', brand_store.save_ready(brand_store.record(key)))
+        # A file changed within the last tick of the clock cannot be told from one changed
+        # again in it, so one only just written is read and hashed every time.
+        brand_parts._PARTS.clear()
+        with mock.patch.object(brand_parts, '_now', lambda: 0), \
+                mock.patch.object(brand_store, 'digest', wraps=brand_store.digest) as hashed:
+            again = brand_store.view(key)
+            self.assertEqual(brand_store.view(key), again)
+        self.assertEqual((hashed.call_count, brand_parts._PARTS), (2 * count, {}))
 
 
 class UnderConcurrentUse(BrandsCase):
@@ -1683,6 +2002,44 @@ class CommandBounds(unittest.TestCase):
         early.set()
         with self.assertRaises(brand_skill.Stopped):
             brand_skill.run([sys.executable, '-c', 'import time; time.sleep(30)'], stop=early, seconds=10)
+
+    def test_a_running_command_is_waited_for_not_looked_at_twenty_times_a_second(self):
+        # GitHub issue #565. Counted, never timed: each wait for the command, with how long.
+        waits = []
+
+        class Counted(threading.Event):
+            def wait(self, timeout=None):
+                if timeout is not None:     # a thread being started waits with none
+                    waits.append(timeout)
+                return super().wait(timeout)
+        quiet = [sys.executable, '-c', 'import time; time.sleep(0.5); print("done")']
+        with mock.patch.object(brand_skill.threading, 'Event', Counted), \
+                mock.patch.object(brand_skill.time, 'sleep', side_effect=AssertionError('Slept')):
+            code, out, _ = brand_skill.run(quiet, seconds=30)
+            # With no stop to look at, one wait for the command to end (20 looks a second before).
+            self.assertEqual((code, out.strip(), len(waits)), (0, 'done', 1))
+            self.assertTrue(29 < waits[0] <= 30)
+            # Its time still runs out, and too much output still ends it at once.
+            with self.assertRaisesRegex(WorkspaceError, 'did not finish in 0.2 seconds'):
+                brand_skill.run([sys.executable, '-c', 'import time; time.sleep(30)'], seconds=0.2)
+            del waits[:]
+            with mock.patch.object(brand_skill, 'OUTPUT_LIMIT', 1000), \
+                    self.assertRaisesRegex(WorkspaceError, 'too much output'):
+                brand_skill.run([sys.executable, '-c', 'import time; print("x" * 5000, flush=True); time.sleep(30)'],
+                                seconds=30)
+            self.assertLessEqual(len(waits), 1)
+            # A stop is looked at after 0.05 seconds, then less often, up to every quarter second.
+            del waits[:]
+
+            class Later:
+                looks = 0
+
+                def is_set(self):
+                    self.looks += 1
+                    return self.looks > 5
+            with self.assertRaises(brand_skill.Stopped):
+                brand_skill.run([sys.executable, '-c', 'import time; time.sleep(30)'], stop=Later(), seconds=30)
+            self.assertEqual(waits, [0.05, 0.1, 0.2, 0.25, 0.25])
 
 
 class Routes(unittest.TestCase):

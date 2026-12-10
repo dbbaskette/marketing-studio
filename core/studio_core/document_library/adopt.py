@@ -108,11 +108,11 @@ def _scan(workspaces, content=False) -> tuple[list[dict], list[dict]]:
 def _states(candidates) -> None:
     """Mark each candidate new, a new revision of a library document, or already kept."""
     library = opened()
-    held = library.keyed([one['key'] for one in candidates]) if library else {}
     # A file the studio already kept as an upload (Keep in library) is the same file: it is
-    # not offered again under the team library's key.
-    uploads = {studio: library.uploaded(studio) for studio in {one['studio'] for one in candidates}} \
-        if library else {}
+    # not offered again under the team library's key. Both come from one reading of the
+    # library's search index.
+    held, uploads = library.held([one['key'] for one in candidates],
+                                 {one['studio'] for one in candidates}) if library else ({}, {})
     for one in candidates:
         found = held.get(one['key'])
         copy = uploads.get(one['studio'], {}).get(one['original_sha']) if one['original_sha'] else None
@@ -191,26 +191,29 @@ def confirm(workspaces, signature) -> dict:
     if not adding:
         return {**done, 'location': None}
     library = opened(create=True)      # this confirm is an explicit use
-    for one in adding:
-        try:
-            found = ADAPTERS[one['studio']].load(one['root'], one)
-            # Only a PDF the adapter checked against the revision it was made from is saved.
-            pdf = {'state': 'saved', 'data': found['pdf']} if found.get('pdf') is not None \
-                else {'state': 'needs-export', 'reason': found['pdf_note']} \
-                if isinstance(found.get('pdf_note'), str) else None
-            kept = library.adopt(found['key'], found['studio'], found['kind'], found['origin'],
-                                 found['title'], text=found['text'], original=found['original'],
-                                 filename=found['filename'], project=found['project'],
-                                 author=found['author'], native=found['native'],
-                                 gaps=found['gaps'], pdf=pdf)
-        except (LibraryError, ValueError, OSError) as failure:
-            done['failed'].append({'title': one['title'],
-                                   'problem': str(failure)[:300] or 'It could not be added.'})
-            continue
-        if not kept['changed']:
-            done['unchanged'] += 1
-        elif kept['revision'] == 1:
-            done['added'] += 1
-        else:
-            done['revised'] += 1
+    # One batch: the library's search index is kept between these writes, not built and
+    # written again for each of them.
+    with library.batch():
+        for one in adding:
+            try:
+                found = ADAPTERS[one['studio']].load(one['root'], one)
+                # Only a PDF the adapter checked against the revision it was made from is saved.
+                pdf = {'state': 'saved', 'data': found['pdf']} if found.get('pdf') is not None \
+                    else {'state': 'needs-export', 'reason': found['pdf_note']} \
+                    if isinstance(found.get('pdf_note'), str) else None
+                kept = library.adopt(found['key'], found['studio'], found['kind'], found['origin'],
+                                     found['title'], text=found['text'], original=found['original'],
+                                     filename=found['filename'], project=found['project'],
+                                     author=found['author'], native=found['native'],
+                                     gaps=found['gaps'], pdf=pdf)
+            except (LibraryError, ValueError, OSError) as failure:
+                done['failed'].append({'title': one['title'],
+                                       'problem': str(failure)[:300] or 'It could not be added.'})
+                continue
+            if not kept['changed']:
+                done['unchanged'] += 1
+            elif kept['revision'] == 1:
+                done['added'] += 1
+            else:
+                done['revised'] += 1
     return {**done, 'location': studios_config.shown(library.root)}

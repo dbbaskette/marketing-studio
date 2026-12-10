@@ -613,13 +613,18 @@ class Sources:
             offered = []
             for source in ready:
                 folder = self.folder(ident)
-                text = rc.inside(folder, source['file']).read_text()
-                raw = rc.inside(folder, source['original']).read_bytes()
+                path = rc.inside(folder, source['file'])
+                text = path.read_text()
+                # An original is only checked here, so it is hashed as it is read and never
+                # held whole; install() reads it once more when it copies it, and checks that copy.
+                original = rc.inside(folder, source['original'])
+                with original.open('rb') as stream:
+                    kept = hashlib.file_digest(stream, 'sha256').hexdigest()
                 require(hashlib.sha256(text.encode()).hexdigest() == source['sha256']
-                        and hashlib.sha256(raw).hexdigest() == source['original_sha256'],
+                        and kept == source['original_sha256'],
                         'A selected source changed. Read it again before starting.')
                 offered.append({**source, 'title': source['name'], 'text': text, 'permission': 'selected',
-                    'path': rc.inside(folder, source['file']), 'original_path': rc.inside(folder, source['original'])})
+                    'path': path, 'original_path': original})
             choice = {'documents': bool(ready) or primary, 'sites': value['sites'] if value['external'] and value['restricted'] else [],
                       'web': value['external'] and not value['restricted']}
             return {'id': ident, 'revision': expected, 'sources': offered, 'research_from': choice,
@@ -660,9 +665,9 @@ def install(prepared, root):
         original = 'sources/research-inputs/' + ident + '.original' + suffix
         file = 'sources/research-inputs/' + ident + '.txt'
         raw = Path(source['original_path']).read_bytes()
-        text = source['text']
+        text = source['text'].encode('utf-8')      # encoded once, for its hash and its copy
         require(hashlib.sha256(raw).hexdigest() == source['original_sha256']
-                and hashlib.sha256(text.encode()).hexdigest() == source['sha256'],
+                and hashlib.sha256(text).hexdigest() == source['sha256'],
                 'The source changed while starting; reload the source preview.')
         rc.write(root, original, raw)
         rc.write(root, file, text)

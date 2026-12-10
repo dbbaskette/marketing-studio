@@ -1,6 +1,7 @@
 """Shared setup is completed once, regardless of which studio hosted the form."""
 import json
 import os
+import time
 from email.message import Message
 from pathlib import Path
 from unittest import mock
@@ -8,7 +9,7 @@ from unittest import mock
 from test_home import IsolatedHome
 from marketing_studio import shared, state
 from marketing_studio.page import Home
-from studio_core import workspace_setup, onboarding, preferences, review_policy
+from studio_core import studios_config, workspace_setup, onboarding, preferences, review_policy
 
 
 class SharedSetupTests(IsolatedHome):
@@ -332,6 +333,29 @@ for (const path of ['/', '/onboarding/']) {
                               text=True, capture_output=True, timeout=10)
         self.assertEqual(done.returncode, 0, done.stderr)
 
+    def test_a_studios_own_requests_do_not_read_the_shared_settings(self):
+        # GitHub issue #565: every poll, script and picture of a studio read and parsed the
+        # settings file before its address was looked at.
+        page = self.controller()
+        with mock.patch.object(shared, 'read', wraps=shared.read) as read:
+            for target in ('/api/state', '/api/state?work=1', '/app.js', '/preview/slide-1.png',
+                           '/index.html.bak', '/onboarding', ''):
+                self.assertIs(page.accepts(target), False, target)
+            self.assertIs(page.accepts('/onboarding/api/home'), True)
+            read.assert_not_called()
+            # The studio's first page is the setup page until setup is finished, as before.
+            self.assertTrue(page.accepts('/'))
+            self.assertTrue(page.accepts('/index.html?part=workspace-part'))
+            self.assertEqual(read.call_count, 2)
+            shared.update({'local': {'root': str(self.root / 'work')}})
+            preferences.finish(shared, lambda _: None)
+            self.assertFalse(page.accepts('/'))
+            self.assertFalse(page.accepts('/index.html'))
+            # A settings file that cannot be read is said on the setup page.
+            shared.path().write_text('not json')
+            self.assertIn('not valid JSON', page.accepts('/'))
+            self.assertIs(page.accepts('/api/state'), False)
+
     def test_workers_resume_only_after_completion_is_committed(self):
         shared.update({'local': {'root': str(self.root / 'work')}})
         observed = []
@@ -341,3 +365,97 @@ for (const path of ['/', '/onboarding/']) {
         status, _ = self.request(page, 'setup', {'done': True})
         self.assertEqual(status, 200)
         self.assertEqual(observed, [('prepare', False), ('resume', True)])
+
+
+class KeptSettingsTests(IsolatedHome):
+    """GitHub issue #565: the shared settings file is opened and parsed again only when it
+    changed, whoever changed it. Counted, never timed."""
+
+    def opened(self):
+        """Each time the file is opened to be read, from here on."""
+        opened, real = [], shared._text
+
+        def text(where):
+            opened.append(where)
+            return real(where)
+        patch = mock.patch.object(shared, '_text', text)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return opened
+
+    def settled(self):
+        """Read as if a minute had passed since the file was written: one only just written
+        is not kept (the last test)."""
+        patch = mock.patch.object(shared, '_now', lambda: time.time_ns() + 60 * 10 ** 9)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_an_unchanged_file_is_opened_once_and_reads_the_same(self):
+        shared.update({'person': {'name': 'Ana'}, 'local': {'root': str(self.root / 'work')},
+                       'research': {'sites': ['example.com']}})
+        opened = self.opened()
+        self.settled()
+        first = shared.read()
+        self.assertEqual(first, (json.loads(shared.path().read_text()), None))
+        for _ in range(5):
+            self.assertEqual(shared.read(), first)
+        self.assertEqual(len(opened), 1)
+        # A home snapshot and a studio's setup page read it without opening it either.
+        self.page.snapshot()
+        onboarding.Controller(8000, 'a' * 40, 'Training Studio', 'X-Test-Token', lambda _: None, shared).snapshot()
+        self.assertEqual(len(opened), 1)
+
+    def test_what_a_caller_does_to_the_values_reaches_no_other_read(self):
+        shared.update({'person': {'name': 'Ana'}, 'research': {'sites': ['example.com']}})
+        self.settled()
+        expected = shared.read()[0]
+        mine = shared.read()[0]
+        mine['person']['name'] = 'Changed by a caller'
+        mine['research']['sites'].append('changed.example')
+        mine['added'] = {'by': 'a caller'}
+        del mine['schema']
+        self.assertEqual(shared.read()[0], expected)
+        self.assertEqual(shared.read()[0], json.loads(shared.path().read_text()))
+
+    def test_a_write_by_another_process_or_by_hand_is_read_at_once(self):
+        shared.update({'person': {'name': 'Ana'}})
+        opened = self.opened()
+        self.settled()
+        name = lambda: shared.read()[0]['person']['name']
+        self.assertEqual((name(), name(), len(opened)), ('Ana', 'Ana', 1))
+        # Another studio, through the lock beside the file: a new file put in its place, here
+        # one of the same size.
+        theirs = shared.path().with_name('.theirs')
+        theirs.write_text(shared.path().read_text().replace('Ana', 'Bea'))
+        os.replace(theirs, shared.path())
+        self.assertEqual((name(), name(), len(opened)), ('Bea', 'Bea', 2))
+        # Another studio's own module for the same file, in this process.
+        studios_config.update({'person': {'name': 'Cy'}})
+        self.assertEqual((name(), len(opened)), ('Cy', 3))
+        self.assertEqual(studios_config.read()[0]['person']['name'], 'Cy')
+        # By hand, written where it is.
+        shared.path().write_text(json.dumps({'schema': 1, 'person': {'name': 'Dolores'}}))
+        self.assertEqual((name(), name(), len(opened)), ('Dolores', 'Dolores', 4))
+        # A save made here is read back whatever the file's times say.
+        shared.update({'person': {'name': 'Eve'}})
+        self.assertEqual(name(), 'Eve')
+        # One that cannot be used is said every time, and none is none.
+        shared.path().write_text('not json')
+        self.assertIn('not valid JSON', shared.read()[1])
+        self.assertIn('not valid JSON', shared.read()[1])
+        shared.path().unlink()
+        self.assertEqual(shared.read(), ({}, None))
+        shared.path().write_text(json.dumps({'schema': 1, 'person': {'name': 'Fay'}}))
+        self.assertEqual(name(), 'Fay')
+
+    def test_a_file_only_just_written_is_read_every_time(self):
+        # A write in the same tick of the clock as the one before it, of the same size and in
+        # the same place, cannot be told from it by the file's times: so nothing read from a
+        # file that changed within the last SETTLED seconds is kept.
+        shared.path().write_text(json.dumps({'schema': 1, 'person': {'name': 'Ana'}}))
+        opened = self.opened()
+        self.assertEqual(shared.read()[0]['person']['name'], 'Ana')
+        shared.path().write_text(json.dumps({'schema': 1, 'person': {'name': 'Bea'}}))
+        self.assertEqual(shared.read()[0]['person']['name'], 'Bea')
+        self.assertEqual(shared.read()[0]['person']['name'], 'Bea')
+        self.assertEqual(len(opened), 3)

@@ -176,7 +176,21 @@ def worker_in_progress(repo: Path, refusal=ValueError, *, recovering_presentatio
                 unknown(error, directory.parent, UNREADABLE.format(name=directory.name))
         return False
 
-    def small_bytes(path, limit=1_000_000):
+    # What each small file of the folder being checked held, so the several checks of one
+    # folder open it once. Cleared as each walk reaches its next folder: nothing read here
+    # outlives one folder's checks, and nothing in a pass writes.
+    held = {}
+
+    def small_bytes(path, limit=1_000_000, keep=True):
+        key = (path, limit)
+        if key not in held:
+            found = read_bytes(path, limit)
+            if not keep:
+                return found
+            held[key] = found
+        return held[key]
+
+    def read_bytes(path, limit=1_000_000):
         try:
             # Metadata reached through a link cannot prove this folder owns caches.
             # Stop at the scanned root; ancestors outside it are not scan evidence.
@@ -309,6 +323,7 @@ def worker_in_progress(repo: Path, refusal=ValueError, *, recovering_presentatio
             count += 1
             if count > 2000:
                 unknown(ValueError('Migration scope too large'), cache.parent, LARGE_CACHE)
+            held.clear()
             if blog_migration(Path(folder)):
                 return True
             if training_busy(Path(folder)):
@@ -378,8 +393,7 @@ def worker_in_progress(repo: Path, refusal=ValueError, *, recovering_presentatio
                     path = folder / name
                     if not path.is_file() or any(p.is_symlink() for p in (path, *path.parents) if p != folder.parent):
                         raise ValueError('Missing saved Presentation Studio dependency')
-                    with path.open('rb') as stream:
-                        stream.read(1)
+                    # One that cannot be opened is read as None, which is refused here too.
                     presentation_migration.shared_material(name, small_bytes(path))
             except (ValueError, TypeError, KeyError, OSError) as error:
                 unknown(error, folder, PRESENTATION_MIGRATION)
@@ -412,7 +426,8 @@ def worker_in_progress(repo: Path, refusal=ValueError, *, recovering_presentatio
                     small_record(folder / training_migration.DESK_RUN),
                     small_bytes(folder / training_migration.SESSION),
                     small_bytes(folder / training_migration.RUN), folder.name)
-                training_migration.shared_inputs(origin, lambda name: small_bytes(folder / name, training_migration.input_limit(name)), session)
+                # Its inputs may be large and are kept by shared_inputs itself: never held here.
+                training_migration.shared_inputs(origin, lambda name: small_bytes(folder / name, training_migration.input_limit(name), keep=False), session)
                 if record.get('drafts', {}).get('update_chain', {}).get('status') == 'working':
                     return True
             except (ValueError, TypeError, KeyError, OSError) as error:
@@ -421,6 +436,7 @@ def worker_in_progress(repo: Path, refusal=ValueError, *, recovering_presentatio
 
     for folder, directories, _ in os.walk(repo, followlinks=False, onerror=unknown):
         here = Path(folder)
+        held.clear()
         if training_busy(here):
             return True
         if presentation_busy(here):

@@ -1,15 +1,17 @@
+import base64
 import concurrent.futures
 import http.client
 import json
 import os
 import tempfile
 import threading
+import time
 import unittest
 from email.message import Message
 from pathlib import Path
 from unittest import mock
 
-from marketing_studio import catalog, server, shared, state, validation
+from marketing_studio import catalog, computer, server, shared, state, validation, work_overview, workspaces
 from marketing_studio.errors import WorkspaceError
 from marketing_studio.launcher import Launcher, local_link
 from marketing_studio.page import Home
@@ -68,7 +70,7 @@ class HomeTests(IsolatedHome):
         self.assertTrue(all(row['workspace'] is None for row in self.page.snapshot()['studios']))
         self.write('/api/shared', {'changes': {'local': {'root': str(self.root / 'work')}}, 'seen': {}})
         self.write('/api/setup', {'done': True})
-        with mock.patch('marketing_studio.workspaces.connection', side_effect=lambda identifier, values: {
+        with mock.patch('marketing_studio.workspaces.connection', side_effect=lambda identifier, values, found: {
                 'state': 'none', 'connect': False, 'summary': identifier + ' ' + values['local']['root']}) as asked:
             rows = self.page.snapshot()['studios']
         self.assertEqual([row['workspace']['summary'] for row in rows if row['installed']],
@@ -497,6 +499,126 @@ class SnapshotCostTests(IsolatedHome):
         self.assertEqual([call.args for call in which.call_args_list], [('git',)])
         self.assertEqual(found['assistant_default'], 'claude')
         self.assertTrue(all(row['readiness']['state'] == 'done' for row in found['studios'] if row['installed']))
+
+    def test_one_snapshot_reads_each_studios_workspace_record_once(self):
+        # GitHub issue #565: read for the card, again for what the saved work was listed
+        # from, and a third time to list it.
+        shared.update({'local': {'root': str(self.root / 'work')}})
+        self.write('/api/setup', {'done': True})
+        # Blog Studio remembers a plain writing folder with one saved article folder in it.
+        writing = self.root / 'writing'
+        (writing / 'articles/first-post').mkdir(parents=True)
+        data = Path(os.environ['BLOG_STUDIO_DATA'])
+        data.mkdir(parents=True, exist_ok=True)
+        (data / 'page.json').write_text(json.dumps({'workspace': str(writing)}))
+        values = shared.read()[0]
+        with mock.patch.object(workspaces, 'remembered', wraps=workspaces.remembered) as read:
+            found = self.page.snapshot(fresh=True)
+        installed = [row['id'] for row in found['studios'] if row['installed']]
+        self.assertIn('blog', installed)
+        self.assertEqual(sorted(call.args[0] for call in read.call_args_list), sorted(installed))
+        # The same cards and the same saved work as each read for itself gives.
+        timeless = lambda listing: {key: value for key, value in listing.items() if key != 'seconds'}
+        for row in found['studios']:
+            if row['installed']:
+                self.assertEqual(row['workspace'], workspaces.connection(row['id'], values))
+                self.assertEqual(timeless(found['work_overview'][row['id']]),
+                                 timeless(work_overview.listing(row['id'])))
+        blog = next(row for row in found['studios'] if row['id'] == 'blog')
+        self.assertEqual((blog['workspace']['state'], blog['workspace']['workspace']['root']),
+                         ('disconnected', str(writing)))
+        self.assertEqual(found['work_overview']['blog']['state'], 'saved')
+        # A workspace a studio records afterwards, itself, shows on the next read.
+        (data / 'page.json').write_text(json.dumps({'workspace': str(self.root / 'gone')}))
+        again = self.page.snapshot()
+        self.assertIsNone(next(row for row in again['studios'] if row['id'] == 'blog')['workspace']['workspace'])
+        self.assertEqual(again['work_overview']['blog']['state'], 'unavailable')
+
+    def held(self):
+        """Hold the home's lock on another thread, as a slow change would, until the test ends."""
+        taken, release = threading.Event(), threading.Event()
+
+        def hold():
+            with self.page.changes:
+                taken.set()
+                release.wait(20)
+        thread = threading.Thread(target=hold, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(release.set)
+        self.assertTrue(taken.wait(5))
+
+    def elsewhere(self, call, *args):
+        """Answered on another thread, so one stuck behind the lock fails instead of hanging."""
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        self.addCleanup(pool.shutdown, wait=False)
+        return pool.submit(call, *args).result(timeout=5)
+
+    def test_this_computers_last_look_is_answered_while_the_home_is_changing(self):
+        # GitHub issue #565: the last look is only read, and waited for the home's lock.
+        look = {'checked_at': 'synthetic', 'ready': True, 'items': []}
+        with mock.patch.object(computer, 'check', return_value=look):
+            self.write('/api/computer', {})
+        self.held()
+        reply = self.elsewhere(self.page.read, '/api/computer', lambda _: None)
+        self.assertEqual((reply[0], json.loads(reply[2])), (200, {'computer': look}))
+
+    def test_check_computer_looks_again_each_time_it_is_pressed(self):
+        # GitHub issue #565: a press within a minute of the last look was answered from it,
+        # so a tool just installed still read as missing.
+        looks = [{'checked_at': name, 'ready': True, 'items': []} for name in ('first', 'second', 'third')]
+        with mock.patch.object(computer, 'check', side_effect=looks) as check:
+            self.assertEqual(self.write('/api/computer', {})['computer'], looks[0])
+            self.assertEqual(self.write('/api/computer', {})['computer'], looks[1])
+            self.assertEqual(check.call_count, 2)
+            # Reading takes no look: the page and the home are shown the last one.
+            self.assertEqual(json.loads(self.page.read('/api/computer', lambda _: None)[2])['computer'], looks[1])
+            self.assertEqual(self.page.snapshot()['computer'], looks[1])
+            self.assertEqual(check.call_count, 2)
+            # A look begun after a press arrived is as new as that press asked for: two
+            # presses that waited for one look are not each given one more.
+            later = {'checked_at': 'begun later', 'ready': True, 'items': []}
+            self.page._looked = (time.monotonic() + 60, later)
+            self.assertEqual(self.write('/api/computer', {})['computer'], later)
+            self.assertEqual(check.call_count, 2)
+
+    def library(self):
+        """A disposable Document Library with one uploaded note in it: the note's row."""
+        patch = mock.patch.dict(os.environ, {'STUDIOS_LIBRARY': str(self.root / 'library')})
+        patch.start()
+        self.addCleanup(patch.stop)
+        return self.write('/api/library-upload', {'name': 'note.md', 'content': base64.b64encode(
+            b'# Note\n\nSynthetic text.\n').decode()})['document']
+
+    def test_removing_a_library_document_does_not_wait_for_the_home(self):
+        # GitHub issue #565: the library takes its own lock for the whole change.
+        row = self.library()
+        self.held()
+        hidden = self.elsewhere(self.write, '/api/library-hide', {'id': row['id'], 'hidden': True})
+        self.assertTrue(hidden['document']['hidden'])
+        shown = self.elsewhere(self.write, '/api/library-hide', {'id': row['id'], 'hidden': False})
+        self.assertFalse(shown['document']['hidden'])
+
+    def test_an_upload_is_kept_without_holding_up_the_home(self):
+        # The home's lock is held while the library is found or first made, and let go
+        # before the file is read and kept under the library's own lock.
+        from studio_core import document_library
+        self.library()
+        held, real_opened, real_keep = [], document_library.opened, document_library.Library.add_upload
+
+        def opened(*args, **given):
+            held.append(('opened', self.page.changes._is_owned()))
+            return real_opened(*args, **given)
+
+        def keep(library, *args, **given):
+            held.append(('kept', self.page.changes._is_owned()))
+            return real_keep(library, *args, **given)
+        with mock.patch.object(document_library, 'opened', opened), \
+                mock.patch.object(document_library.Library, 'add_upload', keep):
+            made = self.write('/api/library-upload', {'name': 'second.md', 'content': base64.b64encode(
+                b'# Second\n\nMore synthetic text.\n').decode()})
+        self.assertEqual(held, [('opened', True), ('kept', False)])
+        self.assertEqual((made['document']['title'], made['location']), ('second', str(self.root / 'library')))
 
     def test_open_reads_the_shared_settings_once(self):
         shared.update({'local': {'root': str(self.root / 'work')}})

@@ -549,6 +549,222 @@ class WholeModuleTests(unittest.TestCase):
         self.assertIs(made.WorkspaceError, self.workspace.WorkspaceError)
 
 
+class ComputerIdentifierTests(unittest.TestCase):
+    """GitHub issue #565: this computer's identifier is read once for each data folder and
+    then only looked at, and a file that changed is read again at once. Counted, never
+    timed; a disposable data folder."""
+
+    def setUp(self):
+        import json
+        import os
+        import secrets
+        from studio_core import shared_runner
+        made = tempfile.TemporaryDirectory()
+        self.addCleanup(made.cleanup)
+        self.folder = Path(made.name).resolve()
+        self.data = self.folder / 'data'
+        self.reads = []
+
+        def read_json(path, default):
+            self.reads.append(path)
+            try:
+                return json.loads(path.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                return default
+
+        def write_json(path, value):    # as a studio writes it: whole, then moved into place
+            path.parent.mkdir(parents=True, exist_ok=True)
+            pending = path.with_name(f'.{path.name}.pending-{secrets.token_hex(4)}')
+            pending.write_text(json.dumps(value, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+            os.replace(pending, path)
+
+        self.write_json = write_json
+        name = 'computer_identifier_example'
+        self.addCleanup(sys.modules.pop, name, None)
+        hosts = {'home': _fake('own_home', data_root=lambda: self.data, read_json=read_json,
+                               write_json=write_json),
+                 'hub': _fake('own_hub'), 'workspace': _fake('own_workspace', WorkspaceError=ValueError),
+                 'gitstate': _fake('own_gitstate')}
+        self.team = shared_runner.whole_module('team', name, 'Example', MODULES=hosts)
+        self.space = types.SimpleNamespace(address='ssh://example.invalid/team.git')
+
+    def record(self, ident):
+        return {'driver': {'name': 'Synthetic Author', 'computer': ident, 'since': 'then'}}
+
+    def test_many_items_asked_about_cost_one_read(self):
+        ident = self.team.computer()    # made and written: nothing is kept from a write
+        self.assertRegex(ident, r'^[0-9a-f]{16}$')
+        del self.reads[:]
+        for _ in range(40):     # before: one read of the file for each of these, 120 in all
+            self.assertTrue(self.team.ours(self.space, self.record(ident)))
+            self.assertTrue(self.team.driver(self.space, self.record(ident))['here'])
+            self.assertFalse(self.team.ours(self.space, self.record('f' * 16)))
+        self.assertEqual(self.reads, [self.data / 'computer.json'])
+
+    def test_a_file_that_changed_is_read_again_at_once(self):
+        import json
+        import os
+        path = self.data / 'computer.json'
+        first = self.team.computer()
+        self.assertEqual(self.team.computer(), first)
+        # Written again by anything, as a studio writes it.
+        self.write_json(path, {'schema': 1, 'id': 'a' * 16})
+        self.assertEqual(self.team.computer(), 'a' * 16)
+        self.assertFalse(self.team.ours(self.space, self.record(first)))
+        # Written in place, the same size, with its old times put back.
+        before = path.stat()
+        path.write_text(path.read_text().replace('a' * 16, 'b' * 16))
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        after = path.stat()
+        self.assertEqual((after.st_size, after.st_mtime_ns, after.st_ino),
+                         (before.st_size, before.st_mtime_ns, before.st_ino))
+        self.assertEqual(self.team.computer(), 'b' * 16)
+        # Removed: a new one is made, written and then kept, as the first was.
+        path.unlink()
+        made = self.team.computer()
+        self.assertNotIn(made, (first, 'a' * 16, 'b' * 16))
+        self.assertEqual(json.loads(path.read_text()), {'schema': 1, 'id': made})
+        self.assertEqual(self.team.computer(), made)
+
+    def test_a_file_that_is_not_an_identifier_is_replaced_and_never_kept(self):
+        import json
+        path = self.data / 'computer.json'
+        for odd in ({'schema': 999, 'id': 'a' * 16}, {'schema': 1, 'id': 'not one'}, ['a' * 16]):
+            with self.subTest(odd=odd):
+                self.write_json(path, odd)
+                made = self.team.computer()
+                self.assertRegex(made, r'^[0-9a-f]{16}$')
+                self.assertNotEqual(made, 'a' * 16)
+                self.assertEqual(json.loads(path.read_text()), {'schema': 1, 'id': made})
+                self.assertEqual(self.team.computer(), made)
+
+    def test_each_data_folder_has_its_own(self):
+        first = self.team.computer()
+        self.assertEqual(self.team.computer(), first)     # made, then read back once
+        self.data = self.folder / 'another person'
+        second = self.team.computer()
+        self.assertEqual(self.team.computer(), second)
+        self.assertNotEqual(second, first)
+        self.data = self.folder / 'data'
+        del self.reads[:]
+        self.assertEqual(self.team.computer(), first)
+        self.data = self.folder / 'another person'
+        self.assertEqual(self.team.computer(), second)
+        self.assertEqual(self.reads, [])
+
+
+class SupervisedLooksTests(unittest.TestCase):
+    """GitHub issue #565: a running command is looked at soon, then less and less often,
+    and neither Stop nor a failed reader waits longer for it. Looks are counted, never
+    timed; each command is this interpreter, ended with the test."""
+
+    def setUp(self):
+        from studio_core import shared_runner
+        made = tempfile.TemporaryDirectory()
+        self.addCleanup(made.cleanup)
+        self.folder = Path(made.name).resolve()
+        name = 'supervised_looks_example'
+        self.addCleanup(sys.modules.pop, name, None)
+
+        class Refused(ValueError):
+            pass
+
+        self.companion = shared_runner.whole_module(
+            'companion', name, 'Example',
+            MODULES={'workspace': _fake('own_workspace', WorkspaceError=Refused)})
+
+    def looked(self, each_look=lambda number: None, pauses=None):
+        """Stand in for the schedule: `each_look(number)` is called as each look's wait is
+        about to begin. Returns the waits asked for, as they are asked."""
+        asked, real = [], self.companion._pauses
+
+        def counted():
+            for pause in (pauses or real()):
+                each_look(len(asked) + 1)
+                asked.append(pause)
+                yield pause
+
+        patcher = mock.patch.object(self.companion, '_pauses', counted)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return asked
+
+    def supervise(self, code, each=lambda line: None, stop=None, seconds=120):
+        import os
+        with open(os.devnull, 'wb') as errors:
+            return self.companion.supervise([sys.executable, '-c', code, str(self.folder)],
+                                            self.folder, None, '', seconds, errors, each, stop)
+
+    def test_the_looks_start_soon_and_slow_to_five_a_second(self):
+        companion = self.companion
+        self.assertEqual(next(companion._pauses()), companion.TICK)
+        looks, waited = 0, 0.0
+        for pause in companion._pauses():
+            if waited >= 60:
+                break
+            self.assertLessEqual(pause, 0.25)   # the longest a Stop waits to be seen
+            looks, waited = looks + 1, waited + pause
+        # Before: a look every TICK whatever the command's age, 1200 in a minute.
+        self.assertEqual(round(60 / companion.TICK), 1200)
+        self.assertLess(looks, 310)
+
+    def test_a_command_is_looked_at_on_that_schedule_until_it_ends(self):
+        waits = ('import os, sys, time\n'
+                 'while not os.path.exists(os.path.join(sys.argv[1], "go")):\n'
+                 '    time.sleep(0.01)\n'
+                 'print("done")\n')
+        asked = self.looked(lambda number: number == 5 and (self.folder / 'go').write_text(''))
+        lines = []
+        self.assertEqual(self.supervise(waits, lines.append), (0, False))
+        self.assertEqual(lines, [b'done\n'])
+        # It could not end before the fifth look; a busy computer may take a few more.
+        self.assertEqual(asked, [0.05, 0.1] + [0.2] * (len(asked) - 2))
+        self.assertGreaterEqual(len(asked), 5)
+
+    def test_no_wait_is_begun_once_stop_is_set(self):
+        import signal
+        import threading
+        stop, seen = threading.Event(), []
+
+        def each_look(number):
+            seen.append(stop.is_set())
+            if number == 4:
+                stop.set()      # set as the fourth wait begins: the next look ends the command
+
+        asked = self.looked(each_look)
+        code, late = self.supervise('import time\ntime.sleep(120)\n', stop=stop)
+        self.assertEqual((code, late), (-signal.SIGKILL, False))
+        self.assertEqual((len(asked), any(seen)), (4, False))
+        self.assertLessEqual(max(asked), 0.25)
+
+    def test_a_reader_that_fails_does_not_wait_for_the_next_look(self):
+        import itertools
+        import time
+
+        class TooMuch(Exception):
+            pass
+
+        def each(line):
+            raise TooMuch(line)
+
+        asked = self.looked(pauses=itertools.repeat(120))   # were it waited out: two minutes
+        started = time.monotonic()
+        with self.assertRaises(TooMuch):
+            self.supervise('import time\nprint("more than is kept", flush=True)\ntime.sleep(120)\n',
+                           each)
+        self.assertLessEqual(len(asked), 1)
+        self.assertLess(time.monotonic() - started, 60)
+
+    def test_a_time_limit_is_kept_whatever_the_wait(self):
+        import itertools
+        import signal
+        asked = self.looked(pauses=itertools.repeat(120))
+        code, late = self.supervise('import time\ntime.sleep(120)\n', seconds=0.3)
+        self.assertEqual((code, late), (-signal.SIGKILL, True))
+        # One wait, no longer than what was left of the limit (or a sliver of a second one).
+        self.assertIn(len(asked), (1, 2))
+
+
 class WorkspaceValuesTests(WholeModuleTests):
     """What a studio that keeps its workspace its own way passes, and what the others get."""
 

@@ -1,4 +1,5 @@
 import os
+import stat
 import tempfile
 import threading
 import unittest
@@ -284,8 +285,9 @@ class RestingPollTests(unittest.TestCase):
             # The data folder, the settings file, the workspace, then into the workspace.
             partial=polling.snapshot(self.engine,self.data,maximum=4)
             self.assertFalse(partial['complete'])
-            self.assertTrue(held,'The half-done walk holds a directory open')
             old=self.engine._polling_scan
+            # GitHub issue #565: the half-done walk rests with no directory open.
+            self.assertIsNotNone(old.walk);self.assertEqual(held,[])
             moved=self.root/'moved';moved.mkdir()
             self.engine.workspace=SimpleNamespace(root=moved)
             self.poll()
@@ -354,3 +356,98 @@ class RestingPollTests(unittest.TestCase):
         self.assertEqual(self.walks,2)
         current.close()
         self.assertEqual(held,[])
+
+
+class ClosedListingTests(unittest.TestCase):
+    """GitHub issue #565: a walk that rests between polls holds no directory open, and says
+    what it said when it kept every folder on the way down open. Counted, never timed."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve() / 'workspace'
+        deep = self.root
+        for level in range(6):      # six folders deep, with files beside each
+            deep = deep / f'level-{level}'; deep.mkdir(parents=True)
+            for number in range(3): (deep / f'part-{number}.md').write_text('Synthetic')
+        (self.root / 'empty').mkdir()
+        (self.root / 'node_modules').mkdir(); (self.root / 'node_modules/skipped').write_text('x')
+        (self.root / 'link').symlink_to(self.root / 'level-0', target_is_directory=True)
+        self.folders = 8            # the root, six levels and the empty one; never the skipped
+
+    def tracked(self):
+        """os.scandir, counting the listings opened, those open now and the most at once."""
+        seen = {'opened': 0, 'open': 0, 'most': 0}
+        real = os.scandir
+
+        class Tracked:
+            def __init__(self, path):
+                self.inner = real(path)
+                seen['opened'] += 1; seen['open'] += 1
+                seen['most'] = max(seen['most'], seen['open'])
+            def __enter__(self):
+                self.inner.__enter__(); return self
+            def __iter__(self):
+                return iter(self.inner)
+            def __exit__(self, *exc):
+                seen['open'] -= 1; return self.inner.__exit__(*exc)
+        patcher = patch.object(polling.os, 'scandir', Tracked)
+        patcher.start(); self.addCleanup(patcher.stop)
+        return seen
+
+    def kept_open(self, path):
+        """The walk as it was: every folder on the way down is held open while it is read."""
+        path = str(path)
+        try:
+            held = os.lstat(path)
+        except (FileNotFoundError, NotADirectoryError):
+            yield str((path, 'missing')).encode(); return
+        yield polling._identity(path, held)
+        if not stat.S_ISDIR(held.st_mode):
+            return
+        try:
+            entries = os.scandir(path)
+        except (PermissionError, FileNotFoundError, NotADirectoryError):
+            yield str((path, 'unlisted')).encode(); return
+        with entries:
+            for entry in entries:
+                if entry.name in polling.SKIP:
+                    yield None
+                else:
+                    yield from self.kept_open(entry.path)
+
+    def test_a_resting_walk_holds_no_directory_open(self):
+        seen = self.tracked()
+        scan = polling._Scan((self.root,))
+        polls = 0
+        while not scan.advance(1, 60)['complete']:      # one entry a poll: it rests everywhere
+            polls += 1
+            self.assertEqual(seen['open'], 0, 'a directory was left open between polls')
+            self.assertLess(polls, 200)
+        # Before: seven open at once at the deepest point, and seven left open between polls.
+        self.assertEqual((seen['open'], seen['most']), (0, 1))
+        self.assertEqual(seen['opened'], self.folders)      # each folder listed once, as before
+        self.assertGreater(polls, 20)
+
+    def test_the_walk_says_what_it_said_with_every_folder_kept_open(self):
+        from collections import Counter
+        import hashlib
+        closed = self.root / 'closed'; closed.mkdir(); (closed / 'inside').write_text('kept')
+        if not (hasattr(os, 'geteuid') and os.geteuid() == 0):     # the administrator lists anything
+            closed.chmod(0); self.addCleanup(closed.chmod, 0o700)
+        roots = (self.root, self.root / 'level-0/part-0.md', self.root / 'not-there')
+        expected = [item for root in roots for item in self.kept_open(root)]
+        found = list(polling._walk(roots))
+        self.assertEqual(Counter(found), Counter(expected))
+        self.assertEqual(len(found), len(expected))
+        scan = polling._Scan(roots)
+        self.assertTrue(scan.advance(5000, 60)['complete'])
+        said = [item for item in expected if item is not None]
+        mark = sum(int.from_bytes(hashlib.sha256(item).digest(), 'big') for item in said) % (1 << 256)
+        self.assertEqual(scan.revision, hashlib.sha256(f'{len(said)}:{mark}'.encode()).hexdigest())
+        # The same in pieces, resting between each: the budget is spent entry by entry as before.
+        pieces = polling._Scan(roots)
+        steps = 0
+        while not pieces.advance(1, 60)['complete']:
+            steps += 1
+            self.assertLess(steps, 500)
+        self.assertEqual((pieces.revision, steps), (scan.revision, len(expected)))

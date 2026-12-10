@@ -781,6 +781,17 @@ class ProcessListTests(unittest.TestCase):
                          [('presentation', False), ('training', False)])
         self.assertEqual(len(self.calls), 1)
 
+    def test_the_state_command_looks_at_every_studio_from_one_process_list(self):
+        # GitHub issue #565: a process list was read for each studio found, and again for its jobs.
+        from marketing_studio import session
+        training, deck = self.left_running('training'), self.left_running('presentation')
+        found = session.snapshot(Launcher(), mock.Mock(port=8000, url='http://127.0.0.1:8000/'), None)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual([(row['id'], row['earlier'], [job['pid'] for job in row['jobs']])
+                          for row in found['studios']],
+                         [('presentation', True, [deck + 900000]), ('training', True, [training + 900000])])
+        self.assertEqual((found['port'], found['lan'], found['phone']), (8000, None, None))
+
     def test_connect_refuses_a_working_studio_after_one_process_list(self):
         install = self.root / 'studio'
         (install / 'runner').mkdir(parents=True)

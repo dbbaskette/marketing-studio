@@ -16,7 +16,8 @@ What a caller needs to know
   script mentions brands, and then with Node.
 - `find` refuses in one sentence when there is no Node, no brand skill, or the brand skill
   in use is not Harness Brand; that sentence says how to get Harness Brand. Nothing is
-  installed or changed.
+  installed or changed. What it found is used again for a few seconds while every folder
+  and file it was found from is unchanged; a refusal is looked for again every time.
 - `run` runs a command once, in a process group of its own that is ended when it finishes,
   when its time runs out or when `stop` is set (then Stopped is raised). `each` is given
   each line it prints as text, and `each_error` each line of its standard error (where
@@ -47,6 +48,10 @@ NAMED = re.compile(r'^[\w.-]{1,80}$')
 NUMBER = re.compile(r'^\d+\.\d+\.\d+$')
 ASK_SECONDS = 20
 OUTPUT_LIMIT = 4_000_000
+STOP_FIRST, STOP_LONGEST = 0.05, 0.25   # seconds between looks at a running command's `stop`
+KEPT_FOR = 15     # seconds a found brand skill is used again while nothing it was found from changed
+_KEPT: dict = {}  # what a brand skill was found from -> (when, the Found)
+_HELD = threading.Lock()
 GET = (f'Brands are made with {SKILL}: install it from {WHERE}, choose it under Shared '
        'settings, Brand, if another brand skill is installed too, and open Brands again.')
 
@@ -95,6 +100,7 @@ def run(command, cwd=None, env=None, seconds=120, stop=None, stdin='', each=None
         started(process)
     printed, complained = [], []
     oversized = threading.Event()
+    woken = threading.Event()   # the command ended, or printed too much: nothing to wait for
     kept_bytes = [0]
     output_lock = threading.Lock()
 
@@ -111,6 +117,7 @@ def run(command, cwd=None, env=None, seconds=120, stop=None, stdin='', each=None
                 kept_bytes[0] += len(line)
                 if kept_bytes[0] > OUTPUT_LIMIT:
                     oversized.set()
+                    woken.set()
                 else:
                     kept.append(line)
             if oversized.is_set():
@@ -122,12 +129,20 @@ def run(command, cwd=None, env=None, seconds=120, stop=None, stdin='', each=None
                     pass
         stream.close()
 
+    def ended():
+        process.wait()
+        woken.set()
+
     threads = [threading.Thread(target=feed, daemon=True),
                threading.Thread(target=read, args=(process.stdout, printed, each), daemon=True),
                threading.Thread(target=read, args=(process.stderr, complained, each_error), daemon=True)]
-    for thread in threads:
+    for thread in (*threads, threading.Thread(target=ended, daemon=True)):
         thread.start()
     limit, late, stopped = time.monotonic() + seconds, False, False
+    # The command's end and too much output wake this at once. Only `stop`, which is the
+    # caller's to set, is looked at again: after STOP_FIRST seconds, then less often, up to
+    # every STOP_LONGEST. With no `stop` nothing is polled.
+    pause = STOP_FIRST
     try:
         while process.poll() is None:
             if oversized.is_set():
@@ -135,10 +150,12 @@ def run(command, cwd=None, env=None, seconds=120, stop=None, stdin='', each=None
             if stop is not None and stop.is_set():
                 stopped = True   # only a stop that cut the command short discards what it did
                 break
-            if time.monotonic() >= limit:
+            left = limit - time.monotonic()
+            if left <= 0:
                 late = True
                 break
-            time.sleep(0.05)
+            woken.wait(left if stop is None else min(pause, left))
+            pause = min(pause * 2, STOP_LONGEST)
     finally:
         try:
             os.killpg(process.pid, signal.SIGKILL)
@@ -235,23 +252,80 @@ def _lists(node, script, env):
     return isinstance(listed, list) and bool(listed)
 
 
+def _seen(path):
+    """A file or folder as a look that opens nothing tells one state of it from another."""
+    try:
+        found = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    return found.st_mtime_ns, found.st_size, found.st_ino
+
+
+def _looked_at(places, node, data):
+    """What `find` reads its answer from, as cheaply as it can be read: each folder looked
+    in, the folder it resolves to, and that folder, its SKILL.md, its package.json, its
+    `scripts` folder and every command in it by modification time, size and inode; Node.js;
+    the brands folder; and this process's environment, which the commands are run with.
+    Nothing is run or opened. Returned with the places that are there, in their order."""
+    marks, there = [], []
+    for place in places:
+        try:
+            real = place.resolve(strict=True)
+        except (OSError, RuntimeError):
+            marks.append((str(place), None))
+            continue
+        there.append(place)
+        try:
+            with os.scandir(real / 'scripts') as listing:
+                commands = tuple(sorted((entry.name, _seen(entry.path)) for entry in listing
+                                        if entry.name.endswith('.mjs')))
+        except OSError:
+            commands = None
+        marks.append((str(place), str(real), _seen(real), _seen(real / 'SKILL.md'),
+                      _seen(real / 'package.json'), _seen(real / 'scripts'), commands))
+    told = None if data is None else str(data)
+    return (tuple(marks), node, _seen(node), told, None if told is None else _seen(told),
+            frozenset(os.environ.items())), there
+
+
 def find(chosen=None, data=None, home=None, which=shutil.which):
     """The brand skill in use, when it is Harness Brand. `chosen` is Shared settings'
-    brand skill folder, `data` the brands folder its command is told."""
+    brand skill folder, `data` the brands folder its command is told.
+
+    What was found is used again for KEPT_FOR seconds, and only while everything it was
+    found from is the same (`_looked_at`), so that a page asking again does not read every
+    skill folder and run the skill's command again. Installing, removing, updating or
+    relinking a brand skill, choosing another, another Node.js, or a brand added to or
+    removed from the brands folder changes one of those and shows at once. A refusal is
+    never kept: it is looked for again every time."""
     node = which('node')
     if not node:
         raise WorkspaceError(f'{SKILL} needs Node.js 20 or newer, which was not found on this '
                              'computer. Install it, then open Brands again.')
-    env = environment(data)
     # A folder saved inside `versions/` is said through `current`: an update keeps only the
     # newest version. What is found is said the same way, never by its version folder.
-    places = brand_skills.locations(chosen, home=home)
+    looked, places = _looked_at(brand_skills.locations(chosen, home=home), node, data)
+    key = (None if chosen is None else str(chosen), None if home is None else str(home), which, run, looked)
+    now = time.monotonic()
+    with _HELD:
+        kept = _KEPT.get(key)
+        if kept is not None and 0 <= now - kept[0] < KEPT_FOR:
+            return kept[1]
+    found = _find(chosen, data, node, places)
+    with _HELD:
+        for old in [old for old, (when, _) in _KEPT.items() if not 0 <= now - when < KEPT_FOR]:
+            del _KEPT[old]
+        if len(_KEPT) >= 32:
+            _KEPT.clear()
+        _KEPT[key] = (now, found)
+    return found
+
+
+def _find(chosen, data, node, places):
+    """Look for the brand skill in use in `places`, the folders that are there."""
+    env = environment(data)
     candidates, seen = [], set()
     for place in places:
-        try:
-            place.resolve(strict=True)
-        except (OSError, RuntimeError):
-            continue
         folder = stable_place(place)
         if folder in seen:
             continue
@@ -268,14 +342,18 @@ def find(chosen=None, data=None, home=None, which=shutil.which):
         in_use = candidates[0]
     else:
         in_use = next((one for one in candidates if _lists(node, one[1], env)), None)
+    first = None
     if in_use is None:
         # None lists brands: an installed Harness Brand with no pack yet is the one.
         for one in candidates:
             name, version = _named(node, one[1], one[2])
             if name.startswith(SKILL):
                 return Found(one[0], one[1], name, version, node, data)
+            if first is None:
+                first = name, version
         in_use = candidates[0]
-    name, version = _named(node, in_use[1], in_use[2])
+    # The first one was asked its name just above when none lists brands: not asked twice.
+    name, version = first if first is not None else _named(node, in_use[1], in_use[2])
     if not name.startswith(SKILL):
         raise WorkspaceError(f'The brand skill in use is {name}, not {SKILL}. {GET}')
     return Found(in_use[0], in_use[1], name, version, node, data)
