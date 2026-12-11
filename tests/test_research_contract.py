@@ -63,12 +63,12 @@ class SourceMetadataTests(unittest.TestCase):
 
 
 # A stand-in for the helper, run by this Python, never Node: it notes its own process and a
-# child it starts, then answers at once for `stop`, or waits a minute for anything else.
+# child it starts, then answers at once for `pause` or `stop`, or waits a minute for anything else.
 STAND_IN = '''import json, os, subprocess, sys, time
 from pathlib import Path
 here = Path(__file__).resolve().parents[1]
-if 'stop' in sys.argv:
-    print(json.dumps({'status': 'stopped'}))
+if 'pause' in sys.argv or 'stop' in sys.argv:
+    print(json.dumps({'status': 'paused' if 'pause' in sys.argv else 'stopped'}))
     raise SystemExit(0)
 child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
 (here / 'pids').write_text(f'{os.getpid()} {child.pid}')
@@ -140,7 +140,8 @@ class HelperStopTests(unittest.TestCase):
         workflow = research_session.Workflow(self.runtime)
         workflow.cancelled = self.stop.is_set
         with mock.patch.object(contract.shutil, 'which', return_value=sys.executable):
-            self.assertEqual(workflow.command(self.runtime, 'collection', 'stop'), {'status': 'stopped'})
+            # A person's Stop pauses the collection (#557), and that command runs to its end.
+            self.assertEqual(workflow.command(self.runtime, 'collection', 'pause'), {'status': 'paused'})
 
     def test_a_run_hands_its_stop_to_the_helper_commands(self):
         from studio_core import research_session

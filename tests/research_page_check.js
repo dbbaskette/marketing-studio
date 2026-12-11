@@ -407,8 +407,10 @@ const key=(editor,k)=>all(editor.node).find(n=>n.dataset.key===k);
   assert.ok(legacy.some(n=>n.textContent==='Evidence kept'));
   assert.ok(legacy.some(n=>n.textContent==='The independent reviewer is checking the report and brief against the captured sources. Research is not finished until this check passes.'));
   // Every way research stops, as the run reports it: nothing on the card disagrees with the
-  // run's one sentence (#379). A stop outside the check gathers the evidence again, so
-  // nothing else on the card says kept, "only the unfinished work" or a correction.
+  // run's one sentence (#379). A person's Stop keeps what the collection accepted (#557): the
+  // card counts what is kept as the run does. A snapshot that says the evidence is gathered
+  // again (a changed original, or an older run's stop) has nothing else on the card say kept,
+  // "only the unfinished work" or a correction.
   {const area=(n,status,again)=>({id:'a'+n,questions:['Area question '+n],status,...(again?{again:true}:{})});
    const section=(n,status,again)=>({id:'a'+n,questions:['Section question '+n],status,...(again?{again:true}:{})});
    const part=(n,status,again)=>({id:'u'+n,kind:'content',label:'Part question '+n,status,...(again?{again:true}:{})});
@@ -416,6 +418,17 @@ const key=(editor,k)=>all(editor.node).find(n=>n.dataset.key===k);
    const regathered={part:'research',how:'stopped',regathers:true,said:'Research stopped. Going on gathers the evidence again; your sources are kept.',
     next:'Next: go on when you are ready; the research starts again from your sources.'};
    const stops={
+    'stopped while gathering, keeping two areas':{phase:'stopped',round:1,streams:[area(0,'kept'),area(1,'kept'),area(2,'stopped'),area(3,'waiting')],
+     counts:{gather:{working:0,waiting:1,kept:2,failed:0,stopped:1,total:4}},
+     ended_in:{part:'research',how:'stopped',said:'Research stopped. Kept: 2 of 4 research areas.',next:'Next: continue when you are ready; what is kept is not done again.'}},
+    'stopped while writing a section, keeping drafts':{phase:'stopped',round:1,streams:[0,1,2,3].map(n=>area(n,'kept')),
+     combining:[section(0,'kept'),section(1,'kept'),section(2,'stopped'),section(3,'waiting')],final_brief:{status:'waiting'},
+     counts:{gather:{working:0,waiting:0,kept:4,failed:0,stopped:0,total:4},combine:{working:0,waiting:2,kept:2,failed:0,stopped:1,total:5}},
+     ended_in:{part:'research',how:'stopped',said:'Research stopped. Kept: 4 of 4 research areas and 2 of 4 section drafts.',next:'Next: continue when you are ready; what is kept is not done again.'}},
+    'stopped while writing the final brief, keeping every draft':{phase:'stopped',round:1,streams:[0,1,2,3].map(n=>area(n,'kept')),
+     combining:[0,1,2,3].map(n=>section(n,'kept')),final_brief:{status:'stopped',attempts:1,seconds:4},
+     counts:{gather:{working:0,waiting:0,kept:4,failed:0,stopped:0,total:4},combine:{working:0,waiting:0,kept:4,failed:0,stopped:1,total:5}},
+     ended_in:{part:'final-brief',how:'stopped',kept:4,total:4,said:'Research stopped during the final brief. All 4 section drafts are kept; only the final brief is written again.',next:'Next: continue when you are ready; what is kept is not done again.'}},
     'stopped while gathering':{phase:'stopped',round:1,streams:[area(0,'stopped'),area(1,'waiting'),area(2,'waiting'),area(3,'waiting')],
      counts:{gather:{working:0,waiting:3,kept:0,failed:0,stopped:1,total:4}},ended_in:regathered},
     'stopped while writing a section':{phase:'stopped',round:1,streams:[0,1,2,3].map(n=>area(n,'waiting')),
@@ -454,7 +467,8 @@ const key=(editor,k)=>all(editor.node).find(n=>n.dataset.key===k);
     }
     const stage=nodes.filter(n=>n.className==='research-stage-state').map(n=>n.textContent);
     const word=state.phase==='paused'?'Paused':'Stopped';
-    assert.deepEqual(stage,state.ended_in.regathers?[word,'Still to do','Still to do']:state.ended_in.part==='review-unit'?['Complete','Complete',word]:[word,'Still to do','Still to do'],what+': the stages say where it stopped');
+    const where=state.ended_in.regathers?0:state.ended_in.part==='review-unit'?2:state.ended_in.part==='final-brief'||state.counts.gather.kept===4?1:0;
+    assert.deepEqual(stage,[0,1,2].map(n=>n<where?'Complete':n===where?word:'Still to do'),what+': the stages say where it stopped');
     // The lists agree with the counts and with the sentence.
     const kept=state.counts.gather.kept;
     assert.ok(nodes.some(n=>n.textContent.startsWith(kept+' of 4 areas collected')),what+': areas as counted');

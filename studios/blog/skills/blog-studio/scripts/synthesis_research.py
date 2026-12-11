@@ -498,8 +498,9 @@ def generate(
                 progress=tell,
                 cancelled=stop.is_set,
                 earlier=earlier,
-                # Research stopped outside its check goes on as in the other studios: its
-                # collection starts its next generation and gathers the evidence again.
+                # Research goes on after a stop as in the other studios: a stop keeps what
+                # the collection accepted (#557), and a collection stopped by a changed
+                # original or an earlier version starts its next generation.
                 restart_stopped=True,
             )
         else:
