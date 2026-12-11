@@ -42,7 +42,7 @@ REFUSED = (
     '/api/drafts/stop', '/api/drafts/stop-updates', '/api/drafts/update',
     '/api/drafts/update-all', '/api/drafts/write-whole', '/api/fetch', '/api/intake-draft',
     '/api/library', '/api/library-document', '/api/library-filters', '/api/library-matching',
-    '/api/note', '/api/outline', '/api/outline-flow', '/api/redesign', '/api/research-decision',
+    '/api/outline', '/api/outline-flow', '/api/research-decision',
     '/api/research-note', '/api/research-site', '/api/research-sources', '/api/restart',
     '/api/run', '/api/setup', '/api/setup/check', '/api/share', '/api/shared',
     '/api/slide-text-draft', '/api/training-models', '/api/training-plan',
@@ -117,7 +117,7 @@ class SavedGuardTests(StudioCase):
         before = self.folder(outside)
         # The gate's decisions that once reached such a folder are gone (GitHub issue
         # #547); every changing route that names it still refuses it.
-        for route in ('/api/copies', '/api/documents', '/api/note'):
+        for route in ('/api/copies', '/api/documents'):
             with self.subTest(route=route), self.assertRaises(page.desk.Refusal) as caught:
                 native.write(route, {'path': str(outside), 'action': 'done'})
             self.assertEqual(str(caught.exception), engines.SAVED_ONLY)
@@ -281,19 +281,18 @@ from test_runner_deck import DeckCase  # noqa: E402
 
 
 class SavedDeckGuardTests(DeckCase):
-    """The reviewer's probes: drawing a saved deck again from a design, adding a picture to
-    it, and handing it over each refuse it, and change nothing in its folder."""
+    """The reviewer's probes: adding a picture to a saved deck and handing it over each
+    refuse it, and change nothing in its folder."""
 
     folder = SavedGuardTests.folder
 
-    def test_a_saved_deck_is_never_drawn_again_given_a_picture_or_handed_over(self):
+    def test_a_saved_deck_is_never_given_a_picture_or_handed_over(self):
         self.slides.design = True
         native = page.RunnerPage(8765, self.engine)
         for state in ('deck-gate-waiting', 'deck-outline-waiting', 'deck-look-waiting',
                       'google-deck-drawn'):
             root = saved_fixtures.load(self, state)
             for route, body in (
-                    ('/api/redesign', {'path': str(root), 'level': ''}),
                     ('/api/asset', {'path': str(root), 'asset': 'console_view',
                                     'content': 'iVBORw0KGgo=', 'alt': 'A console',
                                     'source': 'Course author'}),

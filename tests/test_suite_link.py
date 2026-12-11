@@ -27,6 +27,7 @@ from studio_core.server import for_product as server_for, suite_port, with_suite
 
 ROOT = Path(__file__).resolve().parents[1]
 HOME = ROOT / 'core/studio_core/setup_web/app.js'
+SHELL = ROOT / 'core/studio_core/deck_web/shell.js'
 STUDIOS = (
     ROOT / 'studios/blog/skills/blog-studio/assets/management',
     ROOT / 'studios/presentation/skills/presentation-studio/scripts/desk',
@@ -92,6 +93,32 @@ def function(source: str, name: str) -> str:
     return found.group(0)
 
 
+# The way back is the shell kit's one implementation (StudioShell.suite), which every studio
+# page loads before its own script. This loads the real shell.js over a stand-in page and names
+# its helpers as the studios once did. Its tab memory is whatever `sessionStorage` the test's
+# own script defines, looked up when a helper runs; a script that defines none has no tab memory.
+SUITE = '''const SHELL_PATH = ''' + json.dumps(str(SHELL)) + ''';
+const StudioShellSuite = (() => {
+  const vm = require('node:vm');
+  const context = vm.createContext({
+    document: {body: {dataset: {}}, documentElement: {style: {}}, querySelector: () => null,
+      querySelectorAll: () => [], readyState: 'loading', addEventListener() {}},
+    navigator: {platform: ''}, location: {hash: '', protocol: '', hostname: '', port: ''},
+    get sessionStorage() {
+      try { return sessionStorage; } catch (_) { throw new ReferenceError('sessionStorage is not defined'); }
+    },
+    URLSearchParams});
+  vm.runInContext(require('node:fs').readFileSync(SHELL_PATH, 'utf8') + '\\nthis.StudioShell = StudioShell;', context);
+  return context.StudioShell.suite;
+})();
+const suiteHome = (hash, here) => StudioShellSuite.home(hash, here);
+const rememberedSuiteHome = (here) => StudioShellSuite.remembered(here);
+const suiteReturn = (home, hash, here) => StudioShellSuite.returnTo(home, hash, here);
+const suitePort = (port, here) => StudioShellSuite.port(port, here);
+const suiteBack = (hash) => StudioShellSuite.back(hash);
+'''
+
+
 @unittest.skipUnless(shutil.which('node'), 'needs Node.js')
 class SuiteLinkTests(unittest.TestCase):
     def evaluate(self, source: str, expression: str):
@@ -100,12 +127,30 @@ class SuiteLinkTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
 
-    def test_return_keys_are_fragment_only_and_bound_to_the_validated_home(self):
+    def test_every_studio_uses_the_shell_kits_one_way_back(self):
         for folder in STUDIOS:
             with self.subTest(studio=folder.relative_to(ROOT).as_posix()):
                 text = (folder / 'app.js').read_text()
-                source = function(text, 'suiteHome') + '\n' + function(text, 'suiteReturn')
-                source += '\nconst here = ' + json.dumps(HERE) + ''';
+                for name in ('suiteHome', 'rememberedSuiteHome', 'suiteReturn', 'suitePort', 'suiteBack'):
+                    self.assertNotIn('function ' + name + '(', text)
+                self.assertIn('shellSuite.returnTo(', text)
+                self.assertIn('shellSuite.back(', text)
+                # A page whose shell kit did not load (or an older one without `suite`) still
+                # runs, with no way back: the script reaches the kit's way back only through
+                # `shellSuite`, which is null then, never through StudioShell.suite directly.
+                guard = "const shellSuite = typeof StudioShell !== 'undefined' && StudioShell.suite ? StudioShell.suite : null;"
+                self.assertEqual(text.count(guard), 1)
+                code = '\n'.join(line for line in text.replace(guard, '').splitlines()
+                                  if not line.lstrip().startswith('//'))
+                self.assertNotIn('StudioShell.suite', code)
+                # The shell kit is loaded before the studio's own script.
+                page = (folder / 'index.html').read_text()
+                self.assertLess(page.index('shell.js"'), page.index('app.js"'))
+        shell = SHELL.read_text()
+        self.assertIn('home: suiteHome, remembered: rememberedSuiteHome, returnTo: suiteReturn,', shell)
+
+    def test_return_keys_are_fragment_only_and_bound_to_the_validated_home(self):
+        source = SUITE + '\nconst here = ' + json.dumps(HERE) + ''';
 let saved = null;
 const sessionStorage = {getItem: () => saved, setItem: (name, value) => {saved = value;}};
 const home = 'http://127.0.0.1:8790';
@@ -117,47 +162,54 @@ const external = suiteReturn('http://outside.invalid:8790', initial, here);
 saved = null;
 const invalid = suiteReturn(home, '#home=' + encodeURIComponent(home) + '&homeToken=' + encodeURIComponent('invalid&query=key'), here);
 '''
-                found = self.evaluate(source, '[first, restored, other, external, invalid]')
-                self.assertEqual(found, ['http://127.0.0.1:8790/#token=synthetic-home-key',
-                                        'http://127.0.0.1:8790/#token=synthetic-home-key',
-                                        'http://127.0.0.1:8792/', '', 'http://127.0.0.1:8790/'])
+        found = self.evaluate(source, '[first, restored, other, external, invalid]')
+        self.assertEqual(found, ['http://127.0.0.1:8790/#token=synthetic-home-key',
+                                 'http://127.0.0.1:8790/#token=synthetic-home-key',
+                                 'http://127.0.0.1:8792/', '', 'http://127.0.0.1:8790/'])
+
+    def test_a_home_kept_in_the_tab_is_used_only_with_a_valid_key(self):
+        source = SUITE + '\nconst here = ' + json.dumps(HERE) + ''';
+let saved = null;
+const sessionStorage = {getItem: () => saved, setItem: (name, value) => {saved = value;}};
+const kept = (value) => { saved = JSON.stringify(value); return rememberedSuiteHome(here); };
+'''
+        found = self.evaluate(source, '[kept({home: "http://127.0.0.1:8790", token: "synthetic-home-key"}), '
+                                      'kept({home: "http://127.0.0.1:8790", token: "short"}), '
+                                      'kept({home: "http://outside.invalid:8790", token: "synthetic-home-key"}), '
+                                      'kept({home: "http://127.0.0.1:8791", token: "synthetic-home-key"}), '
+                                      'kept(null)]')
+        self.assertEqual(found, ['http://127.0.0.1:8790', '', '', '', ''])
 
     def test_return_link_works_without_tab_storage(self):
-        for folder in STUDIOS:
-            text = (folder / 'app.js').read_text()
-            source = function(text, 'suiteHome') + '\n' + function(text, 'suiteReturn')
-            source += '\nconst sessionStorage = {getItem: () => {throw Error("disabled");}};'
-            found = self.evaluate(source, 'suiteReturn("http://127.0.0.1:8790", '
-                                  '"#home=http%3A%2F%2F127.0.0.1%3A8790&homeToken=synthetic-home-key", '
-                                  + json.dumps(HERE) + ')')
-            self.assertEqual(found, 'http://127.0.0.1:8790/#token=synthetic-home-key')
+        source = SUITE + '\nconst sessionStorage = {getItem: () => {throw Error("disabled");}};'
+        found = self.evaluate(source, 'suiteReturn("http://127.0.0.1:8790", '
+                              '"#home=http%3A%2F%2F127.0.0.1%3A8790&homeToken=synthetic-home-key", '
+                              + json.dumps(HERE) + ')')
+        self.assertEqual(found, 'http://127.0.0.1:8790/#token=synthetic-home-key')
+        self.assertEqual(self.evaluate(SUITE, 'rememberedSuiteHome(' + json.dumps(HERE) + ')'), '')
 
     def test_studios_accept_only_marketing_studio_on_the_same_host(self):
-        for folder in STUDIOS:
-            with self.subTest(studio=folder.relative_to(ROOT).as_posix()):
-                source = function((folder / 'app.js').read_text(), 'suiteHome')
-                found = self.evaluate(source, json.dumps([hash for hash, _ in CASES])
-                                      + '.map((hash) => suiteHome(hash, ' + json.dumps(HERE) + '))')
-                self.assertEqual(found, [wanted for _, wanted in CASES])
+        found = self.evaluate(SUITE, json.dumps([hash for hash, _ in CASES])
+                              + '.map((hash) => suiteHome(hash, ' + json.dumps(HERE) + '))')
+        self.assertEqual(found, [wanted for _, wanted in CASES])
 
     def test_studios_find_marketing_studio_by_the_port_their_page_names(self):
         lan = {'protocol': 'http:', 'hostname': '192.168.1.20', 'port': '51234'}
+        found = self.evaluate(SUITE, json.dumps([port for port, _ in PORTS])
+                              + '.map((port) => suitePort(port, ' + json.dumps(HERE) + '))')
+        self.assertEqual(found, [wanted for _, wanted in PORTS])
+        # On the private network the home page shares this page's host as well.
+        self.assertEqual(self.evaluate(SUITE, 'suitePort("8790", ' + json.dumps(lan) + ')'),
+                         'http://192.168.1.20:8790')
         for folder in STUDIOS:
             with self.subTest(studio=folder.relative_to(ROOT).as_posix()):
                 text = (folder / 'app.js').read_text()
-                source = function(text, 'suiteHome') + '\n' + function(text, 'suitePort')
-                found = self.evaluate(source, json.dumps([port for port, _ in PORTS])
-                                      + '.map((port) => suitePort(port, ' + json.dumps(HERE) + '))')
-                self.assertEqual(found, [wanted for _, wanted in PORTS])
-                # On the private network the home page shares this page's host as well.
-                self.assertEqual(self.evaluate(source, 'suitePort("8790", ' + json.dumps(lan) + ')'),
-                                 'http://192.168.1.20:8790')
                 # The link's own address comes first, then the page's port, then the tab's memory.
-                wiring = text[text.index('suiteHome(', text.index('function suitePort(') + 1):]
+                wiring = text[text.index('shellSuite.home('):]
                 key = 'infographic-studio-home' if folder.name == 'web' else 'marketing-studio-home'
                 wiring = wiring[:wiring.index("sessionStorage.getItem('" + key + "')")]
-                self.assertIn('suitePort(document.body?.dataset?.suitePort, ', wiring)
-                self.assertIn('rememberedSuiteHome(', wiring)
+                self.assertIn('shellSuite.port(document.body?.dataset?.suitePort, ', wiring)
+                self.assertIn('shellSuite.remembered(', wiring)
 
     def test_marketing_studio_names_itself_in_studio_links(self):
         text = HOME.read_text()
@@ -185,14 +237,14 @@ const invalid = suiteReturn(home, '#home=' + encodeURIComponent(home) + '&homeTo
         hashes = ['#token=abc&home=http%3A%2F%2F127.0.0.1%3A8790&homeToken=home-fixture-token&back=tab',
                   '#abc&home=http%3A%2F%2F127.0.0.1%3A8790&homeToken=home-fixture-token&back=tab',
                   '#token=abc&home=http%3A%2F%2F127.0.0.1%3A8790', '#token=abc&back=other', '']
+        found = self.evaluate(SUITE, json.dumps(hashes) + '.map((hash) => suiteBack(hash))')
+        self.assertEqual(found, [True, True, False, False, False])
         for folder in STUDIOS:
             with self.subTest(studio=folder.relative_to(ROOT).as_posix()):
                 source = (folder / 'app.js').read_text()
-                found = self.evaluate(function(source, 'suiteBack'),
-                                      json.dumps(hashes) + '.map((hash) => suiteBack(hash))')
-                self.assertEqual(found, [True, True, False, False, False])
-                wiring = (folder / 'app.js').read_text() + (folder / 'runner.js').read_text() \
+                wiring = source + (folder / 'runner.js').read_text() \
                     if (folder / 'runner.js').exists() else source
+                self.assertIn('shellSuite.back(', source)
                 self.assertIn("removeAttribute('target')", wiring)
                 self.assertIn('marketing-studio-back', wiring)
 

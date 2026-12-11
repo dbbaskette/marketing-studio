@@ -335,11 +335,9 @@ class Page(shared.Page):
             return shared.as_json(200, intake.prepare(api.source_bytes(sent.get('data')),
                 kind=sent.get('kind'), name=sent.get('name'), selection=sent.get('selection')))
         if path == '/api/csv-preview':
-            import base64
             require(isinstance(sent, dict) and set(sent) == {'data'} and isinstance(sent['data'], str), 'Supply CSV bytes for preview.')
             return shared.as_json(HTTPStatus.OK, sources.csv_preview(api.source_bytes(sent['data'])))
         if path == '/api/csv-selection':
-            import base64
             require(isinstance(sent, dict) and set(sent) == {'data', 'selection'} and isinstance(sent['data'], str), 'Validate one explicit CSV selection.')
             _, selection = sources.select_csv(api.source_bytes(sent['data']), sent['selection'])
             return shared.as_json(HTTPStatus.OK, {'valid': True, 'selection': selection})

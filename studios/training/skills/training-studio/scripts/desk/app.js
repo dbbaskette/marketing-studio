@@ -204,15 +204,6 @@ const SITES_NAMED = 5;   // sites a summary names before "and N more"
 const DECK_LEFT = 'Everything but the slide deck is made: check this computer again once a '
   + 'deck can be made on it, or leave the deck out.';
 const SETTLED = ['done', 'left-out', 'unavailable'];
-// Who wrote a practice scenario. A person's own file is never rewritten for them.
-const WHOSE = {
-  you: 'This file is yours: you wrote it, and Training Studio does not rewrite it. If you ask '
-    + 'for changes, your own wording is laid out under the headings, and you are asked for '
-    + 'anything that is missing. A scenario file written in a conversation training’s folder '
-    + 'is used as it is.',
-  runner: 'This file is Training Studio’s draft, written from the practice plan in the '
-    + 'blueprint.',
-};
 const WEB_LINK = /^https?:\/\/\S+$/i;
 const KEPT_HERE = 'Your documents stay on this computer and are never shared with your team. '
   + 'Passages quoted from them appear in the research report, which is shared.';
@@ -248,24 +239,6 @@ const PREVIEW_ABSENT = [
 ];
 const PREVIEW_WORDS = { local: 'made with LibreOffice, on this computer',
   drive: 'made through Google Drive' };
-// A finding of a deck's review, by how much it matters.
-const SEVERITIES = { critical: ['late', 'Critical'], major: ['late', 'Major'],
-  minor: ['none', 'Minor'] };
-const SERIOUS = ['critical', 'major'];
-// What a finding is about, where drawing again would not put it right, and the categories a
-// review against the approved design files its findings in, as the slides tool orders them.
-const ABOUT_TAGS = {
-  content: 'About what it says', concept: 'About how it was approved to teach',
-};
-const CATEGORY_WORDS = {
-  'asset-failure': 'The pictures and icons it was approved with',
-  'design-deviation': 'How it departs from the approved design',
-  'visual-teaching': 'Whether the visual teaches',
-  'fit-defect': 'How it fits',
-  'direct-text': 'Direct text by decision',
-};
-// What a brand's own check answers when it has nothing to raise.
-const AUDIT_QUIET = ['ok', 'clear', 'clean', 'pass', 'passed', 'fine', 'success'];
 // What the page says once what a deck says is decided. A gate's decision is answered by the
 // server in these words; this one is answered with the run, which says what it does next.
 const OUTLINE_SAID = {
@@ -349,12 +322,12 @@ const HALTED = 'This training is not running, so nothing more happens until you 
 const view = {
   token: '', screen: 'home', path: null, artifact: null,
   listing: null, needs: 0, computer: undefined, known: null,
-  gate: null, newer: null, training: null, after: null, sheet: '', opener: '', pane: 0,
+  newer: null, training: null, after: null, sheet: '', opener: '', pane: 0,
   drawn: '', named: '', pushed: 0, timer: 0, turn: 0, busy: false, checking: false,
   // What the runner adds. `runner` is undefined until it has been asked for, and false on the
   // plain desk, where nothing below is ever used.
   runner: undefined, setup: null, form: null, draft: null, run: null,
-  asks: {}, answers: {}, nextNotes: {}, agents: null, looking: false, unlooked: '',
+  asks: {}, answers: {}, agents: null, looking: false, unlooked: '',
   sharing: false,
   steered: '', barred: '',
   // Each agent's models as the runner listed them, by agent, and the choice of a model on
@@ -582,17 +555,6 @@ function explained(label, options, says, at, choose, key) {
     choose(index);
     mark(index);
   }, key), meanings];
-}
-
-// A capsule that is on or off. A tick says it is on, so it does not rest on colour.
-function chip(label, on, flip, key) {
-  const node = button('', 'chip', () => {
-    const now = node.getAttribute('aria-pressed') !== 'true';
-    node.setAttribute('aria-pressed', String(now));
-    flip(now);
-  }, key);
-  node.setAttribute('aria-pressed', String(Boolean(on)));
-  return add(node, icon('check'), make('span', '', label));
 }
 
 // Where the shared settings are changed: Marketing Studio's own page, with the key kept in
@@ -2241,12 +2203,6 @@ function slidesOf(found) {
 // A deck's review as its findings, where the runner gives it that way.
 function reviewOf(found) {
   return found.review && typeof found.review === 'object' ? found.review : null;
-}
-
-// The findings that matter most. While there is one, the page never says the deck is through.
-function serious(found) {
-  return list((reviewOf(found) || {}).findings)
-    .filter((finding) => SERIOUS.includes(finding.severity));
 }
 
 function slidesPart(found) {
@@ -5839,13 +5795,6 @@ function reads(path) {
   return elsewhere(found) || Boolean(found && found.mine === false);
 }
 
-// Whose a training is, where it is someone else's.
-function whose(path) {
-  const run = view.run && view.path === path ? view.run : null;
-  const driver = (run && run.driver) || (listed(path) || {}).driver || null;
-  return driver && driver.here === false ? nameOf(driver) : '';
-}
-
 // Who runs a training and since when, in a sentence.
 function whoSays(driver, className) {
   const node = make('p', className);
@@ -5900,14 +5849,6 @@ function teamRow(training) {
   go.setAttribute('aria-label', 'Open ' + title + ', which ' + nameOf(training.driver)
     + ' runs');
   return add(make('li', 'row'), text, go);
-}
-
-// At a gate of a training someone else runs: why nothing here can be decided.
-function readNote(path) {
-  const name = whose(path);
-  return callout('', make('p', '', (name ? name + ' runs this training, so it is decided '
-    + 'on their computer.' : 'Nobody is running this training, so it cannot be decided '
-    + 'until someone takes it.') + ' Here you can read it, with what the review found.'));
 }
 
 function queueSays(queue) {
@@ -6483,10 +6424,6 @@ async function settleDelete(title, problem, pressed) {
   }
   refresh();
 }
-
-// --- a deck drawn again from a design ------------------------------------------------------
-// Offered for each deck of the run that was drawn without a design. Nothing happens until the
-// person says yes in the sheet: it is never done for them, after an update or otherwise.
 
 // --- with a team: every run at once ----------------------------------------------------
 
@@ -7524,52 +7461,6 @@ async function catchUp(compact = false) {
   }
 }
 
-// Marketing Studio names its own address when it opens this studio, so the page can link back
-// to that tab. Only the same scheme and host on another port is accepted.
-function suiteHome(hash, here) {
-  const named = new URLSearchParams(String(hash).replace(/^#/, '')).get('home') || '';
-  const found = /^(https?:)\/\/([^/:?#@\s]+):(\d{1,5})\/?$/.exec(named);
-  return found && found[1] === here.protocol && found[2] === here.hostname && found[3] !== here.port
-    && Number(found[3]) > 0 && Number(found[3]) < 65536
-    ? found[1] + '//' + found[2] + ':' + found[3] : '';
-}
-// Marketing Studio says when it opened this studio in its own tab, as it does on a phone: the
-// way back then stays in this tab, where Marketing Studio still holds its key.
-// The return key stays in a fragment and tab memory, bound to the validated home origin.
-// A phone's network home port can differ from the native server's loopback home port.
-function rememberedSuiteHome(here) {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem('marketing-studio-return') || 'null');
-    if (saved && /^[A-Za-z0-9_-]{8,256}$/.test(saved.token || '')
-        && suiteHome('#home=' + encodeURIComponent(saved.home), here) === saved.home) return saved.home;
-  } catch (failure) {}
-  return '';
-}
-function suiteReturn(home, hash, here) {
-  if (!home || suiteHome('#home=' + encodeURIComponent(home), here) !== home) return '';
-  const offered = suiteHome(hash, here) === home
-    ? new URLSearchParams(String(hash).replace(/^#/, '')).get('homeToken') || '' : '';
-  const valid = value => typeof value === 'string' && /^[A-Za-z0-9_-]{8,256}$/.test(value);
-  let key = valid(offered) ? offered : '';
-  try {
-    const saved = JSON.parse(sessionStorage.getItem('marketing-studio-return') || 'null');
-    if (!key && saved?.home === home && valid(saved.token)) key = saved.token;
-    if (key) sessionStorage.setItem('marketing-studio-return', JSON.stringify({home, token: key}));
-  } catch (failure) {
-    // The current private link still works when tab storage is unavailable.
-  }
-  return home + '/' + (key ? '#token=' + encodeURIComponent(key) : '');
-}
-function suiteBack(hash) {
-  return new URLSearchParams(String(hash).replace(/^#/, '')).get('back') === 'tab';
-}
-// Marketing Studio also names its home page's port on this page when it started this studio, so
-// the way back is found however the page was reached. Marketing Studio shares this page's host.
-function suitePort(port, here) {
-  return /^[1-9][0-9]{0,4}$/.test(String(port || ''))
-    ? suiteHome('#home=' + encodeURIComponent(here.protocol + '//' + here.hostname + ':' + port), here) : '';
-}
-
 // Continue in another studio: Marketing Studio opens this page with `library=<id>@<revision>`
 // in its fragment. It is read once, as the page begins, and checked here again: a Document
 // Library ID and a revision from 1 to 1000, or nothing.
@@ -7666,17 +7557,19 @@ function begin() {
   // The key's fragment is lost when a link changes the address, so the way back is kept for this tab.
   // The port the server names belongs to the Marketing Studio that started it, so it is preferred
   // to one kept from an earlier session.
-  let home = suiteHome(window.location.hash, window.location)
-    || rememberedSuiteHome(window.location) || suitePort(document.body?.dataset?.suitePort, window.location);
+  // The way back itself is the shell kit's (StudioShell.suite); without the kit there is none.
+  const shellSuite = typeof StudioShell !== 'undefined' && StudioShell.suite ? StudioShell.suite : null;
+  let home = shellSuite ? shellSuite.home(window.location.hash, window.location)
+    || shellSuite.remembered(window.location) || shellSuite.port(document.body?.dataset?.suitePort, window.location) : '';
   try {
-    home = home || sessionStorage.getItem('marketing-studio-home') || '';
+    if (shellSuite) home = home || sessionStorage.getItem('marketing-studio-home') || '';
     if (home) sessionStorage.setItem('marketing-studio-home', home);
   } catch (failure) {
     // No tab storage: the address in this link is still used.
   }
   if (suite && home) {
-    suite.href = suiteReturn(home, window.location.hash, window.location);
-    let back = suiteBack(window.location.hash);
+    suite.href = shellSuite.returnTo(home, window.location.hash, window.location);
+    let back = shellSuite.back(window.location.hash);
     try {
       back = back || sessionStorage.getItem('marketing-studio-back') === 'tab';
       if (back) sessionStorage.setItem('marketing-studio-back', 'tab');

@@ -133,10 +133,7 @@ What a caller needs to know
   `artifact`, `section` "look" and a look's `number` (0 for the sheet of them all) answers
   its picture.
 - A run carries `redesign`: each of its decks drawn without a design, as {"level",
-  "artifact", "label", "may", "why"}. `POST /api/redesign` with {"path", "level"} draws one
-  again from a design, after the person said yes in the page's confirmation, and answers
-  the run. It is 409 while the training works, for a deck that has its design already, and
-  where this computer cannot make a deck from one, saying why.
+  "artifact", "label", "may", "why"}.
 - A decision at gate 6 about a deck the slides tool put to the person with its review is
   sent to that tool first, as their answer to its question; a refusal there is 409, and
   the core records nothing.
@@ -284,8 +281,8 @@ READS = ('/api/research-note', '/api/updates', '/api/slide-text-draft', '/api/ou
 WRITES = ('/api/research-decision', '/api/research-note', '/api/slide-text-draft', '/api/outline-flow', '/api/intake-draft', '/api/training-plan', '/api/research-sources', SETTINGS, SETTINGS_SOURCES, COPY, MODELS, '/api/setup/check', '/api/setup', '/api/trainings', '/api/run', '/api/answer',
           '/api/documents', '/api/copies', '/api/share', '/api/outline', '/api/drive',
           '/api/publish', '/api/adopt', '/api/fetch', '/api/delete', '/api/companions',
-          '/api/asset', '/api/upgrade', '/api/restart', '/api/versions', '/api/redesign',
-          '/api/brand', '/api/brand/install', '/api/shared', '/api/note',
+          '/api/asset', '/api/upgrade', '/api/restart', '/api/versions',
+          '/api/brand', '/api/brand/install', '/api/shared',
           '/api/research-site', f'{DRAFTS}/open', f'{DRAFTS}/migrate',
           f'{DRAFTS}/slide-note', f'{DRAFTS}/slide-words', f'{DRAFTS}/slide-speaker-notes', f'{DRAFTS}/slide-words-decide',
           f'{DRAFTS}/finding', f'{DRAFTS}/slide-restore', f'{DRAFTS}/look-samples',
@@ -1289,12 +1286,6 @@ class RunnerPage(desk.Page):
             return desk.as_json(HTTPStatus.OK, self.act(sent))
         if path == '/api/answer':
             return desk.as_json(HTTPStatus.OK, self.answered(sent))
-        if path == '/api/note':
-            path = desk.text(sent, 'path')
-            self.not_saved(path)
-            self.run(path)
-            return desk.as_json(HTTPStatus.OK, self.engine.note(
-                path, desk.text(sent, 'text'), desk.text(sent, 'expected')))
         if path == DOCUMENTS:
             return desk.as_json(HTTPStatus.OK, self.supplied(sent))
         if path in (LIBRARY_ADD, LIBRARY_UPDATE, LIBRARY_UPLOAD):
@@ -1529,8 +1520,6 @@ class RunnerPage(desk.Page):
                 desk.text(sent, 'decision'), desk.text(sent, 'note', False), sent.get('levels'), sent.get('outline')))
         if path == '/api/outline':
             return desk.as_json(HTTPStatus.OK, self.outline(sent))
-        if path == '/api/redesign':
-            return desk.as_json(HTTPStatus.OK, self.redesign(sent))
         return super().write(path, sent)
 
     def update(self) -> dict:
@@ -1640,16 +1629,6 @@ class RunnerPage(desk.Page):
         except OSError:
             raise desk.Refusal(HTTPStatus.NOT_FOUND, 'That draft is not here any more. Show '
                                                      'it again from the page.')
-
-    def redesign(self, sent: dict) -> dict:
-        """Draw a deck that was drawn without a design again from one, as the person asked,
-        after they said yes in the page's confirmation. It is theirs alone to ask for."""
-        path, level = desk.text(sent, 'path'), desk.text(sent, 'level', False)
-        self.run(path)
-        try:
-            return self.engine.redesign(path, level or None)
-        except WorkspaceError as refusal:
-            raise desk.Refusal(HTTPStatus.CONFLICT, str(refusal))
 
     def asset(self, sent: dict) -> dict:
         """A picture the person supplies for their deck: it is theirs alone to give."""

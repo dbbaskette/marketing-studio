@@ -1,7 +1,6 @@
 """Reproducible suite/subset archives that resolve shared checkout links."""
 import hashlib
 import json
-import os
 from pathlib import Path
 import zipfile
 

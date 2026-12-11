@@ -607,17 +607,21 @@ class OpenCallerTests(unittest.TestCase):
         phone = self.open(self.home.hostname, self.home.port, self.home.netloc)[1]['link']
         computer = self.open('127.0.0.1', self.desk.port, f'127.0.0.1:{self.desk.port}')[1]['link']
         script = r'''const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:assert/strict');
-const source = fs.readFileSync(process.argv[1], 'utf8');
-const entry = /function suiteHome\(hash, here\) \{[\s\S]*?\n\}/.exec(source)[0];
+// The studios' way back is the shell kit's (StudioShell.suite), loaded over a stand-in page.
+const kit = vm.createContext({URLSearchParams, navigator: {platform: ''},
+  location: {hash: '', protocol: '', hostname: '', port: ''}, sessionStorage: {getItem: () => null, setItem() {}},
+  document: {body: {dataset: {}}, documentElement: {style: {}}, querySelector: () => null,
+    querySelectorAll: () => [], readyState: 'loading', addEventListener() {}}});
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf8') + '\nthis.StudioShell = StudioShell;', kit);
 for (const [home, link] of JSON.parse(process.argv[2])) {
   const here = new URL(link);
-  const back = vm.runInNewContext(entry + '; suiteHome(hash, here);', {URLSearchParams, hash: '#home=' + encodeURIComponent(home), here});
+  const back = kit.StudioShell.suite.home('#home=' + encodeURIComponent(home), here);
   assert.equal(back, home, link + ' must offer the way back to ' + home);
 }
 '''
         pairs = [[f'http://127.0.0.1:{self.desk.port}', computer], [f'http://{self.home.netloc}', phone]]
         done = subprocess.run(['node', '-e', script,
-                               str(ROOT / 'studios/blog/skills/blog-studio/assets/management/app.js'),
+                               str(ROOT / 'core/studio_core/deck_web/shell.js'),
                                json.dumps(pairs)], text=True, capture_output=True, timeout=20)
         self.assertEqual(done.returncode, 0, done.stderr)
 

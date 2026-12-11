@@ -1196,11 +1196,15 @@ class PageFileTests(unittest.TestCase):
             for name in ('app.js', 'markdown.js'):
                 self.assertNotIn(elsewhere, self.read(name))
         self.assertNotIn('sessionStorage', self.read('markdown.js'))
-        # The one thing kept in the tab is the way back to Marketing Studio.
+        # The one thing kept in the tab is the way back to Marketing Studio: the page keeps the
+        # home it had and the same-tab choice, and the shell kit's way back (StudioShell.suite)
+        # keeps the home's key.
         stored = re.findall(r"sessionStorage\.(\w+)\('([\w-]+)'", script)
-        self.assertEqual({key for _, key in stored},
-                         {'marketing-studio-home', 'marketing-studio-back', 'marketing-studio-return'})
+        self.assertEqual({key for _, key in stored}, {'marketing-studio-home', 'marketing-studio-back'})
         self.assertTrue(all(operation in ('getItem', 'setItem') for operation, _ in stored))
+        kit = re.findall(r"sessionStorage\.(\w+)\('([\w-]+)'", (panels / 'shell.js').read_text())
+        self.assertEqual({key for _, key in kit}, {'marketing-studio-return'})
+        self.assertTrue(all(operation in ('getItem', 'setItem') for operation, _ in kit))
 
     def test_the_page_has_nothing_its_own_policy_would_block(self):
         page = self.read('index.html')
@@ -1727,6 +1731,25 @@ class PageScriptTests(ScriptedPage, PageCase):
         self.assertIn('Run the desk command again in your terminal',
                       result['snapshots']['no key']['notice'])
         self.assertEqual(result['requests'], [])
+
+    def test_the_way_back_kept_in_the_tab_is_used_after_the_link_is_gone(self):
+        # The shell kit's way back (StudioShell.suite) reads this page's own tab memory: a
+        # Marketing Studio home and key kept there by an earlier visit give the link back.
+        import json
+        answers = {'GET /api/trainings': [self.read('trainings')],
+                   'GET /api/computer': [self.read('computer')]}
+        at = {'protocol': 'http:', 'hostname': '127.0.0.1', 'port': '8791'}
+        kept = json.dumps({'home': 'http://127.0.0.1:8790', 'token': 'synthetic-home-key'})
+        result = self.run_page(answers, [], at=at, session={'marketing-studio-return': kept})
+        self.assertEqual(result['wayBack']['hidden'], False)
+        self.assertEqual(result['wayBack']['href'], 'http://127.0.0.1:8790/#token=synthetic-home-key')
+        self.assertEqual(result['wayBack']['target'], 'marketing-studio')
+        # Kept for another host, or nothing kept: no way back is shown.
+        elsewhere = json.dumps({'home': 'http://outside.invalid:8790', 'token': 'synthetic-home-key'})
+        for session in ({'marketing-studio-return': elsewhere}, {}):
+            with self.subTest(session=session):
+                result = self.run_page(answers, [], at=at, session=session)
+                self.assertEqual(result['wayBack']['hidden'], True)
 
     def test_a_link_with_the_wrong_key_is_explained(self):
         refused = {'status': 403, 'body': {'error': 'This needs the key.'}}

@@ -1,5 +1,4 @@
 """Pinned Infographic Studio renderer preparation, only during an explicit package build."""
-import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import stat

@@ -177,7 +177,7 @@ That flow stopped for you at each step: the research questions, the research, ea
 
 - Each slide's words sit beside its design: the visual and what it teaches, how it is laid out, the claim, what it was weighed against, the assets it needs and any not found yet, and the wording it must keep. A slide that is right as text says why.
 - It is still one decision. Approving records your approval of the words and the design together, in harness-slides' own record of the design, and the slides are drawn from both. Ask for changes and the words and the design come back together. When a change touches only some slides, the others are marked as approved before.
-- A deck keeps the review it started with, so a deck that was already under way is never redesigned behind your back. A deck begun before decks had a design shows its words alone, as before. A deck already written keeps what it was written with, and **Redesign** still draws one from a design.
+- A deck keeps the review it started with, so a deck that was already under way is never redesigned behind your back. A deck begun before decks had a design shows its words alone, as before. A deck already written keeps what it was written with.
 
 On the desk, editing words held by an approved design first proposes the exact change and returns Harness Slides’ design question. A separate explicit answer approves the new words before the existing drawing is checked and saved. Cancel, a failed fit, or a failed render keeps the previous deck and design. Speaker notes need no design approval. The page must display that question and take the person’s answer; receiving a proposal does not authorize it.
 
@@ -201,7 +201,7 @@ Where harness-slides can review a deck against the design you approved, a deck d
 
 **A new harness-slides.** A deck needs Harness Slides 0.17.0 or newer, the version the installer pins, and a brand skill of 0.14.0 or newer; when the brand skill's own installer brings an older Harness Slides, Status says so. A deck whose design is walked through also needs a harness-slides that keeps a design, checks each section against it, keeps the deck's pictures and icons and reviews the whole deck against it. The Status screen says what the one on this computer lacks, in plain words, and "See the versions" goes to where it is updated. Until then a training whose deck has not begun is made up to its deck and waits there, saying the same; check this computer again once it is updated, and the deck begins. The brand skill's line says too whether it can export a brand for a deck and check it again.
 
-A deck begun before is never changed by an update: its approvals, what was saved and how it is drawn stay as they were. To have it drawn from a design, press "Redesign" on its run and say yes. What it says is written again with a design, from the words you approved, and comes back to you first; then it is drawn and reviewed again. What it was is kept: the earlier outline and your approval in its history, and the deck you approved, which stays readable until the new one replaces it. Nothing else in the training changes.
+A deck begun before is never changed by an update: its approvals, what was saved and how it is drawn stay as they were.
 
 On a computer that cannot make a deck, everything else is made and the run says what is missing. Put it right and check this computer again on the Status screen, make the deck with your assistant, or press "Leave the deck out". The index is written once the deck is settled.
 

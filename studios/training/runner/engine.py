@@ -14,7 +14,6 @@ What a caller needs to know
     engine.outline(path, level, 'approve')   # a person's decision about what a deck says
     engine.picture(path, number, artifact=)  # one slide's picture, as PNG bytes
     engine.deck_decided(path, 'deck', 'approve', note, seen)   # sent to the slides tool first
-    engine.redesign(path, level)             # draw an older deck again from a design
     engine.deck_needs()                      # what this computer has for making a deck
     engine.models('codex')                   # the models an agent offers, and their levels
     engine.decided(path, outcome)            # commit a decision the page just recorded
@@ -74,9 +73,7 @@ What a caller needs to know
   it, a training none of whose decks has begun is taken through every other stage and
   waits at its deck, saying what is missing, as for a computer that cannot make a deck;
   `look_again` lets it begin once the tool is updated. A deck already begun carries on as
-  it began, whatever tool comes. `redesign` draws such a deck again from a design, when the
-  person asks and never otherwise: what it was is kept as its history, and only that deck
-  is made again.
+  it began, whatever tool comes.
 - slides.MINIMUM is 0.19.0, the installer's floor for Harness Slides: an older tool is
   refused before any deck call. Every tool from that floor has these, so they are used
   without asking: the tool's own check of what an approved design still wants, icons named
@@ -424,12 +421,6 @@ NOT_SUPPLIED = ('{asset} is not a picture the approved design of this deck asks 
                 'Supply one of those it lists.')
 PICTURES = {b'\x89PNG\r\n\x1a\n': '.png', b'\xff\xd8\xff': '.jpg', b'GIF87a': '.gif',
             b'GIF89a': '.gif'}   # what a supplied picture may be, by how its file begins
-REDESIGN_WORKING = ('This training is working now. Pause it, or wait until it stops for '
-                    'you, then ask for the deck to be drawn again from a design.')
-REDESIGN_CANNOT = ('A deck is drawn from a design only where this computer can make one, and '
-                   'it cannot yet. {said}')
-REDESIGN_NOTHING = ('That deck is not one drawn without a design, so there is nothing to '
-                    'draw again from one.')
 DESIGN_DIFFERS = ('The design you approved is not what the slides tool holds as approved, so '
                   'the deck cannot be started. {said}')
 UPDATE_SLIDES = ('A deck whose slides you walk through is proposed with how each slide is '
@@ -4064,58 +4055,6 @@ class Engine(Reviewing):
             self._store(root, record)
             workspace.checkpoint(root, next_step=said)
             self._commit(root, said)
-        self.carry_on(root)
-        return self.view(root)
-
-    def redesign(self, path, level: str | None) -> dict:
-        """Draw a deck again from a design, as the person asks: one whose outline was written
-        without one. What it was is kept as its history: the outline, its approval, the deck
-        that was saved and why, in the run record, and the outline's file beside the deck's
-        own. Its outline is then written again with a design, from those approved words,
-        and put to the person at the outline gate; what follows is made again from what they
-        approve. Nothing else of the training changes, and the deck that was saved stays as
-        it is until the new one replaces it, when the core keeps it in its history. Never
-        done but on the person's asking, and refused while the training works."""
-        root = self._held(path)
-        if (self.brief(root) or {}).get('state') == 'working':
-            raise WorkspaceError(REDESIGN_WORKING)
-        needs = self.deck_needs()
-        if needs['missing'] or needs['design_update']:
-            raise WorkspaceError(REDESIGN_CANNOT.format(said=' '.join(
-                [*needs['missing'], *([needs['design_update']] if needs['design_update']
-                                      else [])])))
-        with self.files:
-            record = self._load(root)
-            found = self._survey(root, record)
-            mine = found.decks.get(level)
-            if mine is None or mine.designed is not False or mine.kept.get('redesign'):
-                raise WorkspaceError(REDESIGN_NOTHING)
-            kept, stamp = self._decided(record, level), home.now()
-            folder = pipeline.place(root, level, pipeline.HISTORY) / folder_name(stamp)
-            outline = pipeline.place(root, level, pipeline.OUTLINE)
-            if outline.is_file():
-                folder.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(outline, folder / outline.name)
-            kept.setdefault('history', []).append({
-                'at': stamp, 'why': 'redesign',
-                'folder': folder.relative_to(root).as_posix() if outline.is_file() else None,
-                **{key: kept.get(key) for key in ('outline', 'approved', 'saved', 'returns')}})
-            for key in ('outline', 'approved', 'waiting', 'returns', 'presented'):
-                kept.pop(key, None)
-            kept['asked'] = {'kind': 'redesign', 'note': None, 'at': stamp}
-            kept['redesign'] = {'at': stamp}
-            steps = [workspace.qualify(step, level) for step in pipeline.DECK_STEPS]
-            for step in steps:
-                self._fresh(record, step)
-            named = str((record.get('problem') or {}).get('step') or '')
-            if any(named == step or named.startswith(f'{step}:') for step in steps):
-                record['problem'] = None   # what stopped this deck is put behind it
-            self._store(root, record)
-            says = workspace.label(mine.name)
-            workspace.checkpoint(root, stage='deck', level=level,
-                                 next_step=f'Writing what {says} says again, with its design')
-            self._commit(root, f'draw {says} again from a design, as asked on the page: what '
-                         'it was is kept as its history')
         self.carry_on(root)
         return self.view(root)
 

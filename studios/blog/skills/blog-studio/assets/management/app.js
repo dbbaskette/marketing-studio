@@ -1,50 +1,5 @@
 'use strict';
 const $ = id => document.getElementById(id);
-// Marketing Studio names its own address when it opens this studio, so the page can link back
-// to that tab. Only the same scheme and host on another port is accepted.
-function suiteHome(hash, here) {
-  const named = new URLSearchParams(String(hash).replace(/^#/, '')).get('home') || '';
-  const found = /^(https?:)\/\/([^/:?#@\s]+):(\d{1,5})\/?$/.exec(named);
-  return found && found[1] === here.protocol && found[2] === here.hostname && found[3] !== here.port
-    && Number(found[3]) > 0 && Number(found[3]) < 65536
-    ? found[1] + '//' + found[2] + ':' + found[3] : '';
-}
-// Marketing Studio says when it opened this studio in its own tab, as it does on a phone: the
-// way back then stays in this tab, where Marketing Studio still holds its key.
-// The return key stays in a fragment and tab memory, bound to the validated home origin.
-// A phone's network home port can differ from the native server's loopback home port.
-function rememberedSuiteHome(here) {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem('marketing-studio-return') || 'null');
-    if (saved && /^[A-Za-z0-9_-]{8,256}$/.test(saved.token || '')
-        && suiteHome('#home=' + encodeURIComponent(saved.home), here) === saved.home) return saved.home;
-  } catch (failure) {}
-  return '';
-}
-function suiteReturn(home, hash, here) {
-  if (!home || suiteHome('#home=' + encodeURIComponent(home), here) !== home) return '';
-  const offered = suiteHome(hash, here) === home
-    ? new URLSearchParams(String(hash).replace(/^#/, '')).get('homeToken') || '' : '';
-  const valid = value => typeof value === 'string' && /^[A-Za-z0-9_-]{8,256}$/.test(value);
-  let key = valid(offered) ? offered : '';
-  try {
-    const saved = JSON.parse(sessionStorage.getItem('marketing-studio-return') || 'null');
-    if (!key && saved?.home === home && valid(saved.token)) key = saved.token;
-    if (key) sessionStorage.setItem('marketing-studio-return', JSON.stringify({home, token: key}));
-  } catch (failure) {
-    // The current private link still works when tab storage is unavailable.
-  }
-  return home + '/' + (key ? '#token=' + encodeURIComponent(key) : '');
-}
-function suiteBack(hash) {
-  return new URLSearchParams(String(hash).replace(/^#/, '')).get('back') === 'tab';
-}
-// Marketing Studio also names its home page's port on this page when it started this studio, so
-// the way back is found however the page was reached. Marketing Studio shares this page's host.
-function suitePort(port, here) {
-  return /^[1-9][0-9]{0,4}$/.test(String(port || ''))
-    ? suiteHome('#home=' + encodeURIComponent(here.protocol + '//' + here.hostname + ':' + port), here) : '';
-}
 const resumeBlogId = new URLSearchParams(location.hash.slice(1)).get('resume');
 // Continue in another studio: Marketing Studio opens this page with library=<id>@<revision>, a
 // Document Library revision to start a new blog from. Read here, before the fragment is cleared,
@@ -70,12 +25,14 @@ function blogCommands(){
 if(typeof StudioShell!=='undefined')StudioShell.commands(blogCommands);
 // The port the server names belongs to the Marketing Studio that started it, so it is preferred
 // to one kept from an earlier session.
-const suite = suiteHome(location.hash, location) || rememberedSuiteHome(location) || suitePort(document.body?.dataset?.suitePort, location)
-  || sessionStorage.getItem('marketing-studio-home') || '';
+// The way back itself is the shell kit's (StudioShell.suite); without the kit there is none.
+const shellSuite = typeof StudioShell !== 'undefined' && StudioShell.suite ? StudioShell.suite : null;
+const suite = shellSuite ? shellSuite.home(location.hash, location) || shellSuite.remembered(location) || shellSuite.port(document.body?.dataset?.suitePort, location)
+  || sessionStorage.getItem('marketing-studio-home') || '' : '';
 if(token)sessionStorage.setItem('blog-studio-session',token);
 if(suite)sessionStorage.setItem('marketing-studio-home',suite);
-const suiteReturnLink = suiteReturn(suite, location.hash, location);
-const suiteTab = suiteBack(location.hash) || sessionStorage.getItem('marketing-studio-back') === 'tab';
+const suiteReturnLink = shellSuite ? shellSuite.returnTo(suite, location.hash, location) : '';
+const suiteTab = shellSuite ? shellSuite.back(location.hash) || sessionStorage.getItem('marketing-studio-back') === 'tab' : false;
 if(suiteTab)sessionStorage.setItem('marketing-studio-back','tab');
 history.replaceState(null, '', location.pathname+(location.search||''));
 // Ticked library rows by location and ID: a local item goes by its ID, a Team Hub one with its location.

@@ -41,7 +41,6 @@ APP_PAGES = (
 # Each static page and the folder it is served from. Its stylesheet must be inside that folder.
 STATIC_PAGES = {
     ROOT / 'studios/blog/preview/blog-studio.html': ROOT / 'studios/blog',
-    ROOT / 'docs/design/unified-settings-preview.html': ROOT,
 }
 SHELL = (('backdrop',), ('window',), ('sidebar', 'glass'), ('toolbar', 'glass'), ('page',))
 COMPONENTS = ('.pick-card', '.pick-cards', '.workflow-steps', '.workflow-step', '.dialog',
@@ -542,13 +541,10 @@ class SharedLookTests(unittest.TestCase):
         phone = kit[PHONE]
         self.assertEqual(phone[':root'].get('--tab-bar-room'),
                          'calc(4.4rem + env(safe-area-inset-bottom))')
-        self.assertEqual(phone['.review-bar'].get('bottom'), 'var(--tab-bar-room)')
-        self.assertEqual(phone['.review-bar'].get('z-index'), '4')
         self.assertEqual(phone['.selection-bar'].get('position'), 'fixed')
         self.assertEqual(phone['.selection-bar'].get('bottom'), 'var(--tab-bar-room)')
         tab_bar = int(phone['.sidebar']['z-index'])
         self.assertEqual(tab_bar, 6)
-        self.assertGreater(tab_bar, int(phone['.review-bar']['z-index']))
         self.assertGreater(tab_bar, int(phone['.selection-bar']['z-index']))
 
     def test_toasts_clear_the_shell_and_the_tab_bar(self):

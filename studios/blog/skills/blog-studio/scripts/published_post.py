@@ -1200,11 +1200,6 @@ def from_copy(copy):
     }
 
 
-def from_library(root, ident, location='local'):
-    """library_copy then from_copy, for a caller already holding the lock (tests)."""
-    return from_copy(library_copy(root, ident, location))
-
-
 # Staging: what was read waits here for the person to check, then start.
 def _stage(root):
     folder = studio.inside(root, *STAGE)

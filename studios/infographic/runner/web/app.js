@@ -24,52 +24,13 @@ function infographicCommands(){
 if(typeof StudioShell!=='undefined')StudioShell.commands(infographicCommands);
 function requestId(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');}
 window.addEventListener('hashchange',()=>{const next=new URLSearchParams(location.hash.slice(1)).get('token');if(next&&next!==token)location.reload();});
-function suiteHome(hash, here) {
-  const named = new URLSearchParams(String(hash).replace(/^#/, '')).get('home') || '';
-  const found = /^(https?:)\/\/([^/:?#@\s]+):(\d{1,5})\/?$/.exec(named);
-  return found && found[1] === here.protocol && found[2] === here.hostname && found[3] !== here.port
-    && Number(found[3]) > 0 && Number(found[3]) < 65536
-    ? found[1] + '//' + found[2] + ':' + found[3] : '';
-}
-// Marketing Studio says when it opened this studio in its own tab, as it does on a phone: the
-// way back then stays in this tab, where Marketing Studio still holds its key.
-// The return key stays in a fragment and tab memory, bound to the validated home origin.
-// A phone's network home port can differ from the native server's loopback home port.
-function rememberedSuiteHome(here) {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem('marketing-studio-return') || 'null');
-    if (saved && /^[A-Za-z0-9_-]{8,256}$/.test(saved.token || '')
-        && suiteHome('#home=' + encodeURIComponent(saved.home), here) === saved.home) return saved.home;
-  } catch (failure) {}
-  return '';
-}
-function suiteReturn(home, hash, here) {
-  if (!home || suiteHome('#home=' + encodeURIComponent(home), here) !== home) return '';
-  const offered = suiteHome(hash, here) === home
-    ? new URLSearchParams(String(hash).replace(/^#/, '')).get('homeToken') || '' : '';
-  const valid = value => typeof value === 'string' && /^[A-Za-z0-9_-]{8,256}$/.test(value);
-  let key = valid(offered) ? offered : '';
-  try {
-    const saved = JSON.parse(sessionStorage.getItem('marketing-studio-return') || 'null');
-    if (!key && saved?.home === home && valid(saved.token)) key = saved.token;
-    if (key) sessionStorage.setItem('marketing-studio-return', JSON.stringify({home, token: key}));
-  } catch (failure) {
-    // The current private link still works when tab storage is unavailable.
-  }
-  return home + '/' + (key ? '#token=' + encodeURIComponent(key) : '');
-}
-function suitePort(port, here) {
-  return /^[1-9][0-9]{0,4}$/.test(String(port || ''))
-    ? suiteHome('#home=' + encodeURIComponent(here.protocol + '//' + here.hostname + ':' + port), here) : '';
-}
-function suiteBack(hash) {
-  return new URLSearchParams(String(hash).replace(/^#/, '')).get('back') === 'tab';
-}
 const launchHash = '#' + launch.toString();
-let homeLink = suiteHome(launchHash, location) || rememberedSuiteHome(location) || suitePort(document.body?.dataset?.suitePort, location);
-let sameTab = suiteBack(launchHash);
+// The way back to Marketing Studio is the shell kit's (StudioShell.suite); without the kit there is none.
+const shellSuite = typeof StudioShell !== 'undefined' && StudioShell.suite ? StudioShell.suite : null;
+let homeLink = shellSuite ? shellSuite.home(launchHash, location) || shellSuite.remembered(location) || shellSuite.port(document.body?.dataset?.suitePort, location) : '';
+let sameTab = shellSuite ? shellSuite.back(launchHash) : false;
 try {
-  homeLink = homeLink || suiteHome('#home=' + encodeURIComponent(sessionStorage.getItem('infographic-studio-home') || ''), location);
+  if (shellSuite) homeLink = homeLink || shellSuite.home('#home=' + encodeURIComponent(sessionStorage.getItem('infographic-studio-home') || ''), location);
   if (homeLink) sessionStorage.setItem('infographic-studio-home', homeLink);
   if (launch.has('home')) sessionStorage.setItem('marketing-studio-back', sameTab ? 'tab' : 'window');
   else sameTab = sessionStorage.getItem('marketing-studio-back') === 'tab';
@@ -1357,7 +1318,6 @@ async function showSettings() {
     const capability = await request('/api/computer');
     const sharedLink = make('a', 'button', 'Shared settings: assistant, brand and document graphics');
     sharedLink.href = '/onboarding/#token=' + encodeURIComponent(token) + '&view=settings';
-    const model = field('Gemini image model', preferences.native.gemini_model || '');
     const teamEmail=field('Team Git email',preferences.native.team_email||'');
     teamEmail.wrap.append(make('span','field-hint','The email your shared infographics are committed under in the team repository. Leave empty to use your Git email.'));
     const googleAccount=field('Google account email',preferences.native.google_account||''),googleFolder=field('Google Drive destination folder ID (optional)',preferences.native.google_folder||'');
@@ -1420,7 +1380,7 @@ async function showSettings() {
 $('home').addEventListener('click',home);$('settings').addEventListener('click',showSettings);
 if (homeLink) {
   $('go-suite').hidden = false;
-  $('go-suite').href = suiteReturn(homeLink, launchHash, location);
+  $('go-suite').href = shellSuite.returnTo(homeLink, launchHash, location);
   if (sameTab) $('go-suite').removeAttribute('target');
 }
 async function startDesk() {

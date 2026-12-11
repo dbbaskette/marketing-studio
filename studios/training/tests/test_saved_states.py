@@ -589,7 +589,6 @@ class NothingContinuesTests(SavedStopTests):
                 ('/api/run', {'path': path, 'action': 'retry'}),
                 ('/api/answer', {'path': path, 'id': 'asked', 'answer': 'Kubernetes.'}),
                 ('/api/outline', {'path': path}),
-                ('/api/note', {'path': path, 'text': 'More examples.', 'expected': ''}),
                 ('/api/documents', {'path': path, 'action': 'done'}),
                 ('/api/copies', {'path': path})):
             with self.subTest(target=target, sent=sent):
