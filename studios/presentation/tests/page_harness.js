@@ -358,6 +358,10 @@ const document = {
   addEventListener: (type, listener) => {
     (documentListeners[type] = documentListeners[type] || []).push(listener);
   },
+  removeEventListener: (type, listener) => {
+    const held = documentListeners[type] || [];
+    if (held.includes(listener)) held.splice(held.indexOf(listener), 1);
+  },
   execCommand: () => false,
 };
 
@@ -1056,7 +1060,7 @@ async function app(file) {
       }
       if (step.hidden !== undefined) {
         document.hidden = step.hidden;
-        for (const listener of documentListeners.visibilitychange || []) listener({});
+        for (const listener of [...(documentListeners.visibilitychange || [])]) listener({});
       }
       if (step.tick !== undefined) {
         const held = checkbox(step.tick);

@@ -1394,6 +1394,45 @@ class WorkbenchTests(DeskPageCase):
                 self.assertTrue(shots['back']['focus'].startswith('Slide 29: '))
                 self.assertEqual(self.posts(result), [])
 
+    def test_a_slide_chosen_moves_the_navigator_s_mark_without_building_it_again(self):
+        """Issue 564: choosing a slide marks it in the navigator that is there, so the list,
+        its pictures and where it is scrolled stay."""
+        path = self.desk_deck()
+        view = long_deck(self.run_of(path), 8)
+        result = self.run_page(self.answers(**{'GET /api/run': [ok(view)]}), [
+            {'hold': 'Slide 6:'}, {'hold': 'Next slide'}, {'snapshot': 'first'}, to(6),
+            {'snapshot': 'six'}, {'click': 'Next slide'}, {'snapshot': 'seven'}],
+            state={'screen': 'deck', 'path': path})
+        shots = result['snapshots']
+        for name, number in (('first', 1), ('six', 6), ('seven', 7)):
+            with self.subTest(shot=name):
+                shot = shots[name]
+                self.assertEqual(shot['still'], ['Slide 6:', 'Next slide'])
+                self.assertIn(f'Slide {number} of 8', shot['text'].split('\n'))
+                marked = [one for one in shot['current'] if one.startswith('Slide ')]
+                self.assertEqual(len(marked), 1, marked)
+                self.assertTrue(marked[0].startswith(f'Slide {number}:'), marked)
+        self.assertEqual(shots['seven']['focus'], 'Next slide')
+        self.assertEqual(self.posts(result), [])
+
+    def test_slide_pictures_are_fetched_four_at_once_the_one_looked_at_first(self):
+        """Issue 564: pictures come four at a time, not one after another, and the slide
+        being looked at is asked for before the navigator's."""
+        path = self.desk_deck()
+        view = long_deck(self.run_of(path), 12)
+        five = cards_of(view['desk'])[4]
+        result = self.run_page(self.answers(**{'GET /api/run': [ok(view)],
+                                               'GET /api/slide': [{'pending': True}]}),
+                               [{'snapshot': 'open'}],
+                               state={'screen': 'deck', 'path': path, 'deskSlide': five['id'],
+                                      'deskNumber': 5}, unwatched=True)
+        asked = [request['address'] for request in result['requests']
+                 if request['address'].startswith('/api/slide?')]
+        self.assertEqual(len(asked), 4, asked)
+        self.assertEqual(len(set(asked)), 4, asked)
+        self.assertIn('Slide 5 of 12', result['snapshots']['open']['text'].split('\n'))
+        self.assertIn('number=5', asked[0].split('&'))
+
     def test_the_slide_and_its_unsaved_words_stay_through_tabs_finishing_and_deliver(self):
         path = self.desk_deck()
         view = self.run_of(path)

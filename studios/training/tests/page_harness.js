@@ -13,7 +13,8 @@
 // refresh asked for that many times at once, {hidden: true or false} for the tab put behind
 // another or brought back, {back: true} for the browser's own Back, {timer: a function's name} for the last timer the page set to
 // call it, {tick: the name of a check box} for a click on that box, and {hold: the name of
-// a control} to follow that very node, {command: a title} to choose that title in Search and
+// a control} (or {holdBox: the label of a box}) to follow that very node, {compose: the
+// label of a box} and {composed: true} for a word typed with an input method, {command: a title} to choose that title in Search and
 // jump (with a plan of {shell: true}), and {edit: a material's Edit control} to open it for
 // editing where it is not open already: each
 // snapshot then says, in `still`, which of those held are still on the page, and in `asked`
@@ -58,6 +59,8 @@ const kept = new Map();
 const watchers = [];
 // The nodes a step said to follow, each with its name when it was held.
 const followed = [];
+// The box a word is being composed in ({compose}).
+let composing = null;
 
 // --- a document with no parser -------------------------------------------------------
 
@@ -353,6 +356,10 @@ const document = {
   querySelectorAll: (selector) => document.body.querySelectorAll(selector),
   addEventListener: (type, listener) => {
     (documentListeners[type] = documentListeners[type] || []).push(listener);
+  },
+  removeEventListener: (type, listener) => {
+    const held = documentListeners[type] || [];
+    if (held.includes(listener)) held.splice(held.indexOf(listener), 1);
   },
   execCommand: () => false,
 };
@@ -1096,7 +1103,7 @@ async function app(file) {
       }
       if (step.hidden !== undefined) {
         document.hidden = step.hidden;
-        for (const listener of documentListeners.visibilitychange || []) listener({});
+        for (const listener of [...(documentListeners.visibilitychange || [])]) listener({});
       }
       if (step.tick !== undefined) {
         const held = checkbox(step.tick);
@@ -1108,6 +1115,22 @@ async function app(file) {
         }
       }
       if (step.hold !== undefined) followed.push([control(step.hold), step.hold]);
+      // {holdBox: a box's label} follows that very box, as {hold} follows a control.
+      if (step.holdBox !== undefined) followed.push([box(step.holdBox), step.holdBox]);
+      // {compose: a box's label} begins a word with an input method in that box, and
+      // {composed: true} ends it, each said as a browser says it, to the whole document.
+      if (step.compose !== undefined) {
+        composing = box(step.compose);
+        composing.focus();
+        for (const listener of [...(documentListeners.compositionstart || [])]) {
+          listener({ target: composing });
+        }
+      }
+      if (step.composed) {
+        for (const listener of [...(documentListeners.compositionend || [])]) {
+          listener({ target: composing });
+        }
+      }
       if (step.command !== undefined) {
         const listed = commandLists.flatMap((provide) => provide() || []);
         report.commands = listed.map((one) => [one.group || '', one.title, one.hint || '']);
