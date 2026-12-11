@@ -232,12 +232,19 @@ function paintWork() {
     text(surface.querySelector('[data-work-detail]'),work.detail);
     const now=surface.querySelector('[data-work-now]'),doing=work.worker&&work.worker.now?work.worker.now.text:'';
     now.hidden=!doing;text(now,doing?'Now: '+doing:'');
-    const seconds=Math.max(0,Math.floor((Date.now()-work.started)/1000));
-    surface.querySelector('[data-work-clock]').textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+' elapsed';
+    surface.querySelector('[data-work-clock]').textContent=elapsedWords(work);
   }
   paintDoing(work);
   drawParts();
   guard();
+}
+function elapsedWords(work){const seconds=Math.max(0,Math.floor((Date.now()-work.started)/1000));return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+' elapsed';}
+// The one-second tick moves only the elapsed clock. Everything else the band, the parts and
+// the locked controls say changes only when the work does, and paintWork draws it then (#564).
+function tickWork(){
+  const work=shownWork();if(!work)return;
+  const words=elapsedWords(work);
+  for(const clock of document.querySelectorAll('[data-work-clock]'))if(clock.textContent!==words)clock.textContent=words;
 }
 // What the assistant is doing, with Show activity, in the page itself rather than the sticky
 // band (ui-kit/activity.js): drawn again only when a new line arrives, keeping the focus, what
@@ -266,6 +273,13 @@ function guard() {
     else if(!busyHere&&node.dataset.locked!==undefined){node.disabled=node.dataset.locked==='1';delete node.dataset.locked;}
   }
 }
+// Controls drawn while this infographic's work runs, by a later read (a sheet's result, older
+// history), are locked as they arrive, without the one-second tick looking for them (#564).
+function lockArrivals(records){
+  if(!(held&&running.has(held.project.id)))return;
+  if(records.some(r=>Array.from(r.addedNodes||[]).some(n=>n.nodeType===1&&(n.tagName==='BUTTON'||!!n.querySelector?.('button')))))guard();
+}
+if(typeof MutationObserver==='function'&&document.body)new MutationObserver(lockArrivals).observe(document.body,{childList:true,subtree:true});
 function free(node){node.dataset.free='';return node;}
 // Work kept after a brief or source change, out of date until the person updates it or keeps
 // it as it is (stale.py). Approval, prepared files and delivery wait for every part.
@@ -311,7 +325,7 @@ function beginWork(label, elapsed=0, id=null) {
   const owner={label,id,started:Date.now()-elapsed*1000,connected:true,detail:id?WAITING:'This can take a few minutes. Your saved work is kept.',title:held?.project.id===id?held.project.brief.title:''};
   if(id)running.set(id,owner);else reading=owner;
   // The elapsed clock ticks only while the page is shown; it is drawn again on return.
-  if(!workTimer)workTimer=setInterval(()=>{if(!Drafting.hidden())paintWork();},1000);
+  if(!workTimer)workTimer=setInterval(()=>{if(!Drafting.hidden())tickWork();},1000);
   paintWork();return owner;
 }
 function endWork(owner) {
@@ -414,6 +428,7 @@ function finished(verb){
     'select':'Story chosen. Build the page when you are ready.','keep-stale':'Kept as it is. Nothing else changed.','refresh-page':'Page updated: revision '+n+'.','suggest':'Stories proposed. Choose one to build.',
     'restore':'Restored as revision '+n+'. Approval is not restored.','image-cancel':'The image request was cancelled on this computer. Remote charges may remain unknown.'}[verb]||'Saved.';
 }
+function followed(verb){return Object.prototype.hasOwnProperty.call(workLabels,verb);}
 async function action(verb, values={}, revision=null, options={}) {
   const id = held.project.id; if (running.has(id)) return; error('');
   const label=verb==='suggest'&&held.planning_response?.available&&!values.fresh?'Checking the saved proposal':workLabels[verb];
@@ -422,7 +437,11 @@ async function action(verb, values={}, revision=null, options={}) {
   const unlock=options.quiet?lockControls():()=>{},owner=beginWork(label||'Saving your changes',0,id);
   if(options.quiet){owner.quiet=true;owner.detail='This can take a moment. Your saved work is kept.';paintWork();}
   let checking=false;
-  const polling=setInterval(async()=>{if(checking||document.hidden)return;checking=true;try{progressNotice(await request('/api/activity?id='+encodeURIComponent(id)),owner,id);}catch(f){connectionUncertain(owner);}finally{checking=false;}},2000);
+  // Only work the server follows in Activity is asked after while its request is open: the
+  // background actions (action_jobs.BACKGROUND) and the in-request ones it tracks
+  // (activity.LABELS), which are exactly the verbs workLabels names. Anything else (edit
+  // words, choose a story, keep as it is, a layout) answers in its request: nothing to ask (#564).
+  const polling=followed(verb)&&setInterval(async()=>{if(checking||document.hidden)return;checking=true;try{progressNotice(await request('/api/activity?id='+encodeURIComponent(id)),owner,id);}catch(f){connectionUncertain(owner);}finally{checking=false;}},2000);
   try {
     let answer = await request('/api/action', {action:verb, id, expected_revision:revision??held.project.revision, ...values});
     if(answer.job){
@@ -451,7 +470,7 @@ async function action(verb, values={}, revision=null, options={}) {
     else toast(finished(verb));
     return answer.result;
   } catch (failure) {
-    if(workLabels[verb]&&(!failure.status||failure.status>=500)){
+    if(followed(verb)&&(!failure.status||failure.status>=500)){
       clearInterval(polling);connectionUncertain(owner);
       try{const result=await recoverActivity(id,owner);
         if(!here(id))elsewhere(owner,['complete','outdated'].includes(result?.state)?'':(result?.problem||failure.message));
@@ -914,9 +933,17 @@ window.addEventListener('popstate',partsReturn);
 let bench={project:'',element:'',drafts:{},saved:null,failed:'',unchanged:false,focus:false,scroll:null};
 // Every infographic's unsaved words and selected element, by project then element.
 let benchStore={drafts:{},elements:{}};
+// The editor last drawn: its words field and how it says its state again in place.
+let benchShown=null;
 try{const kept=JSON.parse(sessionStorage.getItem('infographic-studio-bench')||'null');
   if(kept&&typeof kept==='object'&&kept.drafts&&typeof kept.drafts==='object'&&!Array.isArray(kept.drafts))benchStore={drafts:kept.drafts,elements:kept.elements&&typeof kept.elements==='object'?kept.elements:{}};}catch(f){}
+// Typing keeps its words in this tab a moment after the last key, and at once when the field
+// is left or the page hidden, rather than on every keystroke (#564).
+let benchTimer=null;
+function keepBenchSoon(){clearTimeout(benchTimer);benchTimer=setTimeout(keepBench,300);}
+window.addEventListener('pagehide',()=>{if(benchTimer)keepBench();});
 function keepBench(){
+  clearTimeout(benchTimer);benchTimer=null;
   if(bench.project){benchStore.elements[bench.project]=bench.element;if(Object.keys(bench.drafts).length)benchStore.drafts[bench.project]=bench.drafts;else delete benchStore.drafts[bench.project];}
   try{sessionStorage.setItem('infographic-studio-bench',JSON.stringify(benchStore));}catch(f){}
 }
@@ -972,7 +999,14 @@ function inspector(p,names,img,mark){
   const state=make('p','ig-save-state');state.id='ig-save-state';state.setAttribute('role','status');state.setAttribute('aria-live','polite');
   const advanced=make('p','quiet');
   const save=button('Save words',()=>saveWords());save.id='ig-save-words';
-  function options(){choice.input.replaceChildren(...names.map(n=>{const o=make('option','',n.label+(bench.drafts[n.id]!==undefined&&bench.drafts[n.id]!==n.text?' (unsaved)':''));o.value=n.id;return o;}));choice.input.value=bench.element;}
+  // The list is made again only when what it says changes (an element gains or loses
+  // "(unsaved)"), not on every keystroke (#564).
+  let listed='';
+  function options(){
+    const labels=names.map(n=>n.label+(bench.drafts[n.id]!==undefined&&bench.drafts[n.id]!==n.text?' (unsaved)':'')),said=JSON.stringify(labels);
+    if(said!==listed){listed=said;choice.input.replaceChildren(...names.map((n,i)=>{const o=make('option','',labels[i]);o.value=n.id;return o;}));}
+    if(choice.input.value!==bench.element)choice.input.value=bench.element;
+  }
   function show(){
     const chosen=names.find(n=>n.id===bench.element);
     words.wrap.querySelector('.field-label').textContent='Words for '+chosen.label;
@@ -993,7 +1027,8 @@ function inspector(p,names,img,mark){
     state.className='ig-save-state quiet';state.textContent=unsaved?'Unsaved words. Saving makes a new revision; approval is never carried over.':'Saving makes a new revision. Approval is never carried over.';
   }
   choice.input.addEventListener('change',()=>{bench.element=choice.input.value;bench.saved=null;bench.failed='';bench.unchanged=false;keepBench();show();});
-  words.input.addEventListener('input',()=>{const chosen=names.find(n=>n.id===bench.element);if(words.input.value===chosen.text)delete bench.drafts[chosen.id];else bench.drafts[chosen.id]=words.input.value;bench.failed='';bench.unchanged=false;keepBench();options();pending();});
+  words.input.addEventListener('input',()=>{const chosen=names.find(n=>n.id===bench.element);if(words.input.value===chosen.text)delete bench.drafts[chosen.id];else bench.drafts[chosen.id]=words.input.value;bench.failed='';bench.unchanged=false;keepBenchSoon();options();pending();});
+  words.input.addEventListener('blur',()=>{if(benchTimer)keepBench();});
   if(img){
     img.addEventListener('click',event=>{
       const box=img.getBoundingClientRect(),x=(event.clientX-box.left)/box.width,y=(event.clientY-box.top)/box.height;
@@ -1003,6 +1038,7 @@ function inspector(p,names,img,mark){
     img.title='Select words on the page to edit them';
   }
   options();show();
+  benchShown={input:words.input,show:()=>{options();show();}};
   panel.append(title,make('p','quiet','Choose an element here or select it on the page. Each save keeps your place.'),choice.wrap,where,words.wrap,add(make('div','bar'),save),state,detail('Advanced',advanced));
   return panel;
 }
@@ -1016,7 +1052,10 @@ async function saveWords(){
   if(!here(id)||bench.project!==id)return;
   if(result&&typeof result.revision==='number'){delete bench.drafts[chosen.id];if(result.revision>before)bench.saved={revision:result.revision,label:chosen.label};else bench.unchanged=true;}
   else{bench.drafts[chosen.id]=text;bench.failed=lastError||'These words could not be saved.';}
-  keepBench();bench.focus=true;if(held?.project.id===bench.project)renderProject();
+  keepBench();bench.focus=true;
+  // The action has read this infographic again and drawn it once: only the editor says the
+  // outcome now, rather than the whole page being drawn a second time (#564).
+  if(held?.project.id===bench.project&&benchShown&&$('ig-words')===benchShown.input){benchShown.show();restoreBench();}
 }
 function restoreBench(){
   if(!bench.focus)return;bench.focus=false;
