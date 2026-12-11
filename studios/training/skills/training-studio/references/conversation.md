@@ -28,6 +28,6 @@ Apply @level to level-specific targets. Scenario IDs come from the practice plan
 
 ## Ownership and scope
 
-At the person's explicit request, read target `ownership` then use `desk take` with `{expected_basis, scope}`. Retain existing scope, or supply it for an older desk. This changes execution metadata only; materials, practice metadata, History, Google baselines and approvals stay. Gated saved work retains its saved path.
+At the person's explicit request, read target `ownership` then use `desk take` with `{expected_basis, scope}`. Retain existing scope, or supply it for an older desk. Only execution metadata changes; materials, History and approvals stay. Gated saved work retains its saved path.
 
-For a later explicit broader or narrower request, read target `scope`, then use `desk scope` with `{expected_basis, scope}`. Never widen on submission. Explicit `desk handoff` uses target `handoff` and the same fields; it checks the actual remaining runner plan, pinned runtime, current scope and readiness before transferring execution. Copies, Google delivery or incompatible scope refuse. A page visit, restart or recovery never transfers chat-owned work.
+For a later explicit broader or narrower request, read target `scope`, then use `desk scope` with `{expected_basis, scope}`. Never widen on submission. `desk handoff` uses target `handoff` and the same fields. Handoff is how conversation work is finished: the runner keeps the submitted research until a change makes it stale, reviews a deck drawn here, makes copies and writes the index once all is Ready. It refuses a drawn Google Slides deck, a local draft never delivered; hand on before drawing. A page visit or restart never transfers chat-owned work.

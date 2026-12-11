@@ -88,13 +88,14 @@ class SavedStopTests(StudioCase):
         self.assertFalse(shown['can_migrate_desk'] or shown['can_open_desk'])
         return shown
 
-    def assert_migrates(self, root, targets):
-        """Apply the previewed migration and check nothing saved is lost or invented."""
+    def assert_migrates(self, root, targets, sentence=None):
+        """Apply the previewed migration and check nothing saved is lost or invented.
+        `sentence` is what its record says, the earlier flow's by default."""
         # Its record offers Open on the desk, and lists what the preview lists.
         record = self.record_of(root)
         self.assertEqual(record['saved_record']['outcome'], 'migrates')
         self.assertTrue(record['can_migrate_desk'])
-        self.assertEqual(record['sentence'], engines.SAVED_MIGRATES)
+        self.assertEqual(record['sentence'], sentence or engines.SAVED_MIGRATES)
         shown = self.preview(root)
         self.assertEqual(record['saved_record']['retained'], shown['retained'])
         self.assertEqual(record['saved_record']['targets'],
@@ -841,7 +842,8 @@ class ConversationTrainingTests(SavedStopTests):
         self.assertEqual(self.snapshot(top), before)
         root = self.engine.driven(brought['path'])
         self.assertIsNone(self.view(root)['flow'])
-        self.assert_migrates(root, ['blueprint'])
+        # Its record says it was made in a conversation (GitHub issue #554).
+        self.assert_migrates(root, ['blueprint'], engines.BROUGHT_MIGRATES)
         shutil.rmtree(top)
 
 
@@ -1048,7 +1050,8 @@ class ReadOnlyPageTests(ScriptedPage, PageCase):
 
     def test_a_conversation_training_bring_in_would_refuse_offers_only_what_works(self):
         """GitHub issue #547: a conversation's training kept in the workspace's repository is a
-        read-only record: why, in Bring in's own sentence, and Start a new training. On a phone
+        read-only record: why, in Bring in's own sentence, and Start new work from this, its
+        start form being read from its folder (GitHub issue #554). On a phone
         through the private link, Bring it in is never offered: the record says it is done on
         the computer, and offers nothing that would be refused."""
         from studio_core.shared_runner import caller
@@ -1067,10 +1070,10 @@ class ReadOnlyPageTests(ScriptedPage, PageCase):
                 result = self.run_page(here, [{'snapshot': 'record'}],
                                        state={'screen': 'training', 'path': path}, narrow=narrow)
                 shot = result['snapshots']['record']
-                self.assertEqual(shot['filled'], ['Start a new training'])
+                self.assertEqual(shot['filled'], ['Start new work from this'])
                 self.assertNotIn('Bring it in', shot['buttons'])
                 for shown in (engines.CONVERSATION_KEPT, said, 'Read teaching plan',
-                              'Start a new training opens an empty start form.'):
+                              'Start new work from this opens the start form with its setup'):
                     self.assertIn(shown, shot['text'])
                 self.assert_no_continuing(shot, result)
         outside = saved_fixtures.conversation(self, 'conversation-blueprint-gate')
