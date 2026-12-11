@@ -42,6 +42,13 @@
   --infographic: #146970;
   --infographic-wash: #e5f4f3;
   --on-studio: #ffffff;
+  /* The four studio colours at full strength for large display words (Marketing Studio Home's
+     "make"): the studio colours themselves in light, vivid rather than pastel in dark, each
+     at least 3:1 on the card. */
+  --blog-vivid: #175fba;
+  --presentation-vivid: #ac421d;
+  --training-vivid: #7140b4;
+  --infographic-vivid: #146970;
 
   --glass: rgb(250 251 253 / 0.78);
   --card: #ffffff;
@@ -123,6 +130,10 @@
     --infographic: #8cdedb;
     --infographic-wash: #1c383b;
     --on-studio: #151c29;
+    --blog-vivid: #4c95ff;
+    --presentation-vivid: #ff7a45;
+    --training-vivid: #b07cff;
+    --infographic-vivid: #1fc7bd;
 
     --glass: rgb(31 33 39 / 0.85);
     --card: #202227;
@@ -189,6 +200,10 @@
   --infographic: #8cdedb;
   --infographic-wash: #1c383b;
   --on-studio: #151c29;
+  --blog-vivid: #4c95ff;
+  --presentation-vivid: #ff7a45;
+  --training-vivid: #b07cff;
+  --infographic-vivid: #1fc7bd;
 
   --glass: rgb(31 33 39 / 0.85);
   --card: #202227;
@@ -923,6 +938,12 @@ details > summary {
 .bead[data-state="late"] {
   background: var(--late);
   color: var(--paper);
+}
+
+/* A bead that says nothing is settled yet ("Not checked", "Not installed", "Checked when
+   used") is the well's grey, which nearly vanishes on a dark card: it keeps a visible edge. */
+.bead:is([data-state="none"], [data-state="off"]) {
+  box-shadow: inset 0 0 0 1.5px var(--control-line);
 }
 
 /* In progress: a bead half full, the level rising and falling a little. */

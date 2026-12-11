@@ -242,6 +242,53 @@ class PageLayoutTests(unittest.TestCase):
         opened = [request['sent'] for request in shots['opened']['requests'] if request['url'].endswith('/open')]
         self.assertEqual(opened, [{'studio': 'presentation', 'resume': 'p1'}])
 
+    PILLS = ("$('#probe').textContent = JSON.stringify($('#studio-verbs').children.map(item => {"
+             " const pill = item.children[0]; return [pill.dataset.studio, pill.children[1].textContent,"
+             " pill.children[2].textContent, pill.getAttribute('aria-label'), pill.getAttribute('aria-disabled')]; }));")
+
+    @staticmethod
+    def pill(studio):
+        return ("$('#studio-verbs').children.map(item => item.children[0])"
+                ".find(pill => pill.dataset.studio === '%s')" % studio)
+
+    def test_hero_pills_name_each_studio_and_open_it_as_its_card_does(self):
+        # A pill opens its studio through the card's own path: the same request, and focus
+        # back on the pill once Home is drawn again. One not installed says so and opens nothing.
+        tab = "window.open = () => ({location: {href: 'about:blank'}, close() {}});"
+        shots = self.page([
+            {'home': self.SHOWN}, {'run': self.PILLS}, {'snapshot': 'drawn', 'read': ['#probe']},
+            {'run': tab + self.pill('training') + ".fire('click');"}, {'wait': True},
+            {'run': self.pill('presentation') + ".fire('click');"}, {'wait': True},
+            {'snapshot': 'pill', 'read': []},
+            {'press': 'Open', 'within': '#studio-list'}, {'snapshot': 'card', 'read': []}],
+            responses={'open': {'link': 'http://127.0.0.1:2/#token=x'}, 'home': self.SHOWN})
+        pills = json.loads(shots['drawn']['read']['#probe']['text'])
+        self.assertEqual(pills, [
+            ['blog', 'Write', 'Blog', 'Write Blog, open Blog Studio', None],
+            ['presentation', 'Present', 'Slides', 'Present Slides, return to Presentation Studio', None],
+            ['training', 'Teach', 'Training', 'Teach Training, Training Studio is not installed', 'true']])
+        opened = lambda shot: [request['sent'] for request in shots[shot]['requests']
+                               if request['url'].endswith('/open')]
+        self.assertEqual(opened('pill'), [{'studio': 'presentation'}])
+        self.assertEqual(shots['pill']['focused'], 'studio-verbs [data-studio="presentation"]')
+        # The card's Open makes the same request, and its focus goes back to its card.
+        self.assertEqual(opened('card'), [{'studio': 'presentation'}, {'studio': 'blog'}])
+        self.assertEqual(shots['card']['focused'], 'studio-list [data-studio="blog"] .button')
+
+    def test_a_busy_pill_says_it_is_opening_and_keeps_its_mark(self):
+        shots = self.page([
+            {'home': self.SHOWN}, {'run': self.pill('blog') + ".fire('click');"},
+            {'run': self.pill('blog') + ".fire('click');"},
+            {'run': "const pill = " + self.pill('blog') + "; $('#probe').textContent = JSON.stringify("
+                    "[pill.children.length, pill.children[1].textContent, pill.getAttribute('aria-disabled'),"
+                    " pill.dataset.busy]);"},
+            {'snapshot': 'busy', 'read': ['#probe', '#announce']}],
+            responses={'open': {'hold': True}})
+        self.assertEqual(json.loads(shots['busy']['read']['#probe']['text']), [3, 'Opening…', 'true', 'true'])
+        self.assertEqual(shots['busy']['read']['#announce']['text'], 'Opening…')
+        # A second press while it opens asks nothing more.
+        self.assertEqual(sum(request['url'].endswith('/open') for request in shots['busy']['requests']), 1)
+
     def test_check_computer_shows_only_on_this_computer(self):
         shots = self.page([{'home': self.SHOWN},
                            {'show': 'computer'}, {'snapshot': 'computer', 'ids': ['check']},

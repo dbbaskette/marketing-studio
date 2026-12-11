@@ -632,6 +632,70 @@ class SharedLookTests(unittest.TestCase):
                             for selector, block in narrow.items()), narrow.keys())
 
 
+class HomeLookTests(unittest.TestCase):
+    """Marketing Studio Home's hero, Needs you, launch cards and readiness ring (home.css):
+    nothing loops, reduced motion stills all of it, and "make" stays readable anywhere."""
+
+    def css(self):
+        # One minified rule writes `@media(`; the readers above expect `@media (`.
+        return re.sub(r'@media\(', '@media (', uncommented(PAGE_STYLES[0].read_text()))
+
+    def test_nothing_on_home_loops(self):
+        self.assertNotIn('infinite', self.css())
+        for _, listed, block in contexts(self.css()):
+            for name, value in (part.split(':', 1) for part in block.split(';') if ':' in part):
+                if name.strip() in ('animation', 'animation-iteration-count'):
+                    with self.subTest(selector=listed.strip()):
+                        self.assertNotRegex(value, r'\binfinite\b')
+
+    def test_reduced_motion_stills_every_animation_and_lift(self):
+        css = self.css()
+        reduced = declared(css).get('(prefers-reduced-motion:reduce)', {})
+        moving, lifted = set(), set()
+        for context, listed, block in contexts(css):
+            if context == '(prefers-reduced-motion:reduce)':
+                continue
+            values = {name.strip(): plain(value, True) for name, value in
+                      (part.split(':', 1) for part in block.split(';') if ':' in part)}
+            for one in split_top(listed, ','):
+                if values.get('animation', 'none') != 'none' or 'animation-name' in values:
+                    moving.add(plain(one))
+                if ':hover' in one and values.get('transform', 'none') != 'none':
+                    lifted.add(plain(one))
+        self.assertIn('.work-pulse', moving)
+        self.assertIn('.home-enter .studio-card', moving)
+        self.assertIn('.studio-card:is(:hover,:focus-within)', lifted)
+        for selector in sorted(moving):
+            with self.subTest(moving=selector):
+                self.assertEqual(reduced.get(selector, {}).get('animation'), 'none')
+        for selector in sorted(lifted):
+            with self.subTest(lifted=selector):
+                self.assertEqual(reduced.get(selector, {}).get('transform'), 'none')
+
+    def test_the_coloured_word_has_plain_fallbacks(self):
+        css = self.css()
+        gate = css.index('@supports (background-clip: text)')
+        inside = css[gate:css.index('\n}\n', gate)]
+        self.assertIn('.launch-word', inside)
+        self.assertIn('color: transparent', inside)
+        # Transparent words only where the fill is clipped to them.
+        self.assertEqual(len(re.findall(r'(?<![\w-])color:\s*transparent', css)), 1)
+        forced = declared(css).get('(forced-colors:active)', {}).get('.launch-word', {})
+        self.assertEqual(forced.get('color'), 'currentColor')
+        self.assertEqual(forced.get('-webkit-text-fill-color'), 'currentColor')
+        self.assertEqual(forced.get('background'), 'none')
+
+    def test_the_hero_keeps_the_old_kicker_and_names_the_studios(self):
+        html = (ROOT / 'core/studio_core/setup_web/index.html').read_text()
+        self.assertIn('<ul id="studio-verbs" class="studio-verbs" aria-label="Write. Present. Teach. Explain."></ul>', html)
+        self.assertIn('<h2 class="large-title">What will you <span class="launch-word">make</span>?</h2>', html)
+        self.assertIn('<button type="button" data-view="library" class="button">Open the Library</button>', html)
+        script = (ROOT / 'core/studio_core/setup_web/app.js').read_text()
+        # The pills and the cards open a studio through one function.
+        self.assertEqual(script.count('async function openStudio('), 1)
+        self.assertEqual(script.count('=> openStudio(studio, '), 2)
+
+
 class PartsListTests(unittest.TestCase):
     """The parts of a project (StudioShell.parts): one shared list, drawn once by the kit."""
 
