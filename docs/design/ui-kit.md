@@ -31,11 +31,11 @@ names `data-pilot` (`tests/test_ui_consistency.py`).
 | Headlines | `.large-title` is `clamp(2rem, 3.1vw, 2.8rem)`, bold and tight; a `.lede` is quiet with roomy lines. |
 | Transient | `.dialog` and `.sheet` have 28px corners, 24px on a phone. |
 | Tags | `.tag` is a round, borderless chip on `--well`. |
-| Motion | Only something running or waiting moves: a working bead, the arc's light, the line of light, a part being made or the waiting track stage. A status that is simply true is still, such as Infographic Studio's saved infographic, its route's step in hand and its ledger's current revision. |
+| Motion | Only something running or waiting moves: a working bead, the arc's light, the line of light, a part being made or the waiting track stage. A status that is simply true is still, such as Infographic Studio's saved infographic, its route's step in hand and its ledger's current revision. Marketing Studio Home rises into view once, the first time it is shown, and the amber dot of its Needs you pulses three times, then stands still; nothing on Home loops and reduced motion stills it all (`HomeLookTests`). |
 | Inset | A bordered or filled box keeps its words at least 8px from its edge, and a card or panel 12px or more; a workflow step button has `.75rem` each side. Checked by a look at the screen (`docs/testing.md`). |
 
 `tests/test_ui_consistency.py` holds these values (`test_the_look_is_the_kits_own`) and the motion rule
-(`test_only_work_under_way_moves`).
+(`test_only_work_under_way_moves`, and `HomeLookTests` for Marketing Studio Home).
 
 ## Layout rules
 
@@ -44,7 +44,7 @@ These rules put each screen in the order a person works. Every studio follows th
 | Part | Rule |
 | --- | --- |
 | Toolbar | The screen's title (and Back only on a screen reached from another screen, never on a sidebar screen), then at most one filled primary action, then quiet secondary actions. A screen-specific action that is not the primary and has a long name goes under the lede instead. |
-| Page header | One sentence in `.lede` saying what the screen is for, then any view-specific secondary actions in a `.bar` beside it. No buttons in a page heading block otherwise. |
+| Page header | One sentence in `.lede` saying what the screen is for, then any view-specific secondary actions in a `.bar` beside it. No buttons in a page heading block otherwise. Marketing Studio Home's hero is the one exception: above its question a pill for each studio opens it as that studio's card does (one not installed says so and opens nothing), and Open the Library sits in a `.bar` under the lede. |
 | Order | What needs the person first, then work in progress, then ways to start something new, then setup, then finished or archived work. A form runs in the order it is filled; its submit sits at its end. |
 | Filters | One row: search first and widest, then choice filters of equal share, then a plain Search button. Rarely used filters go under a **More filters** disclosure. On a phone only search shows, with a **Filters** button that opens the rest and counts those set. Filters apply on change. |
 | Selection | A "Select all on this page" check sits on the list heading. A selection bar appears only while something is ticked: the count and how many are out of view, Select all on this page, Select all N matching (through the server, with the same filters), Clear, then the actions with the main one filled. It uses the toolbar material (`.glass`), stays in view below the toolbar on a desktop and sits above the tab bar on a phone. Ticks survive paging and filter changes; say so. |
@@ -68,6 +68,10 @@ The Home headline is the one place the shell uses the system serif: Marketing St
 question (`.launch-intro`), a studio's greeting (a `p.large-title` first on its page) and
 Infographic Studio's Home (`[data-home]`); every other `.large-title` keeps the plain face.
 The serif changes only the face: weight and spacing are those of every `.large-title`.
+On Marketing Studio Home the word "make" is filled with the four studio colours at full
+strength (`--blog-vivid`, `--presentation-vivid`, `--training-vivid`, `--infographic-vivid`:
+the studio colours in light, vivid rather than pastel in dark, each at least 3:1 on the card)
+where the browser can clip a fill to text, and keeps the system's colours in forced colours.
 The appearance is switched by the stylesheet from `<body data-appearance>`, which the server
 writes and the shell keeps: Auto follows `prefers-color-scheme`, Light stands it aside, and
 Dark applies the same dark tokens. No script reads or rewrites a stylesheet to switch it,
@@ -243,7 +247,7 @@ shared setup, Blog Studio, Presentation Studio, Training Studio and Infographic 
 | Steps | `.workflow-steps`, `.workflow-step` |
 | Surfaces | `.card`, `.paper`, `.table`, `.callout` |
 | Headings | `.large-title`, `.lede`, `.card-title`, `.sheet-part` |
-| Status | `.state` with `.bead`, `.tag`, `.toasts`/`.toast`, `.notice` |
+| Status | `.state` with `.bead`, `.tag`, `.toasts`/`.toast`, `.notice`; a bead that says nothing is settled yet (`none`, `off`) keeps a `--control-line` edge so it shows on a dark card |
 | Transient | `.sheet`, `.dialog`, `.menu` |
 | A question before an action | `Drafting.confirmInPlace(control, {message, action, keep, danger, place})`: asked beside the control (hidden meanwhile), or at the top of `place` or the page's `<main>` where it has no row; the way out has the focus and gives it back, and a destructive action takes `.button-danger`. One question at a time: asking another answers the open one with its way out. A redraw keeps an open question where it was; one taken off the page unanswered is answered with its way out, so Keep, Escape and anything unanswered never discard. Never a blocking `window.confirm()`, `alert()` or `prompt()` (`tests/test_ui_consistency.py`) |
 | Studio mark | `.studio-symbol`, the rounded tile that carries a studio's drawing in its accent colour |

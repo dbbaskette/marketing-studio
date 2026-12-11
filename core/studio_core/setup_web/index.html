@@ -31,12 +31,12 @@
       <div id="message" class="paper callout" role="status" hidden></div>
       <section id="loading"><p class="large-title">Opening your studios…</p></section>
       <section id="home" class="stack" hidden>
-        <div class="intro launch-intro"><p class="launch-kicker">Write. Present. Teach. Explain.</p><h2 class="large-title">What will you make?</h2><p class="lede">Start with an idea, a draft or a source document.</p></div>
+        <div class="intro launch-intro"><div id="launch-art" class="launch-art" aria-hidden="true"></div><ul id="studio-verbs" class="studio-verbs" aria-label="Write. Present. Teach. Explain."></ul><h2 class="large-title">What will you <span class="launch-word">make</span>?</h2><p class="lede">Start with an idea, a draft or a source document.</p><div class="bar launch-actions"><button type="button" data-view="library" class="button">Open the Library</button></div></div>
         <section id="work-overview" class="stack" aria-label="Saved work across studios"></section>
         <div id="studio-list" class="studio-list"></div>
         <section id="readiness" class="card readiness-summary" aria-labelledby="readiness-heading">
-          <h3 id="readiness-heading" class="card-title">Ready when you are</h3>
-          <p id="summary-text"></p>
+          <div class="readiness-head"><div id="readiness-ring" class="readiness-ring" aria-hidden="true" hidden><span id="readiness-count"></span></div>
+            <div class="readiness-words"><h3 id="readiness-heading" class="card-title">Ready when you are</h3><p id="summary-text"></p></div></div>
           <dl class="readiness-list">
             <div class="readiness-row"><dt id="ready-open"></dt><dd>Each card says whether it <strong>can open</strong>: shared setup is finished and the assistant and Git are on this computer. A card that <strong>needs setup</strong> says what is missing and how to fix it.</dd></div>
             <div class="readiness-row"><dt id="ready-computer"></dt><dd><span id="computer-summary"></span></dd></div>

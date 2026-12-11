@@ -114,12 +114,13 @@ function clearProblem() {
 }
 $('#problem-dismiss').addEventListener('click', () => { clearProblem(); $('#view-title').focus({preventScroll: true}); });
 // A long action keeps its button: still focusable and named, marked busy, its label saying
-// what runs. The returned function ends it. A busy button ignores another press.
-function busy(button, words) {
-  const label = button.textContent;
-  button.setAttribute('aria-disabled', 'true'); button.dataset.busy = 'true'; button.textContent = words;
+// what runs. The returned function ends it. A busy button ignores another press. `shown` is
+// the part of the button whose words change, for a button with more inside it than words.
+function busy(button, words, shown = button) {
+  const label = shown.textContent;
+  button.setAttribute('aria-disabled', 'true'); button.dataset.busy = 'true'; shown.textContent = words;
   $('#announce').textContent = words;
-  return () => { button.removeAttribute('aria-disabled'); delete button.dataset.busy; if (button.textContent === words) button.textContent = label; };
+  return () => { button.removeAttribute('aria-disabled'); delete button.dataset.busy; if (shown.textContent === words) shown.textContent = label; };
 }
 const isBusy = button => button.dataset.busy === 'true';
 // A value the form cannot send is marked at its field, which takes focus, rather than in the
@@ -195,6 +196,16 @@ function stateLine(kind, text) {
   node.append(mark, element('span', text)); return node;
 }
 let announceTimer = null;
+// Home rises into view once, the first time it is shown: never again when it is drawn again
+// (its status is read every 5 seconds), and never for someone who asked for less motion.
+let homeEntered = false;
+function enterHome() {
+  if (homeEntered || view !== 'home' || !snapshot) return;
+  homeEntered = true;
+  if (calm()) return;
+  const home = $('#home'); home.classList.add('home-enter');
+  setTimeout(() => home.classList.remove('home-enter'), 1400);
+}
 function show(next) {
   window.scrollTo(0, 0);
   const previousView=view;
@@ -211,6 +222,7 @@ function show(next) {
   if (view === 'library') void openLibrary();
   if (view === 'brands') void openBrands(); else window.StudioBrands?.leave();
   for (const name of ['loading', 'home', 'settings', 'computer', 'library', 'brands']) $(`#${name}`).hidden = name !== view;
+  enterHome();
   $('#view-title').textContent = setup ? `Welcome to ${product}` : ({home: 'Studios', settings: 'Shared settings', computer: 'This computer', library: 'Library', brands: 'Brands'})[view];
   document.querySelectorAll('[data-view]').forEach(button => {
     if (button.classList.contains('nav-item')) {
@@ -662,11 +674,15 @@ const drawings = {
 // A studio's tile: ui-kit's .studio-symbol, in the card's studio colours, its drawing an svg.
 function studioSymbol(id) {
   const tile = element('div', '', 'studio-symbol'); tile.setAttribute('aria-hidden', 'true');
+  tile.append(studioDrawing(id)); return tile;
+}
+// A studio's drawing, as its tile and its pill in Home's hero show it.
+function studioDrawing(id) {
   const space = 'http://www.w3.org/2000/svg', drawing = document.createElementNS(space, 'svg');
   for (const [name, value] of Object.entries({class: 'icon', viewBox: '0 0 26 28', fill: 'none', stroke: 'currentColor',
     'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round'})) drawing.setAttribute(name, value);
   const line = document.createElementNS(space, 'path'); line.setAttribute('d', drawings[id] || '');
-  drawing.append(line); tile.append(drawing); return tile;
+  drawing.append(line); return drawing;
 }
 
 const studioPurposes = {
@@ -675,36 +691,40 @@ const studioPurposes = {
   training: 'Create a lesson, learner guide, slides and practice.',
   infographic: 'Explain an idea with diagrams, charts and concise labels.'
 };
-// Small output-format illustrations, never generated work or project previews.
+// Small output-format illustrations, never generated work or project previews: a page of
+// text, stacked slides, a lesson's checklist and a chart, drawn from tokens so they follow
+// the appearance.
 function studioPreview(id) {
   const node = element('div', '', 'studio-preview'); node.setAttribute('aria-hidden', 'true');
   const space = 'http://www.w3.org/2000/svg', svg = document.createElementNS(space, 'svg');
-  for (const [key, value] of Object.entries({viewBox:'0 0 160 108',fill:'none',stroke:'currentColor',
-    'stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round'})) svg.setAttribute(key,value);
+  for (const [key, value] of Object.entries({viewBox: '0 0 120 90', focusable: 'false'})) svg.setAttribute(key, value);
+  // Each drawing sits inside a 120 by 90 box with at least 10 units clear on every side, its
+  // middle at the box's middle, so the four line up and a hover nudge never clips them. The
+  // page is the control face (near white, and lighter than the card in dark), framed in the
+  // studio's colour; its lines are the quiet ink, so both read on every studio's wash.
+  const paper = 'var(--control-face)', edge = 'color-mix(in srgb, var(--studio-color) 45%, transparent)', ink = 'var(--studio-color)';
+  const line = 'color-mix(in srgb, var(--quiet) 60%, transparent)', tint = share => `color-mix(in srgb, var(--studio-color) ${share}%, transparent)`;
+  const sheet = (x, y, width, height, more = {}) => ['rect', {x, y, width, height, rx: 6, fill: paper, stroke: edge, 'stroke-width': 1.2, ...more}];
+  const bar = (x, y, width, height, fill) => ['rect', {x, y, width, height, rx: height / 2, fill}];
   const shapes = {
-    blog: [['path',{d:'M48 9h63l17 17v72H48z',fill:'var(--card)'}],['path',{d:'M111 9v18h17'}],
-      ['path',{d:'M62 39h44', 'stroke-width':'4'}],['path',{d:'M62 51h50M62 60h42M62 69h50M62 78h31',opacity:'.5'}],
-      ['rect',{x:'22',y:'46',width:'38',height:'23',rx:'5',fill:'var(--studio-wash)'}],['path',{d:'m32 58 5 5 10-11'}]],
-    presentation: [['rect',{x:'17',y:'19',width:'127',height:'77',rx:'6',fill:'var(--card)'}],
-      ['path',{d:'M31 34h45', 'stroke-width':'4'}],['path',{d:'M31 45h69',opacity:'.4'}],
-      ['rect',{x:'32',y:'66',width:'17',height:'16',rx:'2',fill:'var(--studio-wash)'}],
-      ['rect',{x:'58',y:'56',width:'17',height:'26',rx:'2',fill:'var(--studio-wash)'}],
-      ['rect',{x:'84',y:'49',width:'17',height:'33',rx:'2',fill:'var(--studio-wash)'}],['path',{d:'m109 71 10-10 10 5'}]],
-    training: [['path',{d:'M29 48h31V25h35v23h27',opacity:'.5'}],
-      ['rect',{x:'12',y:'37',width:'32',height:'25',rx:'5',fill:'var(--studio-wash)'}],
-      ['rect',{x:'63',y:'13',width:'32',height:'25',rx:'5',fill:'var(--studio-wash)'}],
-      ['rect',{x:'114',y:'37',width:'32',height:'25',rx:'5',fill:'var(--studio-wash)'}],
-      ['path',{d:'m23 49 4 4 8-9m47-20h-8m-42 31h-8'}],
-      ['path',{d:'M48 78c10-5 21-5 31 0 10-5 21-5 31 0v20c-10-5-21-5-31 0-10-5-21-5-31 0z',fill:'var(--card)'}],['path',{d:'M79 78v20'}]],
-    infographic: [['rect',{x:'44',y:'8',width:'74',height:'93',rx:'5',fill:'var(--card)'}],
-      ['path',{d:'M58 23h38','stroke-width':'4'}],['path',{d:'M58 32h46',opacity:'.4'}],
-      ['circle',{cx:'63',cy:'51',r:'9',fill:'var(--studio-wash)'}],['circle',{cx:'99',cy:'51',r:'9',fill:'var(--studio-wash)'}],
-      ['path',{d:'M72 51h18m-12-4 5 4-5 4'}],['rect',{x:'57',y:'75',width:'11',height:'12',rx:'2',fill:'var(--studio-wash)'}],
-      ['rect',{x:'75',y:'68',width:'11',height:'19',rx:'2',fill:'var(--studio-wash)'}],['rect',{x:'93',y:'72',width:'11',height:'15',rx:'2',fill:'var(--studio-wash)'}]]
+    blog: [sheet(26, 10, 68, 70), bar(36, 20, 40, 6, ink), bar(36, 33, 48, 4, line), bar(36, 41, 44, 4, line),
+      bar(36, 49, 38, 4, line), bar(36, 63, 26, 5, tint(45))],
+    presentation: [sheet(32, 15, 66, 42, {transform: 'rotate(6 65 36)'}), sheet(20, 29, 76, 46),
+      bar(29, 38, 34, 5, ink), ['rect', {x: 29, y: 49, width: 24, height: 18, rx: 3, fill: tint(40)}],
+      bar(59, 51, 28, 4, line), bar(59, 59, 20, 4, line)],
+    training: [sheet(18, 12, 84, 66), ['circle', {cx: 32, cy: 29, r: 7, fill: ink}],
+      ['path', {d: 'M28.5 29l2.5 2.5 4.5-5', stroke: 'var(--on-studio)', 'stroke-width': 2, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round'}],
+      bar(45, 26.5, 44, 5, line), ['circle', {cx: 32, cy: 48, r: 6.5, fill: 'none', stroke: ink, 'stroke-width': 2}],
+      bar(45, 45.5, 34, 5, line), bar(28, 63, 64, 4, line), bar(28, 63, 40, 4, ink)],
+    infographic: [sheet(18, 12, 84, 66), bar(28, 21, 36, 5, line),
+      ['rect', {x: 28, y: 50, width: 9, height: 18, rx: 2.5, fill: tint(50)}], ['rect', {x: 41, y: 38, width: 9, height: 30, rx: 2.5, fill: ink}],
+      ['rect', {x: 54, y: 44, width: 9, height: 24, rx: 2.5, fill: tint(50)}],
+      ['circle', {cx: 82, cy: 50, r: 11, fill: 'none', stroke: tint(30), 'stroke-width': 6}],
+      ['path', {d: 'M82 39a11 11 0 0 1 9.53 16.5', fill: 'none', stroke: ink, 'stroke-width': 6}]]
   };
   for (const [tag, attrs] of shapes[id] || []) {
-    const shape = document.createElementNS(space,tag);
-    for (const [key,value] of Object.entries(attrs)) shape.setAttribute(key,value);
+    const shape = document.createElementNS(space, tag);
+    for (const [key, value] of Object.entries(attrs)) shape.setAttribute(key, String(value));
     svg.append(shape);
   }
   node.append(svg); return node;
@@ -772,6 +792,13 @@ function renderReadinessSummary() {
   const [kind, words] = !installed.length ? ['off', 'Not installed'] : states.includes('review') ? ['review', 'Needs setup']
     : states.every(state => state === 'done') ? ['done', 'Can open'] : ['none', 'Not checked'];
   $('#ready-open').replaceChildren(stateLine(kind, words));
+  // The ring beside the heading: how many of the studios listed can open, from the same
+  // readiness each card shows. It repeats the cards, so it is hidden from screen readers.
+  const listed = snapshot.studios.length, opening = snapshot.studios.filter(studio => studioReadiness(studio).state === 'done').length;
+  const ring = $('#readiness-ring');
+  ring.hidden = !listed;
+  $('#readiness-count').textContent = listed ? `${opening}/${listed}` : '';
+  if (ring.style.setProperty) ring.style.setProperty('--ready-share', `${listed ? Math.round(opening / listed * 100) : 0}%`);
   const look = snapshot.computer, needs = (look?.items || []).filter(item => !item.ready && !item.optional);
   $('#ready-computer').replaceChildren(stateLine(!look ? 'none' : needs.length ? 'review' : 'done',
     !look ? 'Not checked' : needs.length ? 'Needs setup' : 'Checked'));
@@ -806,6 +833,7 @@ async function refreshHomeStatus(){
       readinessDetails(card.querySelector('.studio-repository'),studioReadiness(studio));
       const running=card.querySelector('.studio-running');if(running)running.textContent=`${studio.running?'Running · ':''}${studio.version||''}`;
       const button=card.querySelector('.studio-open');if(studio.installed&&button&&!isBusy(button)){button.textContent=studio.running?'Return':'Open';button.setAttribute('aria-label',studio.running?`Return to ${studio.name}`:`Open ${studio.name}`);}
+      const pill=$(`#studio-verbs [data-studio="${studio.id}"]`);if(pill&&pill.dataset.words)pill.setAttribute('aria-label',pill.dataset.words+studioVerbSaid(studio));
     }
   }catch(failure){
     workOverviewStale=true;renderWorkOverview();
@@ -847,9 +875,13 @@ function renderWorkOverview(){
     let heading=group.querySelector('h2');if(!heading){
       heading=element('h2',title,'section-title');heading.tabIndex=-1;
       if(state==='recent'){const summary=element('summary','','work-recent-heading');summary.append(heading,element('span','','quiet work-recent-count'));group.append(summary);}
+      // Needs you: an amber dot that pulses three times when the group first appears, then
+      // stands still, and how many wait, in words for a screen reader.
+      else if(state==='needs-you'){const head=element('div','','work-needs-heading'),pulse=element('span','','work-pulse');pulse.setAttribute('aria-hidden','true');head.append(pulse,heading,element('span','','work-count'));group.append(head);}
       else group.append(heading);
     }
     if(state==='recent')group.querySelector('.work-recent-count').textContent=String(all.length);
+    if(state==='needs-you'){const number=element('span',String(all.length));number.setAttribute('aria-hidden','true');group.querySelector('.work-count').replaceChildren(number,element('span',`${all.length} waiting for you`,'offscreen'));}
     const wanted=[];
     for(const {studio,item} of selected){
       const id=studio.id+':'+item.id;
@@ -888,11 +920,73 @@ function renderWorkOverview(){
       :values.some(row=>row.limited)?'Recent saved work. Open a studio to see everything.'
         :'Saved work. Open an item to check its latest status.';
   if(unavailable.length)status.textContent+=' Unavailable: '+unavailable.map(s=>s.name).join(', ')+'.';
+  // Saved work that could not be read, or a lost connection, is a message: the kit's amber callout.
+  const warn=Boolean(workOverviewStale||unavailable.length);status.className=warn?'paper callout work-coverage':'quiet work-coverage';
+  if(warn)status.dataset.kind='yours';else delete status.dataset.kind;
   if(wasInside){if(active.isConnected)active.focus({preventScroll:true});else (host.querySelector('h2')||$('#view-title')).focus({preventScroll:true});window.scrollTo(0,scroll);}
+}
+
+// Open a studio, or return to it, from its card's button or its pill in Home's hero: one
+// request, one busy state and one problem either way. On a phone it opens in this tab;
+// otherwise in its own named tab. `back` is where the focus goes once Home is drawn again,
+// and `shown` the part of the button whose words say it is opening.
+async function openStudio(studio, button, back, shown = button) {
+  if (isBusy(button)) return;
+  if (inThisTab((query) => window.matchMedia(query).matches)) {
+    const finish = busy(button, 'Opening…', shown); clearProblem();
+    try { location.href = withHome((await api('open', {studio: studio.id})).link, true); }
+    catch (error) { problem(error); finish(); }
+    return;
+  }
+  let blocked = false;
+  // Reserve the named tab during the click so popup protection does not lose it.
+  const tab = window.open('about:blank', `marketing-${studio.id}`);
+  const finish = busy(button, 'Opening…', shown); clearProblem(); $('#message').hidden = true;
+  try {
+    const result = await api('open', {studio: studio.id});
+    if (tab) tab.location.href = withHome(result.link);
+    else {
+      const link = element('a', `Open ${studio.name}`); link.href = withHome(result.link); link.target = `marketing-${studio.id}`;
+      const message = $('#message'); message.replaceChildren(document.createTextNode('Your browser blocked the new tab. '), link); message.hidden = false;
+      link.focus(); blocked = true;
+    }
+    snapshot = await api('home'); renderHome();
+    // The card was rebuilt, so put focus back on its button, unless the link above has it.
+    if (!blocked) $(back)?.focus();
+  } catch (error) { if (tab && tab.location.href === 'about:blank') tab.close(); problem(error); }
+  finally { finish(); }
+}
+// Home's hero names the four studios by what they make. Each pill opens its studio as the
+// card's Open or Return does; one not installed says so and opens nothing.
+const studioVerbs = [['blog', 'Write', 'Blog'], ['presentation', 'Present', 'Slides'],
+  ['training', 'Teach', 'Training'], ['infographic', 'Explain', 'Infographic']];
+function studioVerbSaid(studio) {
+  return !studio.installed ? `, ${studio.name} is not installed` : studio.running ? `, return to ${studio.name}` : `, open ${studio.name}`;
+}
+function renderStudioVerbs() {
+  const list = $('#studio-verbs'), pills = [];
+  for (const [id, verb, kind] of studioVerbs) {
+    const studio = snapshot.studios.find(one => one.id === id);
+    if (!studio) continue;
+    const item = element('li'), pill = element('button', '', 'studio-verb'), mark = element('span', '', 'studio-verb-mark');
+    pill.type = 'button'; pill.dataset.studio = id; mark.setAttribute('aria-hidden', 'true'); mark.append(studioDrawing(id));
+    const words = element('span', verb, 'studio-verb-word');
+    // Named by what it shows, then what a press does: "Write Blog, open Blog Studio".
+    pill.dataset.words = `${verb} ${kind}`; pill.setAttribute('aria-label', pill.dataset.words + studioVerbSaid(studio));
+    pill.append(mark, words, element('span', kind, 'studio-verb-kind'));
+    if (studio.installed) pill.addEventListener('click', () => openStudio(studio, pill, `#studio-verbs [data-studio="${id}"]`, words));
+    else pill.setAttribute('aria-disabled', 'true');
+    item.append(pill); pills.push(item);
+  }
+  list.replaceChildren(...pills);
+  // Beside the question on a wide hero: the four drawings on tiles of their studios' washes.
+  // Only a picture of the pills above, so it is hidden from screen readers (index.html).
+  $('#launch-art').replaceChildren(...studioVerbs.map(([id]) => { const tile = element('span', '', 'launch-art-tile'); tile.dataset.studio = id; tile.append(studioDrawing(id)); return tile; }));
 }
 
 function renderHome(refreshPaths = true) {
   renderWorkOverview();
+  renderStudioVerbs();
   const list = $('#studio-list'); list.replaceChildren();
   for (const studio of snapshot.studios) {
     const card = element('article', '', 'card studio-card cult-launch-card');
@@ -941,32 +1035,8 @@ function renderHome(refreshPaths = true) {
       const button = element('button', words, (link?.connect ? 'button' : 'button button-filled')+' studio-open');
       button.type = 'button';
       button.setAttribute('aria-label',label);
-      button.addEventListener('click', async () => {
-        if (isBusy(button)) return;
-        if (inThisTab((query) => window.matchMedia(query).matches)) {
-          const finish = busy(button, 'Opening…'); clearProblem();
-          try { location.href = withHome((await api('open', {studio: studio.id})).link, true); }
-          catch (error) { problem(error); finish(); }
-          return;
-        }
-        let blocked = false;
-        // Reserve the named tab during the click so popup protection does not lose it.
-        const tab = window.open('about:blank', `marketing-${studio.id}`);
-        const finish = busy(button, 'Opening…'); clearProblem(); $('#message').hidden = true;
-        try {
-          const result = await api('open', {studio: studio.id});
-          if (tab) tab.location.href = withHome(result.link);
-          else {
-            const link = element('a', `Open ${studio.name}`); link.href = withHome(result.link); link.target = `marketing-${studio.id}`;
-            const message = $('#message'); message.replaceChildren(document.createTextNode('Your browser blocked the new tab. '), link); message.hidden = false;
-            link.focus(); blocked = true;
-          }
-          snapshot = await api('home'); renderHome();
-          // The card was rebuilt, so put focus back on its button, unless the link above has it.
-          if (!blocked) $(`#studio-list [data-studio="${studio.id}"] .button`)?.focus();
-        } catch (error) { if (tab && tab.location.href === 'about:blank') tab.close(); problem(error); }
-        finally { finish(); }
-      }); actions.append(button);
+      button.addEventListener('click', () => openStudio(studio, button, `#studio-list [data-studio="${studio.id}"] .button`));
+      actions.append(button);
     } else {
       const link = element('a', 'Install', 'button studio-open'); link.setAttribute('aria-label',`Install ${studio.name}`);link.href = studio.repository; link.target = '_blank'; link.rel = 'noreferrer'; actions.append(link);
     }
