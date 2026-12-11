@@ -11,7 +11,7 @@
 // box, value: what is typed}, {type: text} for the note in the sheet, {enter: the label of a
 // box} for Enter pressed in it, {poll: true} for the page's own refresh, {key: 'Escape'},
 // {notification: which one} for a click on a notification the page showed, {attach: the
-// label of a file picker, files: what is chosen in it}, {polls: how many} for the page's own
+// label of a file picker, files: what is chosen in it}, {focusDuringPoll: true} for the window focused during the page's own refresh, {polls: how many} for the page's own
 // refresh asked for that many times at once, {hidden: true or false} for the tab put behind
 // another or brought back, {timer: a function's name} for the last timer the page set to
 // call it, {tick: the name of a check box} for a click on that box, {select: the label of a
@@ -357,6 +357,10 @@ const document = {
   querySelectorAll: (selector) => document.body.querySelectorAll(selector),
   addEventListener: (type, listener) => {
     (documentListeners[type] = documentListeners[type] || []).push(listener);
+  },
+  removeEventListener: (type, listener) => {
+    const held = documentListeners[type] || [];
+    if (held.includes(listener)) held.splice(held.indexOf(listener), 1);
   },
   execCommand: () => false,
 };
@@ -1050,13 +1054,19 @@ async function app(file) {
       }
       if (step.poll) await timers.filter((timer) => (timer.name === 'refresh' || /refresh\(true\)/.test(String(timer)))).pop()();
       if (step.timer) await timers.filter((timer) => timer.name === step.timer).pop()();
+      // The page's own refresh, with the window brought to the front while it is under way.
+      if (step.focusDuringPoll) {
+        const going = timers.filter((timer) => (timer.name === 'refresh' || /refresh\(true\)/.test(String(timer)))).pop()();
+        for (const listener of windowListeners.focus || []) listener({});
+        await going;
+      }
       if (step.polls) {
         const refresh = timers.filter((timer) => (timer.name === 'refresh' || /refresh\(true\)/.test(String(timer)))).pop();
         await Promise.all(Array.from({ length: step.polls }, () => refresh()));
       }
       if (step.hidden !== undefined) {
         document.hidden = step.hidden;
-        for (const listener of documentListeners.visibilitychange || []) listener({});
+        for (const listener of [...(documentListeners.visibilitychange || [])]) listener({});
       }
       if (step.tick !== undefined) {
         const held = checkbox(step.tick);

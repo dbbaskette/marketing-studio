@@ -1861,8 +1861,10 @@
         run.execution, h.theirs(run) ? [] : outlineChanges(run)], () => summaryPart(run, cards)],
       cards.length ? ['desk-bench', [], () => make('div', 'desk-bench'),
         (inner) => h.fit(inner, [
-          ['navigator', [marks, active.one.id, found.expected],
-            () => navigatorPart(run, cards, active)],
+          // A slide chosen moves the navigator's mark in place: the list is built again
+          // only when the slides themselves change.
+          ['navigator', [marks, found.expected], () => navigatorPart(run, cards),
+            (node) => NAVIGATORS.get(node)(active.one.id)],
           ['slide', [active.one, active.part.slides.map((one) => one.number), found.expected,
             can, working, found.words_locked, found.notes_locked, found.upgrade, proposals,
             held.confirm[path] || '', h.theirs(run), pendingTitle(run, active.one)],
@@ -1965,26 +1967,28 @@
   // Every slide, by its number, its title and its picture, with a word for what it asks of
   // you. Previous and Next step through them; the arrow keys, Home and End do in the list.
 
-  function navigatorPart(run, cards, active) {
+  // Each navigator on the screen, and how it marks the slide chosen.
+  const NAVIGATORS = new WeakMap();
+
+  function navigatorPart(run, cards) {
     const node = make('nav', 'desk-navigator');
     node.setAttribute('aria-label', 'Slides');
-    const at = cards.indexOf(active);
+    // The slide chosen, as the navigator was last told it (`mark`).
+    let at = -1;
     const to = (index, focus) => {
       const next = cards[Math.max(0, Math.min(cards.length - 1, index))];
-      if (next && next !== active) choose(next.one, focus);
+      if (next && next !== cards[at]) choose(next.one, focus);
     };
     const earlier = h.capsule('Previous', '', () => to(at - 1, 'desk-previous'),
       'desk-previous');
     const later = h.capsule('Next', '', () => to(at + 1, 'desk-next'), 'desk-next');
     earlier.setAttribute('aria-label', 'Previous slide');
     later.setAttribute('aria-label', 'Next slide');
-    earlier.setAttribute('aria-disabled', String(at === 0));
-    later.setAttribute('aria-disabled', String(at === cards.length - 1));
-    const now = make('p', 'slide-now', 'Slide ' + active.one.number + ' of ' + cards.length);
+    const now = make('p', 'slide-now');
     now.setAttribute('role', 'status');
     const strip = make('ol', 'strip desk-nav-list');
     const keys = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
-    cards.forEach(({ one }, index) => {
+    const items = cards.map(({ one }, index) => {
       const words = one.words || {};
       const tag = marksOf(run, one).tag;
       const item = h.button('', 'strip-item', () => {
@@ -1992,7 +1996,6 @@
       }, 'desk-go ' + one.id);
       item.setAttribute('aria-label', h.slideName({ number: one.number, title: words.title })
         + (one.hidden ? ', hidden' : '') + (tag ? ', ' + h.lower(tag) : ''));
-      if (index === at) item.setAttribute('aria-current', 'true');
       item.addEventListener('keydown', (event) => {
         const by = keys[event.key];
         const target = event.key === 'Home' ? 0 : event.key === 'End' ? cards.length - 1
@@ -2007,10 +2010,23 @@
         make('span', 'strip-number', String(one.number)),
         make('span', 'strip-title', words.title || ''),
         tag ? make('span', 'tag', tag) : null)));
+      return item;
     });
-    // Once it is on the screen, the navigator scrolls itself to the slide chosen; the page
-    // itself stays put.
-    window.setTimeout(() => inView(node), 0);
+    // Mark the slide chosen, by its id: its item, the words under Previous and Next, and
+    // whether each of those is off. Once it is on the screen, the navigator scrolls itself
+    // to the slide chosen; the page itself stays put.
+    const mark = (id) => {
+      const index = Math.max(0, cards.findIndex(({ one }) => one.id === id));
+      if (index === at) return;
+      if (at >= 0) items[at].removeAttribute('aria-current');
+      at = index;
+      items[at].setAttribute('aria-current', 'true');
+      earlier.setAttribute('aria-disabled', String(at === 0));
+      later.setAttribute('aria-disabled', String(at === cards.length - 1));
+      now.textContent = 'Slide ' + cards[at].one.number + ' of ' + cards.length;
+      window.setTimeout(() => inView(node), 0);
+    };
+    NAVIGATORS.set(node, mark);
     return h.add(node, h.add(make('div', 'bar slide-moves'), earlier, later, now), strip);
   }
 
