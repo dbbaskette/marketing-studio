@@ -3,7 +3,7 @@ import hashlib
 import json
 import re
 from urllib.parse import urlsplit, parse_qs
-from studio_core.google_api import Client, DOC_MIME, SLIDES_MIME, GoogleError
+from studio_core.google_api import Client, DOC_MIME, SLIDES_MIME
 from studio_core import pptx_slides
 
 LEGACY = ("These slide choices were saved with Google's earlier slide identities, and the deck "

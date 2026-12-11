@@ -46,7 +46,7 @@ function fixture(responder=()=>({items:[],total:0}),hash='#fixture'){
   // page's stand-in document, so the desk lists its parts as a browser shows them.
   const kit=vm.createContext({document:{createElement:t=>new Element(t),get activeElement(){return document.activeElement;},body:{dataset:{}},querySelector:()=>null,querySelectorAll:s=>document.querySelectorAll(s),documentElement:{style:{}},readyState:'loading',addEventListener(){}},navigator:{platform:''},location:{hash:'',protocol:'',hostname:'',port:''},sessionStorage:{getItem:()=>null,setItem(){}},URLSearchParams});
   vm.runInContext(fs.readFileSync('skills/blog-studio/scripts/studio_core/deck_web/shell.js','utf8')+'\nthis.StudioShell = StudioShell;',kit,{filename:'shell.js'});
-  context.StudioShell={parts:kit.StudioShell.parts,PART_STATES:kit.StudioShell.PART_STATES,connect(){},commands(){}};
+  context.StudioShell={parts:kit.StudioShell.parts,PART_STATES:kit.StudioShell.PART_STATES,suite:kit.StudioShell.suite,connect(){},commands(){}};
   const source=fs.readFileSync('skills/blog-studio/assets/management/app.js','utf8').split("for(const b of document.querySelectorAll('[data-view]'))")[0];
   vm.runInContext(source,context);
   vm.runInContext("access={status:'local-only',message:'Local only',actions:{edit:true,memory:false,refresh:false}}",context);

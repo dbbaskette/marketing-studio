@@ -47,7 +47,7 @@ GETS = ('/api/research-note', '/api/updates', '/api/slide-text-draft', '/api/out
 POSTS = ('/api/research-decision', '/api/research-note', '/api/slide-text-draft', '/api/outline-flow', '/api/intake-draft', '/api/training-plan', '/api/research-sources', '/api/setup/check', '/api/setup', '/api/trainings', '/api/run', '/api/answer',
          '/api/documents', '/api/copies', '/api/share', '/api/companions', '/api/asset',
          '/api/upgrade', '/api/restart', '/api/versions', '/api/brand', '/api/brand/install',
-         '/api/note', '/api/research-site')
+         '/api/research-site')
 BOTH = ('/api/research-note', '/api/slide-text-draft', '/api/outline-flow', '/api/intake-draft', '/api/setup', '/api/run', '/api/trainings')
 RUN_KEYS = ['agent', 'ahead', 'can_migrate_desk', 'can_open_desk', 'clash', 'controls', 'copies', 'current_models', 'decided', 'deck', 'deck_aside', 'deck_left', 'documents', 'driver', 'effort',
             'finished', 'flow', 'kept', 'last_shared', 'look', 'mine', 'model', 'model_mode', 'note', 'notice', 'outline', 'problem',
@@ -230,7 +230,6 @@ class RuleTests(PageCase):
                        '/api/trainings': {**FORM, 'title': 'Health checks'},
                        '/api/run': {'path': self.path, 'action': 'stop'},
                        '/api/answer': {'path': self.path, 'id': 'x', 'answer': 'Yes.'},
-                       '/api/note': {'path': self.path, 'expected': '0', 'text': 'Keep it short.'},
                        '/api/research-site': {'site': 'docs.example.com'},
                        '/api/documents': {'path': self.path, 'action': 'add',
                                           'name': 'handbook.txt', 'content': 'V29yZHMu'},
@@ -2068,24 +2067,6 @@ class RunTests(PageCase):
         self.assertEqual((sorted(after), after['state'], after['question']),
                          (RUN_KEYS, 'paused', None))
         self.assertIn('Answer: The public one.', self.workers.jobs[-1][1].task)
-
-    def test_a_note_for_the_next_step_is_sent_on_the_page(self):
-        self.pause_after('research-plan')
-        path = self.started()
-        self.assertEqual(self.get('run', path=path)['note'],
-                         {'pending': None, 'used': [], 'expected': '0'})
-        self.assertEqual(self.post('note', {'path': path, 'text': 'Keep it short.'}, 400)['error'],
-                         'Give expected as text.')
-        self.assertEqual(self.post('note', {'path': path, 'expected': '0', 'text': ' '}, 409)['error'],
-                         'Write the note first.')
-        noted = self.post('note', {'path': path, 'expected': '0', 'text': 'Keep it short.'})
-        self.assertEqual((sorted(noted), noted['note']['pending']['text'], noted['note']['expected']),
-                         (RUN_KEYS, 'Keep it short.', '1'))
-        self.assertIn('The note changed', self.post('note', {
-            'path': path, 'expected': '0', 'text': 'Lead with the risks.'}, 409)['error'])
-        self.assertEqual(self.post('note', {'path': path, 'expected': '1',
-                                            'text': 'Lead with the risks.'})['note']['pending']['text'],
-                         'Lead with the risks.')
 
     def test_sharing_says_whether_the_work_is_shared(self):
         said = self.post('share', {})

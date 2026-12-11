@@ -9,6 +9,9 @@
      StudioShell.appearance(), .setAppearance()   light, dark, or this computer's own
      StudioShell.continueLink({id, revision})     Continue in another studio, for a document
                                                   this studio kept in the Document Library
+     StudioShell.suite.home(), .remembered(), .port(), .returnTo(), .back()
+                                                  the way back to the Marketing Studio tab
+                                                  that opened this studio
 
    Appearance is one shared setting, `appearance` in the studios config. The server writes
    it on <body data-appearance> as the page is served, so a page opens already looking as
@@ -133,14 +136,14 @@ const StudioShell = (() => {
   const here = () => (typeof location !== 'undefined' && location) || { hash: '', protocol: '', hostname: '', port: '' };
   const launchHash = String(here().hash || '').replace(/^#/, '');   // read once, parsed when asked
   const KEY = /^[A-Za-z0-9_-]{8,256}$/;
-  // Marketing Studio's home: the same scheme and host as this page, on another port.
-  function homeOrigin(named) {
+  // Marketing Studio's home: the same scheme and host as `page`, on another port.
+  function originOn(named, page) {
     const found = /^(https?:)\/\/([^/:?#@\s]+):(\d{1,5})\/?$/.exec(String(named || ''));
-    const page = here();
     return found && found[1] === page.protocol && found[2] === page.hostname
       && found[3] !== page.port && Number(found[3]) > 0 && Number(found[3]) < 65536
       ? found[1] + '//' + found[2] + ':' + found[3] : '';
   }
+  const homeOrigin = named => originOn(named, here());
   (function remember() {
     try {
       const launched = new URLSearchParams(launchHash);
@@ -169,6 +172,59 @@ const StudioShell = (() => {
     if (!home || !KEY.test(key)) return null;
     return home + '/#token=' + encodeURIComponent(key) + '&continue=' + id + '@' + revision;
   }
+
+  // --- the way back to Marketing Studio ------------------------------------------------
+
+  // Every studio page links back to the Marketing Studio tab that opened it (StudioShell.suite).
+  // Each studio keeps its own wiring: which fragment it reads, and its own tab-memory keys for
+  // the home it last had and for leaving in the same tab. `here` is the page's location.
+  const fragment = hash => new URLSearchParams(String(hash).replace(/^#/, ''));
+  // Marketing Studio names its own address (`home=`) when it opens a studio, so the page can
+  // link back to that tab. Only the same scheme and host on another port is accepted.
+  function suiteHome(hash, here) {
+    return originOn(fragment(hash).get('home') || '', here);
+  }
+  // The return key stays in a fragment and tab memory (`marketing-studio-return`), bound to
+  // the validated home origin. A phone's network home port can differ from the native server's
+  // loopback home port.
+  function rememberedSuiteHome(here) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('marketing-studio-return') || 'null');
+      if (saved && KEY.test(saved.token || '')
+          && suiteHome('#home=' + encodeURIComponent(saved.home), here) === saved.home) return saved.home;
+    } catch (failure) {}
+    return '';
+  }
+  // The link back: `<home>/#token=<home key>` with the key from this link (`homeToken=`) or,
+  // for the same home, the one kept in this tab; `<home>/` without one; '' for any other home.
+  function suiteReturn(home, hash, here) {
+    if (!home || suiteHome('#home=' + encodeURIComponent(home), here) !== home) return '';
+    const offered = suiteHome(hash, here) === home ? fragment(hash).get('homeToken') || '' : '';
+    const valid = value => typeof value === 'string' && KEY.test(value);
+    let key = valid(offered) ? offered : '';
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('marketing-studio-return') || 'null');
+      if (!key && saved?.home === home && valid(saved.token)) key = saved.token;
+      if (key) sessionStorage.setItem('marketing-studio-return', JSON.stringify({home, token: key}));
+    } catch (failure) {
+      // The current private link still works when tab storage is unavailable.
+    }
+    return home + '/' + (key ? '#token=' + encodeURIComponent(key) : '');
+  }
+  // Marketing Studio says when it opened this studio in its own tab (`back=tab`), as it does on
+  // a phone: the way back then stays in this tab, where Marketing Studio still holds its key.
+  function suiteBack(hash) {
+    return fragment(hash).get('back') === 'tab';
+  }
+  // Marketing Studio also names its home page's port on this page (<body data-suite-port>) when
+  // it started this studio, so the way back is found however the page was reached. Marketing
+  // Studio shares this page's host.
+  function suitePort(port, here) {
+    return /^[1-9][0-9]{0,4}$/.test(String(port || ''))
+      ? suiteHome('#home=' + encodeURIComponent(here.protocol + '//' + here.hostname + ':' + port), here) : '';
+  }
+  const suite = Object.freeze({ home: suiteHome, remembered: rememberedSuiteHome, returnTo: suiteReturn,
+    back: suiteBack, port: suitePort });
 
   // --- the command palette ------------------------------------------------------------
 
@@ -653,7 +709,7 @@ const StudioShell = (() => {
     },
     commands(provide) { if (typeof provide === 'function') providers.push(provide); },
     appearance: () => chosen,
-    setAppearance, appearanceSwitch, palette, shortcuts, exitReading, track, arc, pulse, move, continueLink,
+    setAppearance, appearanceSwitch, palette, shortcuts, exitReading, track, arc, pulse, move, continueLink, suite,
     parts, PART_STATES: Object.freeze({ ...PART_STATES }),
   };
 })();

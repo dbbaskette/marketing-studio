@@ -59,8 +59,6 @@ REFUSED = ('This research was not kept in the Document Library because it has no
 NOT_KEPT = 'The Document Library could not keep this research. It is still saved in the project.'
 UNREAD = ('The research files could not be read, so the Document Library did not keep them. '
           'The research is still saved in the project.')
-NOT_RESEARCH = ('That document is not research the library kept, so it has no research bundle '
-                'to import.')
 CHANGED = 'The research bundle in the library changed after it was kept, so it was not imported.'
 
 

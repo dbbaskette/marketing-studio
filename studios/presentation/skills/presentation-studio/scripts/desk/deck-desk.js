@@ -592,7 +592,7 @@
     }
     if (move === 'ready') {
       return found.can_mark_ready ? { label: 'Mark ready',
-        run: () => openDeskPreview(run, 'ready') } : null;
+        run: () => h.openDeskPreview(run, 'ready') } : null;
     }
     if (move === 'resume') {
       return { label: 'Resume', run: (event) => h.steer('resume', event.currentTarget) };
@@ -1367,7 +1367,7 @@
         'desk-finishing') : null;
     const ready = run.execution === 'conversation' && !found.ready && !found.delivered
       ? h.capsule('Mark ready', lead === 'ready' ? 'filled' : '',
-        () => openDeskPreview(run, 'ready'), 'mark-ready') : null;
+        () => h.openDeskPreview(run, 'ready'), 'mark-ready') : null;
     if (ready) ready.disabled = !found.can_mark_ready;
     const why = deliver && deliver.disabled ? notDeliverable(run) : '';
     const reason = why ? make('span', 'quiet desk-deliver-why', why) : null;
@@ -3691,7 +3691,6 @@
     h.toast('Delivered.');
     if (h.view.screen === 'deck' && h.view.path === path) {
       h.view.run = found;
-      h.view.barred = '';
       h.paintDeck(false);
       // The focus goes where the delivery is said: the Delivered card. While the deck is
       // still being delivered it waits on the deck's title, and goes to the card once it is

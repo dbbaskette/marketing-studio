@@ -195,10 +195,9 @@ def main():
     parser.add_argument('--check', action='store_true', help='check without changing files')
     args = parser.parse_args()
     outdated = []
-    for product in PRODUCTS:
+    for product in PRODUCTS[1:]:
         kind = product[0]
-        folder = ROOT if kind == 'marketing' else ROOT / 'studios' / kind
-        path = folder / 'docs/assets' / f'{kind}-studio-header.svg'
+        path = ROOT / 'studios' / kind / 'docs/assets' / f'{kind}-studio-header.svg'
         content = render(product)
         if args.check:
             if not path.is_file() or path.read_text(encoding='utf-8') != content:

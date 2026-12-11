@@ -156,6 +156,16 @@ shell reads `home` and `homeToken` from the fragment as it loads and, when both 
 keeps them under that key at once, so the link still works after the fragment is cleared or
 the page reloads. A page must not remove `marketing-studio-return` from sessionStorage.
 
+Every studio's way back to the Marketing Studio tab that opened it is the shell kit's too,
+`StudioShell.suite`: `home(hash, here)` takes `home=` from a fragment when it is this page's
+scheme and host on another port, `remembered(here)` the home kept with a valid key under
+`marketing-studio-return`, `port(port, here)` the home on the port the server names on
+`<body data-suite-port>`, `returnTo(home, hash, here)` the link back with the home's key
+(from `homeToken=`, or kept in this tab for the same home), and `back(hash)` whether
+Marketing Studio opened the studio in its own tab (`back=tab`). Each studio keeps its own
+wiring: which fragment it reads, the order it tries these in, and its own tab-memory keys for
+the last home and the same-tab choice.
+
 `studio_core.source_intake.take(given, *, local, accepts, room, spare, taken=(),
 name_limit, seconds)` is the one entry point a studio's primary source picker calls with a
 folder (a path on this computer or a Google Drive folder link) or one uploaded file

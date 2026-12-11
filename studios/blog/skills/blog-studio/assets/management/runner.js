@@ -1509,7 +1509,6 @@ STUDIO_ICONS.suite=['M4 4h6v6H4z','M14 4h6v6h-6z','M4 14h6v6H4z','M14 14h6v6h-6z
 $('studio-symbol')?.append(sIcon('studio'));
 for(const [id,screen,icon]of [['go-home','home','home'],['go-blogs','blogs','blogs'],['go-status','status','status'],['go-settings','settings','settings']]){const node=$(id);node.prepend(sIcon(icon));node.addEventListener('click',()=>sRoute(screen));}
 {const node=$('go-guides');if(node){node.prepend(sIcon('voices'));node.addEventListener('click',()=>sRoute('guides'));}}
-for(const node of document.querySelectorAll('[data-view]'))node.addEventListener('click',()=>sLegacy(node.dataset.view));
 document.querySelector('.skip').addEventListener('click',event=>{event.preventDefault();$('main').focus();});
 // A new link opened in a tab that already shows this page changes only the fragment, which does
 // not reload it. Start again with the new key.

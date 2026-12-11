@@ -13,7 +13,6 @@
 
 const DESK_WORDS = {
   lede: 'Read and edit a material. Mark it ready when it is right.',
-  steps: ['Goal and audience', 'Materials and levels', 'Sources and settings'],
   // What each card is called, by the kind of material it holds.
   kinds: { blueprint: 'Plan', document: 'Guide', brief: 'Brief', deck: 'Deck',
     scenario: 'Practice', yoodli: 'Yoodli' },
@@ -4446,7 +4445,7 @@ async function deskDecide(route, sent, pressed, { flush = true, path: at = null 
     if (sent.seen && typeof sent.seen === 'string' && held.materials[sent.name]) {
       sent = { ...sent, seen: held.materials[sent.name].view.seen };
     }
-    if (route === 'level-ready' || route === 'reviewed-ready' || (route === 'draft' && !sent.undo)) {
+    if (route === 'reviewed-ready' || (route === 'draft' && !sent.undo)) {
       sent = { ...sent, seen: { ...sent.seen } };
       // A draft the person chose to mark without opening it is marked as it is now: the
       // version shown on its card, never an older one opened before it changed.
@@ -4464,11 +4463,7 @@ async function deskDecide(route, sent, pressed, { flush = true, path: at = null 
   view.busy = false;
   if (turn !== view.turn) return null;
   const here = view.screen === 'run' && view.path === path;
-  if (answer && route === 'level-ready') {
-    if (answer.stopped) held.said = answer.stopped.said;
-    if (list(answer.marked).length) readyToast(answer, answer.marked);
-    else if (!answer.stopped) toast('Nothing here was waiting to be marked ready.');
-  } else if (answer && route === 'reviewed-ready') {
+  if (answer && route === 'reviewed-ready') {
     // What the runner refused of what was sent (a version changed since): said on the desk.
     const refused = list(answer.left).filter((one) => one.why === 'refused');
     if (refused.length) held.said = refused.map((one) => one.said).join(' ');

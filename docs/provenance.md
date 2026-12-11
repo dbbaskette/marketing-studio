@@ -19,5 +19,5 @@ Marketing Studio's catalog, setup flow, bridge, CLI, bundle builder, and suite
 installer coordinate the native studios. Each native pipeline, its tests, and
 its own launcher remain in its studio directory.
 
-The README header was generated for this project. Its brief is recorded in
-[the asset prompt](assets/header-prompt.md).
+The README banner was made for this project. An earlier generated header image
+and its recorded prompt were removed after the README moved to the banner.

@@ -245,12 +245,11 @@ const SETUP_HIDDEN = 600000;  // how often a tab nobody looks at reads what was 
 const OWN_NAME = 'presentation-studio';
 // The decisions that take a note. `needed` is what the page says when one is missing.
 const view = {
-  token: '', screen: 'home', path: null, decks: null, listing: null, needs: 0,
-  computer: undefined, known: null, sheet: '', opener: '', after: null,
+  token: '', screen: 'home', path: null, decks: null, needs: 0,
+  computer: undefined, known: null, sheet: '', opener: '',
   drawn: '', named: '', pushed: 0, timer: 0, turn: 0, busy: false, checking: false,
   setup: null, form: null, draft: null, run: null, agents: null, looking: false,
-  unlooked: '', sharing: false, steered: '', barred: '', answers: {}, notes: {},
-  nextNotes: {},
+  unlooked: '', sharing: false, steered: '', answers: {},
   // Each agent's models as the runner listed them, by agent, and the choice of a model on
   // the screen: what it is held in, and how it is drawn again once a list comes.
   models: {}, picking: null,
@@ -258,11 +257,6 @@ const view = {
   // this screen holds: each by what it is of, those still to fetch, and what says when one
   // comes into view.
   slide: 0, viewer: null, pictures: new Map(), wanted: [], picturing: 0, watcher: null,
-  // What the person has chosen at the gate of the open deck, before it is sent: whether the
-  // classification is wrong, the outline as edited, the slides marked for changes, another
-  // brand, and the marks at a stop reviewed item by item. Each is kept for its deck and its
-  // gate's round, so a refresh loses nothing.
-  chosen: {},
   // What a team adds: every run and who runs what, what is published, what publishing just
   // answered, and a look for teammates' work and what it brought.
   status: null, shelf: null, issued: null, noticed: {}, looked: false, found: null,
@@ -820,7 +814,6 @@ function open(next) {
   view.run = null;
   view.form = null;
   view.steered = '';
-  view.barred = '';
   view.doomed = null;
   view.leaving = null;
   view.bulk = null;
@@ -3136,34 +3129,6 @@ function theirs(run) {
   return run.mine === false;
 }
 
-// What it is doing now, in one line: the step, its part, how long it has taken and what it
-// has cost. Each is left out where it is not known.
-function nowLine(run) {
-  if (run.state !== 'working' || theirs(run) || queued(run)) return null;
-  const parts = [];
-  const current = list(run.timeline).find((row) => row.state === 'current');
-  if (current) parts.push(current.label);
-  const drawn = run.build_progress && list(run.build_progress.slides).length;
-  if (drawn) parts.push(count(drawn, 'slide drawn', 'slides drawn'));
-  const began = list(run.workers).map((worker) => Date.parse(worker.started_at))
-    .filter((stamp) => !Number.isNaN(stamp));
-  if (began.length) parts.push(lasted((Date.now() - Math.min(...began)) / 1000));
-  const spent = run.spent || {};
-  if (given(spent.dollars) && Number(spent.dollars) >= 0.005) {
-    parts.push(money(spent.dollars) + ' so far');
-  }
-  return parts.length ? make('p', 'now-line', parts.join(' · ')) : null;
-}
-
-// While nothing else changes, the time in the now line still moves.
-function tickNow(run) {
-  const shown = main().querySelector('.now-line');
-  const fresh = nowLine(run);
-  if (shown && fresh && shown.textContent !== fresh.textContent) {
-    shown.textContent = fresh.textContent;
-  }
-}
-
 async function openDeskPreview(run, kind) {
   view.deskPreview = null;
   view.deskPreviewError = '';
@@ -3735,7 +3700,6 @@ async function steer(action, pressed, problem) {
     view.sheet = '';
     drawSheet();
   }
-  view.barred = '';
   paintDeck(false);
   // The control that was pressed may be gone. Focus goes to the one that undoes it, or to
   // the head of the screen, never to nowhere.
@@ -4010,7 +3974,6 @@ async function drawDeck(fresh) {
     view.run = run;
     // Someone is in the middle of deciding: the screen waits until they are done.
     if (!view.busy && !view.sheet && !same) paintDeck(first);
-    else if (same) tickNow(run);
     if (first) later();
   } catch (failure) {
     if (turn !== view.turn) return;
@@ -4247,7 +4210,6 @@ async function settleTeam(kind, problem, pressed) {
       : 'Handed over. Anyone on your team may take it now.');
   }
   drawSheet();
-  view.barred = '';
   paintDeck(false);
   if (!(kind === 'publish' && focusKey('publish'))) {
     window.scrollTo(0, 0);
@@ -5567,52 +5529,6 @@ async function catchUp(compact = false) {
   }
 }
 
-// Marketing Studio names its own address when it opens this studio, so the page can link back
-// to that tab. Only the same scheme and host on another port is accepted.
-function suiteHome(hash, here) {
-  const named = new URLSearchParams(String(hash).replace(/^#/, '')).get('home') || '';
-  const found = /^(https?:)\/\/([^/:?#@\s]+):(\d{1,5})\/?$/.exec(named);
-  return found && found[1] === here.protocol && found[2] === here.hostname && found[3] !== here.port
-    && Number(found[3]) > 0 && Number(found[3]) < 65536
-    ? found[1] + '//' + found[2] + ':' + found[3] : '';
-}
-// Marketing Studio says when it opened this studio in its own tab, as it does on a phone: the
-// way back then stays in this tab, where Marketing Studio still holds its key.
-// The return key stays in a fragment and tab memory, bound to the validated home origin.
-// A phone's network home port can differ from the native server's loopback home port.
-function rememberedSuiteHome(here) {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem('marketing-studio-return') || 'null');
-    if (saved && /^[A-Za-z0-9_-]{8,256}$/.test(saved.token || '')
-        && suiteHome('#home=' + encodeURIComponent(saved.home), here) === saved.home) return saved.home;
-  } catch (failure) {}
-  return '';
-}
-function suiteReturn(home, hash, here) {
-  if (!home || suiteHome('#home=' + encodeURIComponent(home), here) !== home) return '';
-  const offered = suiteHome(hash, here) === home
-    ? new URLSearchParams(String(hash).replace(/^#/, '')).get('homeToken') || '' : '';
-  const valid = value => typeof value === 'string' && /^[A-Za-z0-9_-]{8,256}$/.test(value);
-  let key = valid(offered) ? offered : '';
-  try {
-    const saved = JSON.parse(sessionStorage.getItem('marketing-studio-return') || 'null');
-    if (!key && saved?.home === home && valid(saved.token)) key = saved.token;
-    if (key) sessionStorage.setItem('marketing-studio-return', JSON.stringify({home, token: key}));
-  } catch (failure) {
-    // The current private link still works when tab storage is unavailable.
-  }
-  return home + '/' + (key ? '#token=' + encodeURIComponent(key) : '');
-}
-function suiteBack(hash) {
-  return new URLSearchParams(String(hash).replace(/^#/, '')).get('back') === 'tab';
-}
-// Marketing Studio also names its home page's port on this page when it started this studio, so
-// the way back is found however the page was reached. Marketing Studio shares this page's host.
-function suitePort(port, here) {
-  return /^[1-9][0-9]{0,4}$/.test(String(port || ''))
-    ? suiteHome('#home=' + encodeURIComponent(here.protocol + '//' + here.hostname + ':' + port), here) : '';
-}
-
 // Continue in another studio: Marketing Studio opens this page with `library=<id>@<revision>`
 // in its fragment. It is read once, as the page begins, and checked here again: a Document
 // Library ID and a revision from 1 to 1000, or nothing.
@@ -5714,17 +5630,19 @@ function begin() {
   // The key's fragment is lost when a link changes the address, so the way back is kept for this tab.
   // The port the server names belongs to the Marketing Studio that started it, so it is preferred
   // to one kept from an earlier session.
-  let home = suiteHome(window.location.hash, window.location)
-    || rememberedSuiteHome(window.location) || suitePort(document.body?.dataset?.suitePort, window.location);
+  // The way back itself is the shell kit's (StudioShell.suite); without the kit there is none.
+  const shellSuite = typeof StudioShell !== 'undefined' && StudioShell.suite ? StudioShell.suite : null;
+  let home = shellSuite ? shellSuite.home(window.location.hash, window.location)
+    || shellSuite.remembered(window.location) || shellSuite.port(document.body?.dataset?.suitePort, window.location) : '';
   try {
-    home = home || sessionStorage.getItem('marketing-studio-home') || '';
+    if (shellSuite) home = home || sessionStorage.getItem('marketing-studio-home') || '';
     if (home) sessionStorage.setItem('marketing-studio-home', home);
   } catch (failure) {
     // No tab storage: the address in this link is still used.
   }
   if (suite && home) {
-    suite.href = suiteReturn(home, window.location.hash, window.location);
-    let back = suiteBack(window.location.hash);
+    suite.href = shellSuite.returnTo(home, window.location.hash, window.location);
+    let back = shellSuite.back(window.location.hash);
     try {
       back = back || sessionStorage.getItem('marketing-studio-back') === 'tab';
       if (back) sessionStorage.setItem('marketing-studio-back', 'tab');
@@ -5814,7 +5732,7 @@ function deskParts() {
     // server names it by, and `mark` changes when a newer one is drawn.
     picture: (image, alt, mark) => pictureAt(pictureOf(view.path, image), alt, mark),
     pictureAt, pictureOf, sheetTitle, openSheet, closeSheet, drawSheet, paintDeck, steer,
-    askDelete, downloadDeck, theirs, theirsPart, noticePart, problemPart,
+    askDelete, downloadDeck, openDeskPreview, theirs, theirsPart, noticePart, problemPart,
     questionPart,
     findingItems, routeWords, nameOf, googleReady, createStep, chooseRoute, paintNew,
     paintAgents, readAgents, readModels, researchFromField, researchSummary, researchFromOf,

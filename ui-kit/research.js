@@ -928,7 +928,6 @@ const StudioResearch = (() => {
     }
     const timing = hooks.timing || state.timing;
     if (timing) {
-      const duration = value => { const seconds = Math.max(0, Math.round(value)); if (seconds < 60) return seconds + (seconds === 1 ? ' second' : ' seconds'); const minutes = Math.round(seconds / 60); return minutes + (minutes === 1 ? ' minute' : ' minutes'); };
       const elapsed = timing.elapsed_seconds, active = timing.active_wall_seconds ?? timing.active_seconds;
       add(box, make('p', 'quiet research-timing', [elapsed != null ? duration(elapsed) + ' elapsed' : '', active != null ? duration(active) + ' actively working' : 'Active time awaiting terminal confirmation'].filter(Boolean).join(' · ')));
       const details = make('details', 'research-options'); details.dataset.key = 'research-timing';

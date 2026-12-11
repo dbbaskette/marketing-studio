@@ -42,6 +42,9 @@ ALLOWED = {
     'docs/archive/superpowers/plans/2026-10-22-phase-3-research-stop.md':
         'quotes, as an instruction, a link written for a Blog Studio module '
         '(blog-legacy-research.md beside blog-deep-research.md); it was never a link from this plan',
+    'docs/archive/superpowers/specs/2026-10-16-unified-settings-design.md':
+        'links the interactive settings preview it proposed; that prototype was removed as '
+        'unused (GitHub issue #568) and the archived design is kept as it was written',
 }
 
 # Placeholder targets in examples (`url`, `[N]`, `path`) all sit in fenced or inline code,

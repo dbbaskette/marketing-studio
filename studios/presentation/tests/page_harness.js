@@ -968,10 +968,16 @@ async function app(file) {
     querySelectorAll: (selector) => document.querySelectorAll(selector),
     documentElement: { style: {} }, readyState: 'loading', addEventListener() {} },
   navigator: { platform: '' }, location: { hash: '', protocol: '', hostname: '', port: '' },
-  sessionStorage: { getItem: () => null, setItem() {} }, URLSearchParams });
+  // The kit's way back (StudioShell.suite) keeps its key in this page's own tab memory; a
+  // page with none has none here either, as in a browser that refuses it.
+  get sessionStorage() {
+    if (window.sessionStorage) return window.sessionStorage;
+    throw new ReferenceError('sessionStorage is not defined');
+  },
+  URLSearchParams });
   vm.runInContext(fs.readFileSync(path.join(PAGE, '..', 'studio_core', 'deck_web', 'shell.js'), 'utf8')
     + '\nthis.StudioShell = StudioShell;', kit, { filename: 'shell.js' });
-  window.StudioShell = { parts: kit.StudioShell.parts, connect() {}, commands() {} };
+  window.StudioShell = { parts: kit.StudioShell.parts, suite: kit.StudioShell.suite, connect() {}, commands() {} };
   // The rest of the shell kit is the shared core's too, checked on its own by the repository's
   // tests/shell_page_check.js. A plan with {shell: true} stands it in, as Training Studio's
   // harness does: it keeps the lists the page hands Search and jump, for a {command: a title}
@@ -987,6 +993,7 @@ async function app(file) {
     };
     window.StudioShell = {
       parts: kit.StudioShell.parts,
+      suite: kit.StudioShell.suite,
       connect() {},
       commands(provide) { if (typeof provide === 'function') commandLists.push(provide); },
       track: () => part('ol', 'track'),

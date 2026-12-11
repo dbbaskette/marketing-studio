@@ -32,7 +32,6 @@ What a caller needs to know
 """
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from studio_core import deck_direction

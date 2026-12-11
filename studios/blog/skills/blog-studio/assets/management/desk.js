@@ -14,7 +14,6 @@ const DESK_SAVE_WAIT=Drafting.SAVE_WAIT,DESK_POLL=Drafting.POLL,DESK_DIFF_LIMIT=
 // (ui-kit/drafting.js).
 function deskWords(text){return Drafting.words(text);}
 function diffWords(before,after){return Drafting.diffWords(before,after);}
-function deskCompare(before,after){return DESK_KIT.compare(before,after);}
 function deskAge(at){return Drafting.age(at);}
 function deskPartName(view,part){if(part==='title')return 'the title';if(part==='opening')return 'the opening';if(part==='sections')return 'every section';const found=(view.sections||[]).find(section=>section.id===part);return found?'“'+deskHeading(found.heading)+'”':'a section';}
 function deskTextOf(view,part){if(part==='title'||part==='opening')return view[part]||'';return (view.sections||[]).find(section=>section.id===part)?.text||'';}
@@ -701,11 +700,7 @@ function sDeskHasText(view){return !!view.opening||(view.sections||[]).some(sect
 function sDeskHasReview(view){return !!(view.review||view.finishing?.copyedit||view.jobs?.some(job=>job.kind==='finish-copyedit'));}
 
 // A start under way: nothing is needed from the person; the draft opens on its own.
-function sDeskElapsed(start){return DESK_KIT.elapsed(start);}
-function sDeskSpent(start){return DESK_KIT.spent(start);}
-function sDeskClock(start){return DESK_KIT.clock(start);}
 // About how long is left, from recent runs of each step here; an overrun step says so.
-function sDeskEstimate(start,what){return DESK_KIT.estimate(start,what);}
 function sDeskProgress(held){
   const view=held.view,start=view.start,p=DESK_KIT.progress(held,start.open==='outline'?'The outline':'The draft');
   // Driven on another computer, or by nobody: the start says so, and offers to take it.
@@ -1296,13 +1291,10 @@ function sDeskAside(held){
 }
 
 // Saving as you type: one second after the last keystroke, against the revision last seen.
-function sDeskTyped(held,part,text){return DESK_KIT.typed(held,part,text);}
-function sDeskSave(held,part){return DESK_KIT.save(held,part);}
 // After a save: an image pasted as data is kept beside the text, so its card shows the reference instead.
 async function sDeskSaved(held,part,text){if(/data:image\//i.test(text)&&!held.pending[part]&&held.cards?.[part]&&sDeskCurrent(held)){const card=sDeskPart(held,part);held.cards[part].replaceWith(card);held.cards[part]=card;await sDeskImagesLoad(held);}}
 // Review mode's paragraph editor saves first, then every part typing left waiting.
 function sDeskFlush(held){return DESK_KIT.flush(held);}
-function sDeskCounts(held){return DESK_KIT.counts(held);}
 function sDeskStale(held){return DESK_KIT.stale(held);}
 
 // Leaving the desk, or hiding its tab, shares the edits typing kept on this computer.
@@ -1314,9 +1306,7 @@ function sDeskJob(held,button,route,data,done){return DESK_KIT.job(held,button,r
 function sDeskWatch(held){return DESK_KIT.watch(held);}
 
 // A small bar for the selected passage: Rephrase, Shorten, Expand, Fix and Ask….
-function sDeskSelected(held,part,input){return DESK_KIT.selected(held,part,input);}
 function sDeskSelectionBar(held){return DESK_KIT.selectionBar(held);}
-function sDeskBarContent(held){return DESK_KIT.barContent(held);}
 
 // History: each kept version with its words compared to the current text, and Restore.
 // A version from before a first pass divided the draft brings the draft back as it was.
@@ -1508,8 +1498,6 @@ function sDeskPanelShow(held){return DESK_KIT.panelShow(held);}
 // A redraw the person did not ask for waits while they use a control in the panel, and
 // happens as soon as focus leaves it.
 function sDeskPanelSync(held,force=false){return DESK_KIT.panelSync(held,force);}
-function sDeskToolList(held){return DESK_KIT.toolList(held);}
-function sDeskToolView(held,key){return DESK_KIT.toolView(held,key);}
 // Apply a voice: the voice guide to rewrite in, read when the tool opens.
 function sDeskVoiceOptions(held,f){
   const parts=[];
@@ -1547,8 +1535,6 @@ function sDeskHumanizeView(held){
 }
 // Before and after side by side: struck words only before, marked words only after.
 function deskSides(before,after){return DESK_KIT.sides(before,after);}
-function sDeskProposal(held,set,item,key){return DESK_KIT.proposal(held,set,item,key);}
-function sDeskApply(held,set,items,button){return DESK_KIT.apply(held,set,items,button);}
 function sDeskSkip(held,set,ids,button){return DESK_KIT.skip(held,set,ids,button);}
 // The kit's wording for what an accept did, and why a retired suggestion no longer fits:
 // Review mode says them too.
@@ -1557,12 +1543,9 @@ function reviewNoLonger(item){return DESK_KIT.noLonger(item);}
 // Feedback: comments shown in the panel and in their section cards, each a note in one click.
 function sDeskCommentKey(view,part){return DESK_KIT.commentKey(view,part);}
 function sDeskComments(held,part){return DESK_KIT.comments(held,part);}
-function sDeskComment(held,set,item,inPanel){return DESK_KIT.comment(held,set,item,inPanel);}
 function sDeskToNote(held,item){return DESK_KIT.toNote(held,item);}
 // Quick check (proofread): in place, at once; Fix rewrites only the sentence a finding is in.
 function sDeskProofread(held,button){return DESK_KIT.proofread(held,button);}
-function sDeskProofView(held){return DESK_KIT.proofView(held);}
-function sDeskFinding(held,finding){return DESK_KIT.finding(held,finding);}
 // Before publishing: the pre-publish check, Repurpose into new blogs, and Google suggestions,
 // each reading the desk's latest text.
 function sDeskPublishView(held){

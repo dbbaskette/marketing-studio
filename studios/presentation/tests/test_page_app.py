@@ -14,6 +14,7 @@ from runner import page
 
 PAGE = helpers.SCRIPTS / 'desk'
 DESK_BASE = Path(__file__).resolve().parents[3] / 'core' / 'studio_core' / 'deck_web' / 'desk-base.js'
+SHELL = DESK_BASE.parent / 'shell.js'
 FORBIDDEN_WORDS = re.compile(r'\b(artifacts?|stale|lineage)\b', re.IGNORECASE)
 TRAINING_WORDS = re.compile(r'\btrainings?\b', re.IGNORECASE)
 SVG = 'http://www.w3.org/2000/svg'
@@ -56,11 +57,15 @@ class ApiTests(unittest.TestCase):
         for elsewhere in ('XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon', 'import(',
                           'localStorage', 'document.cookie'):
             self.assertNotIn(elsewhere, self.script)
-        # The one thing kept in the tab is the way back to Marketing Studio.
+        # The one thing kept in the tab is the way back to Marketing Studio: the page keeps the
+        # home it had and the same-tab choice, and the shell kit's way back (StudioShell.suite)
+        # keeps the home's key.
         stored = re.findall(r"sessionStorage\.(\w+)\('([\w-]+)'", self.script)
-        self.assertEqual({key for _, key in stored},
-                         {'marketing-studio-home', 'marketing-studio-back', 'marketing-studio-return'})
+        self.assertEqual({key for _, key in stored}, {'marketing-studio-home', 'marketing-studio-back'})
         self.assertTrue(all(operation in ('getItem', 'setItem') for operation, _ in stored))
+        kit = re.findall(r"sessionStorage\.(\w+)\('([\w-]+)'", SHELL.read_text(encoding='utf-8'))
+        self.assertEqual({key for _, key in kit}, {'marketing-studio-return'})
+        self.assertTrue(all(operation in ('getItem', 'setItem') for operation, _ in kit))
 
     def test_slide_feedback_names_the_slide_so_a_late_note_is_kept_for_the_deck_review(self):
         self.assertRegex(self.script, r"send\('build-feedback', \{path, ref: one\.ref, note, "
@@ -99,21 +104,22 @@ class LinkTests(unittest.TestCase):
         script = read('app.js')
         # Navigation also opens the fixed local setup page, keeping its token in the
         # fragment, and the Marketing Studio tab that opened this page. That address passes
-        # suiteHome, which takes only this host on another port. External links still come
-        # only from the server or a downloaded deck.
+        # the shell kit's StudioShell.suite, which takes only this host on another port.
+        # External links still come only from the server or a downloaded deck.
         targets = re.findall(r'\.href = ([^;]+);', script)
         # The start form has no such link: where a deck stops is chosen on it.
         # Continue in another studio links only to what the shell's continueLink gives: the
         # Marketing Studio home that opened this page, on this host (#514).
         self.assertEqual(sorted(targets), sorted(['address', 'held', 'link',
-                         'suiteReturn(home, window.location.hash, window.location)', 'settingsAddress()']))
+                         'shellSuite.returnTo(home, window.location.hash, window.location)', 'settingsAddress()']))
         onward = script[script.index('function continueAction('):]
         onward = onward[:onward.index('\n}\n')]
         self.assertIn('StudioShell.continueLink(doc) : null;', onward)
         self.assertIn('if (!link) return null;', onward)
         self.assertIn("return '/onboarding/#token=' + view.token;", script)
-        self.assertIn('let home = suiteHome(window.location.hash, window.location)\n'
-                      '    || rememberedSuiteHome(window.location) || suitePort(document.body?.dataset?.suitePort, window.location);', script)
+        self.assertIn("const shellSuite = typeof StudioShell !== 'undefined' && StudioShell.suite ? StudioShell.suite : null;\n"
+                      '  let home = shellSuite ? shellSuite.home(window.location.hash, window.location)\n'
+                      "    || shellSuite.remembered(window.location) || shellSuite.port(document.body?.dataset?.suitePort, window.location) : '';", script)
         out = script[script.index('function outLink('):]
         out = out[:out.index('\n}\n')]
         self.assertIn("WEB_LINK.test(String(address || ''))", out)

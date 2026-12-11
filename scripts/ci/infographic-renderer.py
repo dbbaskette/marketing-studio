@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Explicit CI-only provisioning of the checksum-pinned renderer, never a test side effect."""
 import argparse
-import json
 from pathlib import Path
 import sys
 

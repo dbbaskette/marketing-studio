@@ -814,7 +814,8 @@ async function app(file) {
       removeItem: key => { delete plan.session[key]; },
     } } : {}),
     Notification,
-    location: { hash: plan.hash === undefined ? '#token=the-test-key' : plan.hash,
+    // A plan with {at: {protocol, hostname, port}} says where the page was served from.
+    location: { ...(plan.at || {}), hash: plan.hash === undefined ? '#token=the-test-key' : plan.hash,
       reload() { report.reloads += 1; } },
     history: {
       state: plan.state || null,
@@ -937,10 +938,16 @@ async function app(file) {
     querySelectorAll: (selector) => document.querySelectorAll(selector),
     documentElement: { style: {} }, readyState: 'loading', addEventListener() {} },
   navigator: { platform: '' }, location: { hash: '', protocol: '', hostname: '', port: '' },
-  sessionStorage: { getItem: () => null, setItem() {} }, URLSearchParams });
+  // The kit's way back (StudioShell.suite) keeps its key in this page's own tab memory; a
+  // page with none has none here either, as in a browser that refuses it.
+  get sessionStorage() {
+    if (window.sessionStorage) return window.sessionStorage;
+    throw new ReferenceError('sessionStorage is not defined');
+  },
+  URLSearchParams });
   vm.runInContext(fs.readFileSync(path.join(PAGE, '..', 'studio_core', 'deck_web', 'shell.js'), 'utf8')
     + '\nthis.StudioShell = StudioShell;', kit, { filename: 'shell.js' });
-  window.StudioShell = { parts: kit.StudioShell.parts, connect() {}, commands() {} };
+  window.StudioShell = { parts: kit.StudioShell.parts, suite: kit.StudioShell.suite, connect() {}, commands() {} };
   // The rest of the shell kit is the shared core's too, checked on its own by the repository's
   // tests/shell_page_check.js. A plan with {shell: true} stands it in: it keeps the lists the
   // page hands Search and jump, for a {command: a title} step to choose from, and the report
@@ -957,6 +964,7 @@ async function app(file) {
     };
     window.StudioShell = {
       parts: kit.StudioShell.parts,
+      suite: kit.StudioShell.suite,
       connect() {},
       // Continue in another studio: Marketing Studio's link when a plan names its home
       // (`continueHome`), as the shell gives it when Marketing Studio opened the page; else null.
@@ -1154,6 +1162,10 @@ async function app(file) {
     report.shell = shellAsked.map((one) => one[0] === 'arc'
       ? ['arc', one[1], { ...one[2], live: one[3].dataset.live }] : one);
   }
+  // The way back to Marketing Studio as the page left it: shown or not, and where it goes.
+  const wayBack = document.getElementById('go-suite');
+  report.wayBack = wayBack ? { hidden: Boolean(wayBack.hidden), href: wayBack.href || wayBack.getAttribute('href'),
+    target: wayBack.getAttribute('target') } : null;
   console.log(JSON.stringify({ ...report, snapshots: shots }));
 }
 

@@ -254,9 +254,10 @@ class _Agent:
         for name in ('stand', 'tmp'):
             (folder / name).mkdir(parents=True, exist_ok=True)
         reader, events = self.reader(), folder / 'events.jsonl'
-        said: list[str] = []
+        last: str | None = None
 
         def each(line: bytes) -> None:
+            nonlocal last
             kept.write(line)
             kept.flush()
             try:
@@ -264,9 +265,9 @@ class _Agent:
             except ValueError:
                 return
             for text in reader.feed(event) if isinstance(event, dict) else ():
-                if activity and text != (said[-1] if said else None):
+                if activity and text != last:
                     activity(text)
-                said.append(text)
+                last = text
 
         started = time.monotonic()
         with open(events, 'wb') as kept:
