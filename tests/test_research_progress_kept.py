@@ -246,6 +246,72 @@ class KeptWalkTests(unittest.TestCase):
         self.assertEqual(self.collection()['generation'], 2)
         self.assertEqual(len([item for item in self.done() if item[0] == 'area']), 4, 'every area is gathered for the new request')
 
+    def stop_on_the_third_area(self):
+        self.change = None
+        self.stop_at = lambda phase, execution, done: done[0] == 'area' and len(
+            [item for item in self.done_so_far() if item[0] == 'area']) == 3
+
+    def test_a_request_edged_with_a_byte_order_mark_goes_on_without_gathering_again(self):
+        # Harness Research trims as JavaScript does, a byte order mark too: the request it
+        # keeps is still this one, and going on uses what it accepted.
+        self.task['planning_questions'][3]['question'] = '\ufeffSynthetic question 3\ufeff'
+        self.stop_on_the_third_area()
+        with self.assertRaises(InterruptedError):
+            self.run_units(limit=1)
+        self.cancel.clear()
+        self.stop_at, self.resumed_at = None, len(self.events)
+        facts, _ = self.run_units(restart_stopped=True, limit=1)
+        self.assertTrue(facts['review']['accepted'])
+        self.assertEqual(self.collection()['generation'], 1, 'the same collection went on')
+        self.assertEqual(len([item for item in self.done() if item[0] == 'area']), 2, 'only the unfinished areas')
+
+    def test_a_pause_that_fails_keeps_the_evidence_and_still_stops(self):
+        # A failure other than changed inputs (here a lock not released in time) leaves the
+        # collection as it is: never stopped, nothing gathered again.
+        real = self.workflow.command
+        failure = TimeoutError('Synthetic: the research lock was not released in time.')
+        def command(root, group, action, value=None, **flags):
+            if (group, action) == ('collection', 'pause'):
+                raise failure
+            return real(root, group, action, value, **flags)
+        self.stop_on_the_third_area()
+        with mock.patch.object(self.workflow, 'command', command), self.assertRaises(InterruptedError) as raised:
+            self.run_units(limit=1)
+        self.assertIs(raised.exception.__cause__, failure, 'the stop names its cause')
+        ended = self.states[-1]['ended_in']
+        self.assertEqual((ended['part'], ended['how']), ('research', 'stopped'))
+        self.assertNotIn('regathers', ended)
+        self.assertEqual(ended['said'], 'Research stopped. Kept: 2 of 4 research areas.')
+        self.assertEqual(self.collection()['status'], 'active')
+        self.cancel.clear()
+        self.stop_at, self.resumed_at = None, len(self.events)
+        facts, _ = self.run_units(restart_stopped=True, limit=1)
+        self.assertTrue(facts['review']['accepted'])
+        self.assertEqual(self.collection()['generation'], 1)
+        self.assertEqual(len([item for item in self.done() if item[0] == 'area']), 2, 'only the unfinished areas')
+
+    def test_an_unconfirmed_attempt_is_said_before_a_changed_request_begins_again(self):
+        self.stop_on_the_third_area()
+        with self.assertRaises(InterruptedError):
+            self.run_units(limit=1)
+        case = self.case()
+        # An attempt whose end was never confirmed, as a lost transport leaves it.
+        path = case / '.harness-research/collection.json'
+        state = json.loads(path.read_text())
+        state['workstreams'][-1]['attempts'].append({'number': 9, 'investigator': 'investigator-synthetic',
+            'invocation': 'research-invocation-synthetic', 'status': 'running',
+            'started_at': '2026-12-11T00:00:00.000Z', 'receipts': []})
+        path.write_text(json.dumps(state))
+        self.cancel.clear()
+        self.stop_at = None
+        self.task['planning_questions'][3]['question'] = 'Synthetic question 3, asked another way'
+        with mock.patch.object(research_run.session, 'case_basis', return_value=case.parent.name), \
+                self.assertRaises(ValueError) as raised:
+            self.run_units(restart_stopped=True, limit=1)
+        self.assertEqual(str(raised.exception), 'An earlier research invocation has no confirmed terminal '
+                         'observation. Confirm it ended before retrying; saved evidence is kept.')
+        self.assertEqual(json.loads(path.read_text())['generation'], 1, 'nothing was begun again')
+
     def done_so_far(self):
         return [event[1] for event in self.events if event[0] == 'do']
 
@@ -382,6 +448,48 @@ class ChangedOriginalTests(unittest.TestCase):
         self.assertFalse([row for row in last['streams'] if row['status'] == 'kept'])
 
 
+@unittest.skipUnless(RUNTIME, 'Pinned helper required.')
+class ChangedSourceStopTests(unittest.TestCase):
+    setUp = session_cases.SessionTests.setUp
+    invoke = session_cases.SessionTests.invoke
+
+    def test_a_stop_after_a_selected_source_changed_says_the_evidence_is_gathered_again(self):
+        # The collection cannot be paused once its supplied bytes no longer check out: it
+        # is stopped, and the run and the card say going on gathers the evidence again.
+        from studio_core import research_session
+        self.task['source_mode'] = 'selected'
+        self.barrier = None
+        cancel = threading.Event()
+        original = self.invoke
+        def change(phase, guidance, payload, offered, fetch):
+            result = original(phase, guidance, payload, offered, fetch)
+            if phase == 'investigate' and not cancel.is_set():
+                case = research_session.case_for(self.root)
+                state = json.loads((case / '.harness-research/collection.json').read_text())
+                for supplied in state['request']['supplied_sources']:
+                    if supplied.get('file'):
+                        with open(case / supplied['file'], 'ab') as kept:
+                            kept.write(b'Changed outside a decision')
+                cancel.set()   # and the person presses Stop
+            return result
+        self.invoke = change
+        sources = [{'file': 'sources/notes.txt', 'text': session_cases.TEXT, 'origin': 'Supplied notes',
+                    'title': 'Notes', 'original_path': self.capture, 'permission': 'selected'}]
+        with self.assertRaises(InterruptedError) as raised:
+            self.workflow.run(self.root, self.task, self.invoke, sources, progress=self.states.append,
+                              cancelled=cancel.is_set, limit=1)
+        last = self.states[-1]
+        ended = last['ended_in']
+        self.assertEqual((ended['how'], ended.get('regathers')), ('stopped', True))
+        self.assertEqual(ended['said'], 'Research stopped. Going on gathers the evidence again; your sources are kept.')
+        self.assertEqual(ended['next'], 'Next: go on when you are ready; the research starts again from your sources.')
+        self.assertEqual(str(raised.exception), ended['said'])
+        self.assertEqual(transport.describe(last), ended['said'], 'the card says the same sentence')
+        self.assertFalse([row for row in last['streams'] if row['status'] == 'kept'])
+        state = json.loads((research_session.case_for(self.root) / '.harness-research/collection.json').read_text())
+        self.assertEqual(state['status'], 'stopped')
+
+
 class ListingTests(unittest.TestCase):
     def test_a_listing_before_the_corrected_dossier_is_planned_calls_nothing_kept(self):
         run = object.__new__(research_run.Run)
@@ -416,33 +524,69 @@ class StopHoldsTests(unittest.TestCase):
         self.assertEqual([call.args[1:3] for call in run.workflow.command.call_args_list], [('collection', 'pause')])
         self.assertFalse(run.collection_stopped)
 
-    def test_a_collection_that_cannot_be_paused_is_stopped_and_said_to_gather_again(self):
+    def test_a_collection_whose_inputs_changed_is_stopped_and_said_to_gather_again(self):
         def command(case, group, action, value=None):
             if action == 'pause':
-                raise ValueError('Collection input fingerprint changed; invalidate collection before reuse.')
+                raise ValueError('Supplied source bytes changed; invalidate collection before reuse.')
             return {'status': 'stopped'}
         run = self.run_with(command)
-        run.hold()
+        self.assertIsNone(run.hold())
         self.assertEqual([call.args[2] for call in run.workflow.command.call_args_list], ['pause', 'stop'])
         self.assertTrue(run.collection_stopped)
 
+    def test_every_refusal_for_changed_inputs_stops_the_collection(self):
+        for said in ('Collection input fingerprint changed; invalidate collection before reuse.',
+                     'Asset input snapshot changed; re-intake from the source before reuse.',
+                     'Asset intake fingerprint changed; preserve and inspect it.'):
+            def command(case, group, action, value=None, said=said):
+                if action == 'pause':
+                    raise ValueError(said)
+                return {'status': 'stopped'}
+            run = self.run_with(command)
+            self.assertIsNone(run.hold())
+            self.assertTrue(run.collection_stopped, said)
+
+    def test_any_other_pause_failure_leaves_the_collection_as_it_is(self):
+        failure = TimeoutError('Synthetic: the research lock was not released in time.')
+        def command(case, group, action, value=None):
+            raise failure
+        run = self.run_with(command)
+        self.assertIs(run.hold(), failure, 'the failure is returned for the stop to name, never raised')
+        self.assertEqual([call.args[2] for call in run.workflow.command.call_args_list], ['pause'], 'never stopped')
+        self.assertFalse(run.collection_stopped)
+
+    def test_a_stop_that_fails_too_is_returned_not_raised(self):
+        failure = OSError('Synthetic: the helper could not be started.')
+        def command(case, group, action, value=None):
+            if action == 'pause':
+                raise ValueError('Collection input fingerprint changed; invalidate collection before reuse.')
+            raise failure
+        run = self.run_with(command)
+        self.assertIs(run.hold(), failure)
+        self.assertFalse(run.collection_stopped)
+
     def test_the_same_request_is_known_as_harness_research_keeps_it(self):
-        import tempfile
+        run = object.__new__(research_run.Run)
+        task = {'topic': '\ufeffTopic', 'audience': 'Readers\u00a0', 'purpose': '', 'scope': 'Scope \u2028', 'source_mode': 'public'}
+        run.request = {'schema': 1, **task, 'execution_mode': 'parallel', 'max_investigators': 3,
+                       'workstreams': [{'id': 'area1', 'questions': ['\ufeffWhy? ']}]}
+        # As collection.mjs keeps it: trimmed as JavaScript trims, an empty purpose its default.
+        saved = {**run.request, 'topic': 'Topic', 'audience': 'Readers', 'purpose': research_run.DEFAULT_PURPOSE,
+                 'scope': 'Scope', 'max_investigators': 1, 'execution_mode': 'sequential',
+                 'workstreams': [{'id': 'area1', 'questions': ['Why?']}]}
+        self.assertTrue(run.same_request(saved), 'trimmed text, the default purpose and fewer workers ask the same')
+        self.assertFalse(run.same_request({**saved, 'workstreams': [{'id': 'area1', 'questions': ['How?']}]}))
+        self.assertFalse(run.same_request({**saved, 'scope': 'Another scope'}))
+        self.assertFalse(run.same_request({**saved, 'purpose': 'An explicit purpose'}),
+                         'an empty purpose now is not the explicit purpose the evidence was gathered for')
+        run.request['purpose'] = ' An explicit purpose\ufeff'
+        self.assertTrue(run.same_request({**saved, 'purpose': 'An explicit purpose'}))
+
+    @unittest.skipUnless(RUNTIME, 'Pinned helper required.')
+    def test_the_default_purpose_is_the_helpers(self):
         from pathlib import Path
-        with tempfile.TemporaryDirectory() as folder:
-            run = object.__new__(research_run.Run)
-            run.state_file = Path(folder) / 'collection.json'
-            task = {'topic': 'Topic', 'audience': 'Readers', 'purpose': '', 'scope': 'Scope ', 'source_mode': 'public'}
-            run.request = {'schema': 1, **task, 'execution_mode': 'parallel', 'max_investigators': 3,
-                           'workstreams': [{'id': 'area1', 'questions': ['Why? ']}]}
-            saved = {**run.request, 'purpose': 'Default purpose', 'scope': 'Scope', 'max_investigators': 1,
-                     'execution_mode': 'sequential', 'workstreams': [{'id': 'area1', 'questions': ['Why?']}]}
-            run.state_file.write_text(json.dumps({'request': saved}))
-            self.assertTrue(run.same_request(), 'trimmed text, a default purpose and fewer workers ask the same')
-            run.state_file.write_text(json.dumps({'request': {**saved, 'workstreams': [{'id': 'area1', 'questions': ['How?']}]}}))
-            self.assertFalse(run.same_request())
-            run.state_file.write_text(json.dumps({'request': {**saved, 'scope': 'Another scope'}}))
-            self.assertFalse(run.same_request())
+        model = (Path(RUNTIME) / 'scripts/lib/synthesis-model.mjs').read_text()
+        self.assertIn(f"export const DEFAULT_PURPOSE = '{research_run.DEFAULT_PURPOSE}';", model)
 
 
 class WordsTests(unittest.TestCase):
