@@ -6,7 +6,24 @@
 // own helpers (open).
 (() => {
   const $ = selector => document.querySelector(selector);
-  let ctx = null, key = null, timer = null, pictures = [], listed = null, pending = null, pictureEpoch = 0, lastBasis = null, waiting = false;
+  let ctx = null, key = null, timer = null, pictures = [], listed = null, pending = null, pictureEpoch = 0, lastBasis = null;
+  // A hidden tab asks nothing: each poll waits for the page to be shown (one wait each, which
+  // leave() lets go) and then reads at once. A failed read is said once and tried again, each
+  // wait twice the last up to POLL_MOST; the first answer puts it back to the usual beat (#564).
+  const POLL = 1500, POLL_MOST = 30000, waits = new Map(), failures = {work: 0, rebrand: 0};
+  function later(name) { return Math.min(POLL_MOST, POLL * 2 ** failures[name]); }
+  function whenShown(name, run) {
+    const held = waits.get(name);
+    if (held) { held.run = run; return; }   // the newest asker is run, still one wait
+    const wait = {run, back: () => { if (document.hidden) return; document.removeEventListener('visibilitychange', wait.back); waits.delete(name); wait.run(); }};
+    waits.set(name, wait);
+    document.addEventListener('visibilitychange', wait.back);
+  }
+  function stopWaiting() {
+    for (const wait of waits.values()) document.removeEventListener('visibilitychange', wait.back);
+    waits.clear(); failures.work = 0; failures.rebrand = 0;
+  }
+  function failed(name, error) { if (!failures[name]++) ctx.problem(error); }
   const words = {brand: 'brand pack', library: 'icon library'};
 
   function el(tag, text, className, attributes = {}) {
@@ -189,14 +206,23 @@
     const job = state.job;
     if (job) node.append(...rebrandJob(job));
     if (!job || job.state !== 'running') node.append(...rebrandForm(state, Boolean(job)));
-    if (job?.state === 'running') rebrandTimer = setTimeout(() => refreshRebrand(node), 1500);
+    if (job?.state === 'running') rebrandTimer = setTimeout(() => refreshRebrand(node), POLL);
     return node;
   }
   async function refreshRebrand(node) {
     if (key || !ctx.here() || !node.isConnected) return;
-    if (document.hidden) { rebrandTimer = setTimeout(() => refreshRebrand(node), 1500); return; }
-    try { swap(node, rebrandCard(await ctx.api('brand-rebrand', {}))); }
-    catch (error) { ctx.problem(error); }
+    if (document.hidden) { whenShown('rebrand', () => refreshRebrand(node)); return; }
+    let state;
+    try { state = await ctx.api('brand-rebrand', {}); }
+    catch (error) {
+      if (key || !ctx.here() || !node.isConnected) return;
+      failed('rebrand', error);
+      clearTimeout(rebrandTimer); rebrandTimer = setTimeout(() => refreshRebrand(node), later('rebrand'));
+      return;
+    }
+    failures.rebrand = 0;
+    if (key || !ctx.here() || !node.isConnected) return;
+    try { swap(node, rebrandCard(state)); } catch (error) { ctx.problem(error); }
   }
   function rebrandJob(job) {
     const shown = [];
@@ -405,6 +431,7 @@
 
   // --- one working copy ----------------------------------------------------------------
   async function openWork(which, given) {
+    if (key !== which) failures.work = 0;   // another brand's failures are not this one's
     key = which; forget();
     const work = given || await ctx.api('brand-work', {key});
     if (key !== which || !ctx.here()) return;
@@ -430,7 +457,7 @@
         const save = body().querySelector('.brand-save');
         if (save) swap(save, saveCard(work));
       }
-      if (work.task?.state === 'running') timer = setTimeout(() => refresh(work.key), 1500);
+      if (work.task?.state === 'running') timer = setTimeout(() => refresh(work.key), POLL);
       return;
     }
     delete body().dataset.said;
@@ -487,7 +514,7 @@
     if (!focus && !sameWork) focus = heading;
     focus?.focus({preventScroll: true});
     window.scrollTo(0, scroll);
-    if (work.task?.state === 'running') timer = setTimeout(() => refresh(work.key), 1500);
+    if (work.task?.state === 'running') timer = setTimeout(() => refresh(work.key), POLL);
   }
   // `old` gives way to `next`, which keeps each disclosure open or shut (by its key or summary), how
   // far its lists were scrolled, and the focused button (by its action).
@@ -507,14 +534,18 @@
   // A hidden tab asks nothing: the working copy is read again as soon as it is shown.
   async function refresh(which) {
     if (key !== which || !ctx.here()) return;
-    if (document.hidden) {
-      if (waiting) return;
-      waiting = true;
-      const back = () => { if (document.hidden) return; document.removeEventListener('visibilitychange', back); waiting = false; refresh(which); };
-      document.addEventListener('visibilitychange', back);
+    if (document.hidden) { whenShown('work', () => refresh(which)); return; }
+    let work;
+    try { work = await ctx.api('brand-work', {key: which}); }
+    catch (error) {
+      if (key !== which || !ctx.here()) return;
+      failed('work', error);
+      clearTimeout(timer); timer = setTimeout(() => refresh(which), later('work'));
       return;
     }
-    try { render(await ctx.api('brand-work', {key: which})); } catch (error) { ctx.problem(error); }
+    failures.work = 0;
+    if (key !== which || !ctx.here()) return;
+    try { render(work); } catch (error) { ctx.problem(error); }
   }
   function taskCard(work) {
     const task = work.task;
@@ -943,6 +974,6 @@
       again.catch(error => { ctx.problem(error); if (key) { key = null; showList().catch(() => {}); } });
     },
     hasUnsaved,
-    leave() { clearTimeout(timer); clearTimeout(rebrandTimer); forget(); lastBasis = null; },
+    leave() { clearTimeout(timer); clearTimeout(rebrandTimer); stopWaiting(); forget(); lastBasis = null; },
   };
 })();

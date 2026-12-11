@@ -5,6 +5,7 @@ cannot be opened. Classes built on PageCase ask the same questions without a soc
 rules for decisions are tested everywhere.
 """
 import base64
+import copy
 import hashlib
 import json
 import os
@@ -3323,6 +3324,68 @@ class RunnerScreenTests(ScriptedPage, PageCase):
                          ['/api/setup', '/api/trainings', '/api/run'])
         self.assertIn('Needs you', shots['back']['text'])
 
+    def test_a_hidden_tab_with_nothing_at_work_asks_nothing_until_it_is_shown(self):
+        """Issue 564: with no training at work, a tab nobody looks at reads neither what has
+        changed nor the list; shown again, it reads once, at once."""
+        self.started()
+        signal = ok({'revision': 'one', 'complete': True, 'cached': False, 'active': False})
+        # Last touched long ago: nothing about it says it is at work.
+        listed = self.listed(None)
+        for item in listed['body']['trainings']:
+            item['touched_at'] = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        answers = self.answers(**{'GET /api/trainings': [listed],
+                                  'GET /api/updates': [signal]})
+        result = self.run_page(answers, [
+            {'snapshot': 'home'}, {'hidden': True}, {'poll': True}, {'polls': 2},
+            {'snapshot': 'hidden'}, {'hidden': False}, {'snapshot': 'back'}])
+        self.assertEqual(self.between(result, 'home', 'hidden'), [])
+        back = self.between(result, 'hidden', 'back')
+        self.assertEqual(back.count('/api/updates'), 1, back)
+        self.assertEqual(back.count('/api/trainings'), 1, back)
+        # Shown again, it waits at its usual pace: one timer, not a second beside it.
+        self.assertEqual(result['snapshots']['back']['pace'], 5000)
+
+    def test_a_hidden_tab_keeps_reading_while_a_training_just_touched_is_in_progress(self):
+        """Issue 564: a training in progress that was touched a moment ago counts as at work,
+        as it does for the pace of reading, even with no run said for it: a hidden tab keeps
+        reading the list."""
+        self.started()
+        listed = self.listed(None)
+        for item in listed['body']['trainings']:
+            if item['path'] == str(self.root):
+                item['state'] = 'in-progress'
+                item['touched_at'] = datetime.now(timezone.utc).isoformat()
+        answers = self.answers(**{'GET /api/trainings': [listed]})
+        result = self.run_page(answers, [
+            {'snapshot': 'home'}, {'hidden': True}, {'poll': True}, {'snapshot': 'hidden'}])
+        self.assertIn('/api/trainings', self.between(result, 'home', 'hidden'))
+
+    def test_a_window_focused_during_a_short_read_reads_in_full_after_it(self):
+        """Issue 564: the window brought to the front while the page's own short read is under
+        way reads everything once that read is done."""
+        self.started()
+        signal = ok({'revision': 'one', 'complete': True, 'cached': False, 'active': False})
+        answers = self.answers(**{'GET /api/trainings': [self.listed(None)],
+                                  'GET /api/updates': [signal]})
+        result = self.run_page(answers, [
+            {'poll': True}, {'snapshot': 'home'}, {'poll': True}, {'snapshot': 'short'},
+            {'focusDuringPoll': True}, {'snapshot': 'focused'}])
+        self.assertNotIn('/api/trainings', self.between(result, 'home', 'short'))
+        focused = self.between(result, 'short', 'focused')
+        self.assertEqual(focused.count('/api/trainings'), 1, focused)
+
+    def test_a_link_that_resumes_saved_work_reads_the_list_once_as_the_page_begins(self):
+        """Issue 564: the page begins with one read, whether or not its link resumes saved
+        work."""
+        self.started()
+        answers = self.answers(**{'GET /api/trainings': [self.listed(None)]})
+        result = self.run_page(answers, [{'snapshot': 'begun'}],
+                               hash='#token=the-test-key&resume=elsewhere')
+        asked = [request['address'].split('?')[0] for request in result['requests']]
+        self.assertEqual(asked.count('/api/trainings'), 1, asked)
+        self.assertEqual(result['snapshots']['begun']['toasts'],
+                         ['This saved work is unavailable in the current workspace.'])
+
     def test_a_card_is_built_again_only_when_its_own_training_changed(self):
         self.started()
         other = self.another('second')
@@ -5038,6 +5101,136 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
         self.assertEqual(result['snapshots']['next']['fields']['Section of Guide'], 'abcd9012')
         self.assertIn('Third chapter.', result['snapshots']['next']['text'])
         self.assertEqual(self.posts(result), [])
+
+    def timed(self, seconds: int, workers=()) -> dict:
+        """A working desk run that has been going `seconds`, with these assistants at work."""
+        run = a_desk_run()
+        run['body']['timing'] = {'elapsed_seconds': seconds, 'active_seconds': seconds,
+                                 'assistant_seconds': seconds, 'incomplete': False}
+        run['body']['workers'] = list(workers)
+        return run
+
+    def test_a_poll_that_moves_only_the_time_or_the_workers_keeps_the_editor(self):
+        """Issue 564: a poll that changes only the time so far, or who is at work, draws the
+        progress card again where it stands and leaves the material being edited exactly as it
+        is, so what is typed, its caret and its Undo stay."""
+        guide, guide_view = self.readable()
+        desk = a_desk(guide, levels=('101',))
+        guide_view['desk'] = desk['body']
+        worker = {'id': 'w1', 'label': 'Writer', 'now': {'text': 'Writing section two.'}}
+        result = self.open_desk(self.on_desk(desk, **{
+            # The run is read as the desk opens and once more as the page begins.
+            'GET /api/run': [self.timed(1800), self.timed(1800), self.timed(3600),
+                             self.timed(3600, [worker])],
+            'GET /api/drafts/card': [ok(guide_view)]}), [
+            {'disclose': 'desk-time'}, {'click': 'Edit Guide'},
+            {'fill': 'Text of When capacity holds', 'value': 'Typed, not saved yet.',
+             'stay': True},
+            {'holdBox': 'Text of When capacity holds'}, {'hold': 'Done editing'},
+            {'snapshot': 'before'},
+            {'poll': True}, {'snapshot': 'timed'}, {'poll': True}, {'snapshot': 'workers'}])
+        shots = result['snapshots']
+        self.assertIn('30 minutes elapsed', shots['before']['text'])
+        self.assertIn('1 hour 0 minutes elapsed', shots['timed']['text'])
+        self.assertNotIn('30 minutes elapsed', shots['timed']['text'])
+        self.assertIn('Now: Writing section two.', shots['workers']['text'])
+        for name in ('timed', 'workers'):
+            with self.subTest(poll=name):
+                shot = shots[name]
+                # The very box being typed in, and the material around it, are still there.
+                self.assertEqual(shot['still'], ['Text of When capacity holds', 'Done editing'])
+                self.assertEqual(shot['fields']['Text of When capacity holds'],
+                                 'Typed, not saved yet.')
+                self.assertEqual(shot['focus'], 'Text of When capacity holds')
+        self.assertEqual(self.posts(result), [])
+
+    def test_a_word_being_composed_is_never_drawn_over(self):
+        """Issue 564: while a word is composed with an input method, a poll that changes the
+        desk waits; the desk is drawn once the word is done."""
+        guide, guide_view = self.readable()
+        desk = a_desk(guide, levels=('101',))
+        guide_view['desk'] = desk['body']
+        moved = copy.deepcopy(desk)
+        moved['body']['progress']['line'] = 'Checking the guide against its plan.'
+        result = self.open_desk(self.on_desk(desk, **{
+            # The desk is read as it opens and once more as the page begins.
+            'GET /api/drafts': [desk, desk, moved],
+            'GET /api/drafts/card': [ok(guide_view)]}), [
+            {'click': 'Edit Guide'}, {'compose': 'Text of When capacity holds'},
+            {'holdBox': 'Text of When capacity holds'}, {'poll': True},
+            {'snapshot': 'composing'}, {'composed': True}, {'snapshot': 'composed'}])
+        composing = result['snapshots']['composing']
+        self.assertEqual(composing['still'], ['Text of When capacity holds'])
+        self.assertNotIn('Checking the guide against its plan.', composing['text'])
+        self.assertIn('Checking the guide against its plan.',
+                      result['snapshots']['composed']['text'])
+        self.assertEqual(self.posts(result), [])
+
+    def test_a_poll_that_changes_what_the_desk_shows_beside_the_time_draws_it(self):
+        """Issue 564: any other change to the run the desk shows, such as a deck set aside or
+        Change settings offered, is drawn at once, not only a change to the time."""
+        before = self.timed(1800)
+        before['body']['settings'] = {'may': False, 'why': 'It is working.'}
+        after = self.timed(1800)
+        after['body']['deck_aside'] = True
+        after['body']['settings'] = {'may': True, 'why': None}
+        guide, guide_view = self.readable()
+        desk = a_desk(guide, levels=('101',))
+        guide_view['desk'] = desk['body']
+        result = self.open_desk(self.on_desk(desk, **{
+            'GET /api/run': [before, before, after],
+            'GET /api/drafts/card': [ok(guide_view)]}), [
+            {'snapshot': 'before'}, {'poll': True}, {'snapshot': 'after'}])
+        shots = result['snapshots']
+        self.assertNotIn('The slide deck is set aside', shots['before']['text'])
+        self.assertIn('The slide deck is set aside', shots['after']['text'])
+        self.assertIn('Bring the deck back', shots['after']['buttons'])
+        self.assertNotIn('Change settings', shots['before']['buttons'])
+        self.assertIn('Change settings', shots['after']['buttons'])
+
+    def test_a_material_being_edited_stays_as_the_training_moves_on(self):
+        """Issue 564: while a material is open for editing, a poll that moves the training on a
+        step draws the rest of the desk and leaves the editor, what is typed in it and its
+        Undo, exactly as they are."""
+        guide, guide_view = self.readable()
+        desk = a_desk(guide, levels=('101',))
+        guide_view['desk'] = desk['body']
+        moved = copy.deepcopy(desk)
+        moved['body']['progress']['line'] = 'Checking the guide against its plan.'
+        result = self.open_desk(self.on_desk(desk, **{
+            'GET /api/drafts': [desk, desk, moved],
+            'GET /api/drafts/card': [ok(guide_view)]}), [
+            {'click': 'Edit Guide'},
+            {'fill': 'Text of When capacity holds', 'value': 'Typed, not saved yet.',
+             'stay': True},
+            {'holdBox': 'Text of When capacity holds'}, {'hold': 'Done editing'},
+            {'poll': True}, {'snapshot': 'moved'}])
+        shot = result['snapshots']['moved']
+        self.assertIn('Checking the guide against its plan.', shot['text'])
+        self.assertEqual(shot['still'], ['Text of When capacity holds', 'Done editing'])
+        self.assertEqual(shot['fields']['Text of When capacity holds'], 'Typed, not saved yet.')
+        self.assertEqual(shot['focus'], 'Text of When capacity holds')
+        self.assertEqual(self.posts(result), [])
+
+    def test_a_slide_turned_away_from_lets_go_of_its_picture(self):
+        """Issue 564: the slide being looked at is fetched first, and the picture of a slide
+        no longer shown is let go of, not kept in memory."""
+        found = self.slide_card()
+        found['slides'].append({**found['slides'][0], 'id': 'practice-it', 'number': 6,
+                                'title': 'Practice it'})
+        result = self.open_desk(self.on_desk(a_desk(found), **{
+            'GET /api/slide': [a_picture()]}), [
+            {'snapshot': 'five'}, {'fill': 'Slide to review', 'value': 'practice-it'},
+            {'snapshot': 'six'}])
+        def slide(number: int) -> str:
+            return '/api/slide?' + urlencode({'path': self.root, 'artifact': 'deck@101',
+                                              'number': number})
+        pictures = [request['address'] for request in result['requests']
+                    if request['address'].startswith('/api/slide?')]
+        self.assertEqual(pictures, [slide(5), slide(6)])
+        self.assertEqual(result['snapshots']['five']['held'], [slide(5)])
+        self.assertEqual(result['released'], [slide(5)])
+        self.assertEqual(result['snapshots']['six']['held'], [slide(6)])
 
     def test_a_whole_material_note_from_finishing_opens_where_it_can_be_edited(self):
         guide, guide_view = self.readable()

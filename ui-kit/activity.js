@@ -31,13 +31,25 @@ const StudioActivity = (() => {
   };
   const add = (n, ...children) => { n.append(...children.filter((c) => c != null)); return n; };
   const array = (value) => Array.isArray(value) ? value : [];
-  const opened = new Set();     // the data-keys of the disclosures open on this page
+  // What this page remembers is bounded (#564): disclosures open, by what each belongs to
+  // (a job by its project, a finished job by its log), and the logs and finished jobs read,
+  // the least recently drawn let go first.
+  const opened = new Set();     // the disclosures open on this page: each one's own name (remembered)
+  const OPENED_MOST = 200;
   const logs = new Map();       // log key -> {view, problem, at, loading, load, entry}
+  const LOGS_MOST = 12;
   const jobs = new Map();       // scope, id -> {started, lines, count, list, scroll, loading}
   const finished = new Map();   // scope -> [{label, at}]: jobs that ended while shown open
   const KEEP = 200;             // lines this page keeps of one running job, newest
   const ENDED_FOR = 30000;      // ms a job that ended while open is said to have ended
   const entries = new Map();    // a finished job's key -> {lines, dropped, loading, problem}
+  const ENTRIES_MOST = 100;
+  // Kept as the newest: a Map or Set lists what was put in last, last.
+  const touch = (map, key, value) => { map.delete(key); map.set(key, value); };
+  function bound(map, most, gone = () => {}) {
+    for (const key of map.keys()) { if (map.size <= most) break; const held = map.get(key); if (held && held.loading) continue; map.delete(key); gone(key); }
+  }
+  function remember(name) { opened.delete(name); opened.add(name); for (const one of opened) { if (opened.size <= OPENED_MOST) break; opened.delete(one); } }
   const STALE = 5000;           // ms before an open log is read again when drawn
   const ENDINGS = {finished: 'done', failed: 'late', stopped: 'review', timeout: 'late', limit: 'review'};
   const later = (fn) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(fn) : setTimeout(fn, 0));
@@ -72,16 +84,17 @@ const StudioActivity = (() => {
   const steps = (count) => count + (count === 1 ? ' step' : ' steps');
 
   // A disclosure that remembers being open, keyed for the page's own keeping too. `opening`
-  // is called each time it opens.
-  function disclosure(cls, key, summary, opening) {
+  // is called each time it opens. `name` is what it is remembered by, when its data-key alone
+  // could name another's: a job's includes its project, a finished job's its log.
+  function disclosure(cls, key, summary, opening, name = key) {
     const node = make('details', cls);
     node.dataset.key = key;
     const head = make('summary', '', summary);
     head.dataset.key = key + ' toggle';
     node.append(head);
-    if (opened.has(key)) node.open = true;
+    if (opened.has(name)) node.open = true;
     node.addEventListener('toggle', () => {
-      if (node.open) { opened.add(key); if (opening) opening(); } else opened.delete(key);
+      if (node.open) { remember(name); if (opening) opening(); } else opened.delete(name);
     });
     return node;
   }
@@ -200,7 +213,7 @@ const StudioActivity = (() => {
     held.label = worker.label || 'An assistant job';
     const ask = () => { if (count > held.count || held.problem) fetchLines(held, worker, load); };
     held.onRetry = () => fetchLines(held, worker, load);
-    const shown = disclosure('activity-more', key, 'Show activity (' + steps(count) + ')', ask);
+    const shown = disclosure('activity-more', key, 'Show activity (' + steps(count) + ')', ask, jobName(held.key));
     shown.append(syncHeldStatus(held), held.list);
     if (held.start > 0) shown.append(make('p', 'quiet activity-note', 'Showing the latest '
       + held.lines.length + '. The Activity log keeps them when the job ends.'));
@@ -213,6 +226,7 @@ const StudioActivity = (() => {
   }
 
   const scopeOf = (load) => String((load && load.scope) || '');
+  const jobName = (heldKey) => 'job\n' + heldKey;
 
   // Let go of the kept lines of this project's jobs that are no longer drawn; one that was
   // open is said, for a little while, to have ended, so its lines do not just vanish.
@@ -222,7 +236,8 @@ const StudioActivity = (() => {
     const said = (finished.get(scope) || []).filter((one) => now - one.at < ENDED_FOR);
     for (const [key, held] of jobs) {
       if (!key.startsWith(scope + '\n') || drawn.has(key)) continue;
-      if (held.label && opened.has('activity ' + key.slice(scope.length + 1))) said.push({label: held.label, at: now});
+      if (held.label && opened.has(jobName(key))) said.push({label: held.label, at: now});
+      opened.delete(jobName(key));
       jobs.delete(key);
     }
     if (said.length) finished.set(scope, said); else finished.delete(scope);
@@ -273,6 +288,7 @@ const StudioActivity = (() => {
   function entryBody(body, entry, logKey) {
     const key = logKey + ' ' + entry.id;
     const held = entries.get(key) || {};
+    if (entries.has(key)) touch(entries, key, held);
     const given = entry.lines !== undefined ? {lines: entry.lines, dropped: entry.dropped} : held.lines ? held : null;
     const parts = [entry.detail ? make('p', 'activity-why', entry.detail) : null];
     if (given) {
@@ -299,7 +315,7 @@ const StudioActivity = (() => {
     const key = logKey + ' ' + entry.id;
     const held = entries.get(key) || {};
     if (entry.lines !== undefined || held.lines || held.loading || !kept || !kept.entry) return;
-    held.loading = true; held.problem = ''; entries.set(key, held);
+    held.loading = true; held.problem = ''; touch(entries, key, held); bound(entries, ENTRIES_MOST);
     entryBody(body, entry, logKey);
     try {
       const found = await kept.entry(entry.id);
@@ -325,7 +341,7 @@ const StudioActivity = (() => {
     body.dataset.log = logKey;
     body.dataset.entry = String(entry.id || entry.ended_at);
     const node = disclosure('activity-entry-lines', 'activity-log ' + (entry.id || entry.ended_at), '',
-      () => readEntry(body, entry, logKey));
+      () => readEntry(body, entry, logKey), 'entry\n' + logKey + '\n' + (entry.id || entry.ended_at));
     const head = node.querySelector('summary');
     add(head, add(make('span', 'activity-entry-head'), make('span', 'row-title', entry.label || 'An assistant job'),
       ended(entry)),
@@ -437,7 +453,9 @@ const StudioActivity = (() => {
     const kept = logs.get(key) || {view: null, problem: '', at: 0, loading: false};
     kept.load = load;
     kept.entry = entry;
-    logs.set(key, kept);
+    // The logs least recently drawn are let go, with the finished jobs read from them.
+    touch(logs, key, kept);
+    bound(logs, LOGS_MOST, (gone) => { for (const one of [...entries.keys()]) if (one.startsWith(gone + ' ')) entries.delete(one); });
     const node = disclosure('card activity-log', key, '', () => read(key, !kept.view));
     const head = node.querySelector('summary');
     head.className = 'activity-log-summary';

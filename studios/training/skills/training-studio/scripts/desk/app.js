@@ -12,8 +12,9 @@
 const { byId, main, make, add, count, list, series, ago, when, megabytes, pathInto, button,
   capsule, submitButton, pageForm, card, bullets, callout, segmented, slide, alertLine, narrow,
   money, lasted, lower, capital, spoken, given, cell, saidBy, notify, copyBySelection, copy,
-  ordered, pageHead, focusKey, placeAsking, sheetTitle, problemLine, askedFrom, alerts, about,
-  placeAsked, forgetFound, createStep, base64Of, slideName, slidesNamed, shortNote, keptPart,
+  ordered, pageHead, focusKey, fit, placeParts: sharedPlaceParts, sheetTitle, problemLine,
+  askedFrom, alerts, about, placeAsked, forgetFound, createStep, base64Of, slideName,
+  slidesNamed, shortNote, keptPart,
   nameOf, lastLine, queued, spentSays, wantedCompanions, updating, upgradeOf, brandOf, wantedRows,
   releasesLine, linkToken, forgetLibraryLink, libraryFromLink } = window.StudioDesk;
 
@@ -32,6 +33,7 @@ function trainingCommands() {
 if (typeof StudioShell !== 'undefined') StudioShell.commands(trainingCommands);
 const POLL_SHOWN = 5000;
 const POLL_HIDDEN = 20000;
+const PICTURES_AT_ONCE = 4; // slide pictures fetched at once
 const POLL_RUN = 2000; // while a run is working and its own screen is open
 // Where set-up is read each time. It carries what was found of the skills, for home and status.
 const SET_UP_SHOWN = ['home', 'status', 'settings', 'setup', 'new'];
@@ -364,7 +366,7 @@ const view = {
   // The slide a deck's gate is showing and the way to turn to another, and the pictures of
   // slides this screen holds: each by what it is of, those still to fetch, and what says
   // when one comes into view.
-  slide: 0, viewer: null, pictures: new Map(), wanted: [], fetching: false, watcher: null,
+  slide: 0, viewer: null, pictures: new Map(), wanted: [], picturing: 0, watcher: null,
   // What a team adds: every run and who runs what, what is published, what publishing just
   // answered, the copy a training was brought in as, what the runner last said about who
   // has each training, a look for teammates' work and what it brought, and the switch for
@@ -400,8 +402,6 @@ const view = {
   // is read again only once that has changed.
   refreshing: null, again: false, asked: {}, recorded: '',
 };
-// Each part of a screen that is drawn in parts, and what it was drawn from.
-const PARTS = new WeakMap();
 // Each place a picture goes, and which picture that is.
 const PLACES = new WeakMap();
 
@@ -846,8 +846,8 @@ function copyButton(label, done, text, key) {
 
 // --- pictures of slides ------------------------------------------------------------------
 // Each picture is fetched as bytes, kept in memory, and shown from there under an address
-// that only this page holds. They are fetched one at a time: the one being looked at first,
-// and each of the others when its place comes into view. Leaving the screen lets go of all.
+// that only this page holds. A few are fetched at once: the one being looked at first, and
+// each of the others when its place comes into view. Leaving the screen lets go of all.
 
 // What says when a picture's place comes into view.
 function watcher() {
@@ -876,34 +876,51 @@ function wantPicture(place, first) {
   if (at >= 0) view.wanted.splice(at, 1);
   if (first) view.wanted.unshift(place.key);
   else view.wanted.push(place.key);
-  fetchPictures();
+  fetchSoon();
 }
 
-async function fetchPictures() {
-  if (view.fetching) return;
-  view.fetching = true;
+// The line is begun once the screen being drawn has asked for all it shows, so the one being
+// looked at goes first even where the others were asked for before it.
+function fetchSoon() {
+  if (view.picturesSoon) return;
+  view.picturesSoon = true;
+  Promise.resolve().then(() => {
+    view.picturesSoon = false;
+    fetchPictures();
+  });
+}
+
+// Up to PICTURES_AT_ONCE are fetched at once, the head of the line first, so the one being
+// looked at comes first and a deck's strip of slides does not wait on each in turn.
+function fetchPictures() {
+  while (view.picturing < PICTURES_AT_ONCE && view.wanted.length) {
+    const key = view.wanted.shift();
+    const held = view.pictures.get(key);
+    if (!held || held.state !== 'wanted') continue;
+    held.state = 'fetching';
+    view.picturing += 1;
+    fetchPicture(key, held).finally(() => {
+      // Counted down whether or not its screen was left meanwhile: a fetch still under way
+      // for a screen left behind holds its place, so never more than PICTURES_AT_ONCE run.
+      view.picturing -= 1;
+      fetchPictures();
+    });
+  }
+}
+
+async function fetchPicture(key, held) {
+  let found = null;
   try {
-    while (view.wanted.length) {
-      const key = view.wanted.shift();
-      const held = view.pictures.get(key);
-      if (!held) continue;
-      held.state = 'fetching';
-      let found = null;
-      try {
-        found = await picture({ path: view.path, ...held.where });
-      } catch (failure) {
-        held.says = failure.message;
-      }
-      // The screen was left meanwhile, or this picture is no longer on it: it is not kept.
-      if (view.pictures.get(key) !== held) continue;
-      held.state = found ? 'here' : 'failed';
-      if (found) held.url = URL.createObjectURL(found);
-      for (const node of document.querySelectorAll('.frame')) {
-        if (PLACES.get(node).key === key) fillFrame(node);
-      }
-    }
-  } finally {
-    view.fetching = false;
+    found = await picture({ path: view.path, ...held.where });
+  } catch (failure) {
+    held.says = failure.message;
+  }
+  // The screen was left meanwhile, or this picture is no longer on it: it is not kept.
+  if (view.pictures.get(key) !== held) return;
+  held.state = found ? 'here' : 'failed';
+  if (found) held.url = URL.createObjectURL(found);
+  for (const node of document.querySelectorAll('.frame')) {
+    if (PLACES.get(node).key === key) fillFrame(node);
   }
 }
 
@@ -1133,19 +1150,11 @@ function place(spec, nodes, fresh) {
     for (const node of details) if (opened.includes(node.dataset.key)) node.open = true;
   }
   toolbar(spec);
-  // Background progress can change without replacing the document somebody is reading.
-  // Keep its subtree connected: detaching a native select closes its open menu.
-  const keep = !fresh && spec.keep && spec.keep.parentNode === holder ? spec.keep : null;
-  if (keep && children.includes(keep)) {
-    const x = window.scrollX, y = window.scrollY;
-    for (const node of Array.from(holder.childNodes)) if (node !== keep) node.remove();
-    let after = false;
-    for (const node of children) {
-      if (node === keep) { after = true; continue; }
-      if (after) holder.append(node); else holder.insertBefore(node, keep);
-    }
-    window.scrollTo(x, y);
-  } else holder.replaceChildren(...children);
+  // A screen drawn in parts after this one draws its own toolbar again (placeParts).
+  view.barred = '';
+  // The desk, whose background progress changes under somebody reading, is drawn in parts
+  // instead (paintDesk), so what they read stays connected.
+  holder.replaceChildren(...children);
   if (fresh) {
     window.scrollTo(0, 0);
     // A sheet opened on this screen keeps the focus: it is the only thing that can be reached.
@@ -4298,87 +4307,11 @@ function startTraining(pressed) {
 // left exactly as it is, so an answer being written stays under the cursor while the rest
 // of the screen keeps up with the run.
 
-// A question asked in place (Drafting.confirmInPlace) that sits between a holder's parts, at
-// the top of <main> or in the item askedBeside puts under a list row, stays through a redraw
-// where it was put: first, or just after its part. That part is held as it was, with the
-// control that asked waiting behind the question, until the question is answered; then
-// askedBeside draws the screen again. Each is [node, the part before it, or null when first].
-function questionsIn(holder) {
-  const found = [];
-  let before = null;
-  for (const node of Array.from(holder.children)) {
-    if (PARTS.has(node)) { before = node; continue; }
-    const box = node.dataset && node.dataset.key === 'confirm-in-place' ? node
-      : node.querySelector && node.querySelector('[data-key="confirm-in-place"]');
-    if (box) found.push([node, before]);
-  }
-  return found;
-}
-function partName(node) {
-  return String(PARTS.get(node) || '').split('\n')[0];
-}
-
-// Put parts in a holder in order. A part is [name, what it is drawn from, how it is built],
-// and a node already there that was built from the same is kept where it is, untouched.
-// A fourth item fills a part, whether it was kept or built: a list inside it is fitted
-// the same way, one item at a time.
-function fit(holder, parts, fresh) {
-  const kept = new Map();
-  const pending = fresh ? [] : questionsIn(holder);
-  const asked = new Map(pending.filter(([, after]) => after).map(([, after]) => [partName(after), after]));
-  for (const node of fresh ? [] : Array.from(holder.children)) {
-    if (PARTS.has(node)) kept.set(PARTS.get(node), node);
-  }
-  const nodes = [];
-  for (const [name, from, build, fill] of parts.filter(Boolean)) {
-    const mark = name + '\n' + JSON.stringify(from);
-    let node = kept.get(mark) || asked.get(name);
-    if (!node) {
-      node = build();
-      if (!node) continue;
-      PARTS.set(node, mark);
-    }
-    kept.delete(mark);
-    if (fill) fill(node);
-    nodes.push(node);
-  }
-  placeAsking(nodes, pending);
-  // Replaced status panels must not force a retained editor to move in the DOM.
-  const wanted = new Set(nodes);
-  for (const node of Array.from(holder.children)) {
-    if (!wanted.has(node)) node.remove();
-  }
-  let at = holder.firstChild;
-  for (const node of nodes) {
-    if (node === at) at = at.nextSibling;
-    else holder.insertBefore(node, at);
-  }
-  while (at) {
-    const next = at.nextSibling;
-    at.remove();
-    at = next;
-  }
-}
-
+// A screen drawn in parts is put in place by the shared desk base (StudioDesk.fit and
+// StudioDesk.placeParts), which keeps each part whose source has not changed as it is. A
+// disclosure the person closed stays closed, as one they opened stays open.
 function placeParts(spec, parts, fresh) {
-  const holder = main();
-  const active = document.activeElement;
-  const focused = !fresh && active && active.dataset ? active.dataset.key : '';
-  const disclosed = new Map((fresh ? [] : Array.from(holder.querySelectorAll('details')))
-    .filter((node) => node.dataset.key).map((node) => [node.dataset.key, node.open]));
-  const bar = JSON.stringify(spec.mark);
-  if (fresh || bar !== view.barred) toolbar(spec);
-  view.barred = bar;
-  fit(holder, parts, fresh);
-  for (const node of holder.querySelectorAll('details')) {
-    if (disclosed.has(node.dataset.key)) node.open = disclosed.get(node.dataset.key);
-  }
-  if (fresh) {
-    window.scrollTo(0, 0);
-    if (!view.sheet) byId('title').focus({ preventScroll: true });
-  } else if (focused && !document.body.contains(active) && !focusKey(focused)) {
-    byId('title').focus({ preventScroll: true });
-  }
+  return sharedPlaceParts(spec, parts, fresh, { toolbar, state: view, shut: true });
 }
 
 // A run that waits for documents waits for its person, whatever it says of itself meanwhile.
@@ -5486,13 +5419,13 @@ function savedWhere(saved) {
   return saved.where || (saved.outside ? 'outside' : 'in-workspace');
 }
 
-function paintRun(fresh) {
+function paintRun(fresh, fromPoll = false) {
   const run = view.run;
   // A training the earlier flow saved, or whose run record cannot be read, is a saved record:
   // what it is, which way on it has, its saved files, and one filled action. Every other
   // run is desk work, drawn by drafts.js: the earlier flow's run screen is gone.
   if (run.saved_record) return paintSavedRecord(run, fresh);
-  return paintDesk(fresh);
+  return paintDesk(fresh, fromPoll);
 }
 
 async function drawRun(fresh) {
@@ -5524,7 +5457,8 @@ async function drawRun(fresh) {
       return;
     }
     // Someone is in the middle of leaving the deck out. The run waits until they are done.
-    if (!view.busy && !view.sheet) paintRun(first);
+    // A read of the run is not something the person did: what they are editing stays.
+    if (!view.busy && !view.sheet) paintRun(first, true);
     // The intro is kept when nothing in it changed; the time in its now line still moves.
     tickNow(run);
     // A run just opened is read again at its own pace, not at the list's.
@@ -7464,8 +7398,31 @@ function pace() {
     : POLL_SHOWN;
 }
 
+// A tab nobody is looking at, with no training at work, asks nothing at all: neither what has
+// changed nor the list. It reads once, at once, when it is looked at again (Drafting.shown),
+// and no second timer waits meanwhile. While a training works, a hidden tab still reads now and
+// then, so what it comes to need is told.
+function resting() {
+  return document.hidden === true && !list(view.listing).some(working)
+    && !(view.run && view.run.state === 'working');
+}
+
+function rest() {
+  window.clearTimeout(view.timer);
+  if (view.resting) return;
+  view.resting = true;
+  Drafting.shown().then(() => {
+    view.resting = false;
+    refresh();
+  });
+}
+
 function later() {
   window.clearTimeout(view.timer);
+  if (resting()) {
+    rest();
+    return;
+  }
   view.timer = window.setTimeout(() => refresh(true), pace());
 }
 
@@ -7473,6 +7430,11 @@ function later() {
 // while another is in hand is done once that one is, and once however often it was asked.
 async function refresh(compact = false) {
   window.clearTimeout(view.timer);
+  // The timer's own read waits while the tab rests (resting).
+  if (compact && resting()) {
+    rest();
+    return undefined;
+  }
   if (view.refreshing) {
     view.again = true;
     if (!compact) view.forceRefresh = true;
@@ -7742,11 +7704,17 @@ function begin() {
     if (view.screen === 'run' && DESK.held[view.path] && pendingDeskEdits(view.path).length
         && !keepDeskRecovery(view.path)) { event.preventDefault(); event.returnValue = ''; }
   });
-  window.addEventListener('focus', () => refresh());
+  // Coming back to the page reads in full: a tab that rested reads as it is shown (rest), and
+  // one that comes back during a read reads in full once that read is done (refresh).
+  window.addEventListener('focus', () => {
+    if (!view.resting) refresh();
+  });
   window.addEventListener('online', () => refresh());
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) refresh();
-    else if (view.screen === 'run' && view.path && typeof shareDesk === 'function') shareDesk(view.path);
+    // A tab that rested reads as it is shown, once (rest).
+    if (!document.hidden) {
+      if (!view.resting) refresh();
+    } else if (view.screen === 'run' && view.path && typeof shareDesk === 'function') shareDesk(view.path);
   });
   document.addEventListener('keydown', keepInSheet);
   // Escape puts away whatever is open: a menu first, then the sheet.
@@ -7791,9 +7759,11 @@ function begin() {
     return;
   }
   open(window.history.state || { screen: 'home' });
+  // The page reads once to begin with; a link that resumes saved work opens it from that read.
+  const first = refresh();
   const resumeId = new URLSearchParams(location.hash.replace(/^#/, '')).get('resume');
-  if(resumeId && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(resumeId)) refresh().then(()=>{const saved=view.listing.find(row=>row.path?.split('/').pop()===resumeId);if(saved)open({screen:'run',path:saved.path});else toast('This saved work is unavailable in the current workspace.');});
-  refresh().then(async () => {
+  if(resumeId && /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(resumeId)) first.then(()=>{const saved=view.listing.find(row=>row.path?.split('/').pop()===resumeId);if(saved)open({screen:'run',path:saved.path});else toast('This saved work is unavailable in the current workspace.');});
+  first.then(async () => {
     if (!view.runner || !view.setup) return;
     const saved = await restoreIntake();
     if (fromLibrary) await openFromLibrary(fromLibrary);

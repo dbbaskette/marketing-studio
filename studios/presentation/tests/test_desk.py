@@ -1277,6 +1277,43 @@ class ScreenTests(ScriptedPage, PageCase):
 
     # --- what a slide says, after the deck is built -----------------------------------------
 
+    # --- reading while nobody looks (issue 564) ------------------------------------------------
+
+    def between(self, result: dict, first: str, second: str) -> list:
+        """What was asked for between two snapshots, each without its query."""
+        shots = result['snapshots']
+        return [request['address'].split('?')[0] for request in
+                result['requests'][shots[first]['asked']:shots[second]['asked']]]
+
+    def test_a_hidden_tab_with_no_deck_at_work_asks_nothing_until_it_is_shown(self):
+        signal = ok({'revision': 'one', 'complete': True, 'cached': False, 'active': False})
+        result = self.run_page(self.answers(**{'GET /api/updates': [signal]}), [
+            {'snapshot': 'home'}, {'hidden': True}, {'poll': True}, {'polls': 2},
+            {'snapshot': 'hidden'}, {'hidden': False}, {'snapshot': 'back'}])
+        self.assertEqual(self.between(result, 'home', 'hidden'), [])
+        back = self.between(result, 'hidden', 'back')
+        self.assertEqual(back.count('/api/updates'), 1, back)
+        self.assertEqual(back.count('/api/decks'), 1, back)
+        # Shown again, it waits at its usual pace: one timer, not a second beside it.
+        self.assertEqual(result['snapshots']['back']['pace'], 5000)
+
+    def test_a_window_focused_during_a_short_read_reads_in_full_after_it(self):
+        signal = ok({'revision': 'one', 'complete': True, 'cached': False, 'active': False})
+        result = self.run_page(self.answers(**{'GET /api/updates': [signal]}), [
+            {'poll': True}, {'snapshot': 'home'}, {'poll': True}, {'snapshot': 'short'},
+            {'focusDuringPoll': True}, {'snapshot': 'focused'}])
+        self.assertNotIn('/api/decks', self.between(result, 'home', 'short'))
+        focused = self.between(result, 'short', 'focused')
+        self.assertEqual(focused.count('/api/decks'), 1, focused)
+
+    def test_a_link_that_resumes_saved_work_reads_the_decks_once_as_the_page_begins(self):
+        result = self.run_page(self.answers(), [{'snapshot': 'begun'}],
+                               hash='#token=the-test-key&resume=elsewhere')
+        asked = [request['address'].split('?')[0] for request in result['requests']]
+        self.assertEqual(asked.count('/api/decks'), 1, asked)
+        self.assertEqual(result['snapshots']['begun']['toasts'],
+                         ['This saved work is unavailable in the current workspace.'])
+
 
 class OneNameEachTests(unittest.TestCase):
     """Presentation Studio says each thing one way, true at every review level."""

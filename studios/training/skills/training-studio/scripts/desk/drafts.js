@@ -2232,10 +2232,11 @@ function updateChainPart(level) {
 }
 
 // Slide cards keep their writing opaque; approval, History and looks use the shared sheet.
-function slidePicture(found, number, section) {
+// The slide being looked at (`first`) is fetched before any other.
+function slidePicture(found, number, section, first = false) {
   return pictureAt({ path: view.path, artifact: found.name, number,
     ...(section ? { section } : {}) }, section ? 'Look sample ' + number : 'Slide ' + number,
-    found.seen, { again: true });
+    found.seen, { again: true, first });
 }
 
 function slideWordsText(value) {
@@ -2469,6 +2470,8 @@ function deckParts(found) {
       // Keep the selector mounted, including its focus and viewport position.
       selection.bar.hidden = true;
       preview.replaceChildren(renderSlide());
+      // The slide turned away from lets go of its picture.
+      tidyPictures();
     });
     // Back and Next walk the deck in order; the list still jumps to any slide.
     const turn = (by) => {
@@ -2497,7 +2500,7 @@ function deckParts(found) {
     const picture = make('div', 'stack desk-slide-canvas');
     picture.setAttribute('aria-label', 'Slide preview');
     const changes = make('div', 'stack');
-    if (slide.picture) picture.append(slidePicture(found, slide.number));
+    if (slide.picture) picture.append(slidePicture(found, slide.number, undefined, true));
     else picture.append(make('p', 'quiet', 'Words only. The drawing is kept on the computer that made it.'));
     const history = capsule(slide.history ? 'History (' + slide.history + ')' : 'History',
       'quiet', () => slideHistory(found, slide));
@@ -4097,6 +4100,64 @@ function savedHistory(saved) {
     make('p', 'quiet', 'This remains in the original saved records; no work was resumed.'));
 }
 
+// What the progress card is drawn from that moves while a training works: the time so far,
+// each assistant at work, how far research has come and what it has cost. A change to these
+// alone draws that card again where it stands and leaves the rest of the desk exactly as it
+// is, so a poll never takes away what is being typed, its Undo, or the slide or section
+// being read.
+const DESK_TICKING = ['timing', 'workers', 'research_progress', 'spent', 'decided'];
+
+function deskTicking(run) {
+  return JSON.stringify(DESK_TICKING.map((name) => run[name]));
+}
+
+// Everything else the run says, so that any of it the desk shows, today's fields or a later
+// one, draws the desk again when it changes.
+function deskSettled(run) {
+  const rest = { ...run };
+  for (const name of DESK_TICKING) delete rest[name];
+  return rest;
+}
+
+// The progress card in each rail drawn, and what it was drawn from.
+const DESK_PROGRESS = new WeakMap();
+
+// A word being composed with an input method is never drawn over: the desk waits for it, and
+// is drawn once the word is done.
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('compositionstart', (event) => {
+    if (event.target && event.target.dataset) event.target.dataset.composing = 'true';
+  });
+  document.addEventListener('compositionend', (event) => {
+    if (event.target && event.target.dataset) delete event.target.dataset.composing;
+    const held = view.screen === 'run' && view.path ? deskHeld(view.path) : null;
+    if (held && held.composedLate) {
+      held.composedLate = false;
+      paintDesk(false);
+    }
+  });
+}
+
+// The progress card in a rail kept from an earlier draw, drawn again where it stands once what
+// it is drawn from has moved. A disclosure in it stays as the person left it.
+function deskProgress(box, progress, ticking) {
+  const kept = DESK_PROGRESS.get(box);
+  if (!kept || kept.ticking === ticking) return;
+  kept.ticking = ticking;
+  if (!kept.node || kept.node.parentNode !== box) return;
+  const next = progress();
+  if (next) {
+    const was = new Map(Array.from(kept.node.querySelectorAll('details'))
+      .filter((node) => node.dataset.key).map((node) => [node.dataset.key, node.open]));
+    for (const node of next.querySelectorAll('details')) {
+      if (was.has(node.dataset.key)) node.open = was.get(node.dataset.key);
+    }
+    box.insertBefore(next, kept.node);
+  }
+  kept.node.remove();
+  kept.node = next;
+}
+
 function paintDesk(fresh, fromPoll = false) {
   const active = document.activeElement;
   const editing = !fresh && active && ['TEXTAREA', 'INPUT'].includes(active.tagName)
@@ -4106,6 +4167,12 @@ function paintDesk(fresh, fromPoll = false) {
   const held = deskHeld(view.path);
   const found = held.view;
   if (!run || !found) return;
+  if (!fresh && active && active.dataset && active.dataset.composing === 'true'
+      && main().contains(active)) {
+    held.composedLate = true;
+    return;
+  }
+  held.composedLate = false;
   // A timing update does not replace an outline somebody is still typing.
   if (editing && run.training_plan?.expected && held.typingOutlineBasis === run.training_plan.expected) return;
   held.typingOutlineBasis = run.training_plan?.expected;
@@ -4117,14 +4184,19 @@ function paintDesk(fresh, fromPoll = false) {
   const selectedMaterial = selectedDeskCard(found, held);
   ensureDeskMaterial(held, selectedMaterial);
   const lead = deskLead(run, held, ours);
-  const drawn = JSON.stringify([found, run.state, run.question, run.problem, run.documents,
-    run.mine, run.driver, run.taken, run.notice, run.outline, run.training_plan, run.training_plan_pending,
-    run.research_progress, run.timing, run.finished, view.issued, view.setup && view.setup.workspace,
+  const drawn = JSON.stringify([found, deskSettled(run),
+    researching(run), view.issued, view.setup && view.setup.workspace,
     held.level, held.sources, held.material, held.said, held.mapStage,
     held.unsent && list(held.unsent.files).map((file) => file.name), held.unsent
       && held.unsent.why, lead, narrow()]);
-  if (!fresh && drawn === held.drawn) return;
+  const ticking = deskTicking(run);
+  if (!fresh && drawn === held.drawn && ticking === held.ticking) return;
+  // Everything else on the desk is built again only when what it is drawn from has changed
+  // (`round`); a change to the progress alone draws only its card again.
+  if (fresh || drawn !== held.drawn) held.round = (held.round || 0) + 1;
   held.drawn = drawn;
+  held.ticking = ticking;
+  const round = held.round;
   const named = list(found.levels).filter(Boolean);
   const level = held.level;
   const shown = list(found.cards).filter((one) => (one.level || '') === level);
@@ -4197,7 +4269,7 @@ function paintDesk(fresh, fromPoll = false) {
   const selectedTab = selectedCard ? groupId(selectedCard) : selected;
   // The part shown is the one the address keeps (deskAddress).
   deskAddress(held, false);
-  const partsList = preparingPlan || waitingPlan ? null : deskParts(found, held, selectedTab);
+  const partsList = () => (preparingPlan || waitingPlan ? null : deskParts(found, held, selectedTab));
   // Runtime timing and sibling jobs must not tear down an unchanged reading surface.
   // Explicit navigation/editing always draws; a changed document or permissions does too.
   const materialView = held.materials[selectedCard?.name]?.view;
@@ -4205,71 +4277,93 @@ function paintDesk(fresh, fromPoll = false) {
   const readerStamp = JSON.stringify([selectedTab, options.map(one => one.id), selectedCard, readerView,
     groups[selectedCard?.kind], ours, found.execution,
     found.library?.[selectedCard?.name], narrow()]);
+  // A material being edited, with the focus in it or typing not saved yet, is kept through
+  // every redraw the person did not cause, with what is typed in it and its Undo, whatever
+  // else the training moved meanwhile. Only a change to the material itself, made elsewhere
+  // once all that was typed is saved, is drawn in it.
+  const materialHeld = held.materials[selectedCard?.name];
+  const unsaved = Boolean(materialHeld && Object.keys(materialHeld.pending || {}).length);
+  const materialStamp = JSON.stringify(readerView);
+  const editable = Boolean(materialView && deskEditing(materialHeld, selectedCard));
+  const editingReader = editable && Boolean(unsaved
+    || (held.reader?.node && active && held.reader.node.contains(active)));
   const keepReader = fromPoll && !fresh && !held.sources && selectedCard?.kind !== 'deck'
     && !finishingMaterial() && !preparingPlan && !waitingPlan && materialView
-    && !deskEditing(held.materials[selectedCard.name], selectedCard)
-    && held.reader?.stamp === readerStamp && held.reader.node.parentNode === main();
-  let layout;
-  if (keepReader) layout = held.reader.node;
-  else {
-    const column = add(make('div', 'desk-column'), ...shown.filter(one => one.name === selected).map(deskCard));
-    if (selectedCard && groups[selectedCard.kind]) {
-      const items = groups[selectedCard.kind], select = make('select', 'input');
-      const label = DESK_WORDS.kinds[selectedCard.kind] + ' to review';
-      select.setAttribute('aria-label', label); select.dataset.key = 'desk-material-item';
-      for (const one of items) {
-        const option = make('option', '', cardTitle(one) + ' · ' + (DESK_WORDS.tabs[one.state] || 'Draft'));
-        option.value = one.name; select.append(option);
+    && held.reader?.node.parentNode === main()
+    && (editingReader ? held.reader.material === selectedCard.name && held.reader.editing
+      && (unsaved || held.reader.materialStamp === materialStamp)
+      : held.reader?.stamp === readerStamp);
+  // The material in the middle: the one already on the screen where nothing it is drawn from
+  // has changed, else built afresh.
+  const reader = () => {
+    let layout;
+    if (keepReader) layout = held.reader.node;
+    else {
+      const column = add(make('div', 'desk-column'), ...shown.filter(one => one.name === selected).map(deskCard));
+      if (selectedCard && groups[selectedCard.kind]) {
+        const items = groups[selectedCard.kind], select = make('select', 'input');
+        const label = DESK_WORDS.kinds[selectedCard.kind] + ' to review';
+        select.setAttribute('aria-label', label); select.dataset.key = 'desk-material-item';
+        for (const one of items) {
+          const option = make('option', '', cardTitle(one) + ' · ' + (DESK_WORDS.tabs[one.state] || 'Draft'));
+          option.value = one.name; select.append(option);
+        }
+        select.value = selected;
+        select.addEventListener('change', () => { held.material[level] = select.value; paintDesk(false); });
+        const picker = add(make('label', 'field'), make('span', 'field-label', label), select);
+        // Every scenario or Yoodli layout that waits, marked together after one confirmation.
+        const together = levelWaiting(items);
+        if (ours && !conversation && together.length > 1) {
+          const all = capsule('Mark all ' + together.length + ' ready', '',
+            () => confirmLevel(level, selectedCard.kind), 'desk-group-ready');
+          all.setAttribute('aria-label', 'Mark all ' + together.length + ' '
+            + DESK_WORDS.kinds[selectedCard.kind] + ' drafts ready');
+          column.prepend(add(make('div', 'desk-reading-tools'), picker,
+            add(make('div', 'bar desk-section-navigation'), all)));
+        } else column.prepend(picker);
       }
-      select.value = selected;
-      select.addEventListener('change', () => { held.material[level] = select.value; paintDesk(false); });
-      const picker = add(make('label', 'field'), make('span', 'field-label', label), select);
-      // Every scenario or Yoodli layout that waits, marked together after one confirmation.
-      const together = levelWaiting(items);
-      if (ours && !conversation && together.length > 1) {
-        const all = capsule('Mark all ' + together.length + ' ready', '',
-          () => confirmLevel(level, selectedCard.kind), 'desk-group-ready');
-        all.setAttribute('aria-label', 'Mark all ' + together.length + ' '
-          + DESK_WORDS.kinds[selectedCard.kind] + ' drafts ready');
-        column.prepend(add(make('div', 'desk-reading-tools'), picker,
-          add(make('div', 'bar desk-section-navigation'), all)));
-      } else column.prepend(picker);
+      if(ours&&run.outline?.content_first&&run.outline.waiting&&shown.some(one=>one.name===selected&&one.kind==='deck'))column.prepend(slideTextReview(run.outline,held));
+      if (!shown.length) column.append(make('p', 'quiet', 'Nothing is made at this level.'));
+      const finishing = finishingMaterial();
+      if (finishing) {
+        finishing.panel = deskKit.panel(finishing); finishing.panelKey = deskKit.panelKey(finishing);
+        // Finishing is scoped to this material; All materials is the way to check another.
+        const others = capsule('All materials', 'quiet', () => openFinishing(true), 'desk-finishing-all');
+        others.setAttribute('aria-label', 'Finishing: choose another material of this level');
+        finishing.scope = add(make('p', 'quiet desk-finishing-scope'),
+          'Checking ' + cardTitle(finishing.view) + ' only. ', others);
+      }
+      // Finishing sits beside the material on a wide screen, and above it on a phone, so it
+      // opens where the person is looking.
+      const reading = !finishing ? add(make('div', 'stack'), column)
+        : narrow() ? add(make('div', 'stack'), finishing.scope, finishing.panel, column)
+          : add(make('div', 'stack'), finishing.scope, add(make('div', 'desk-layout desk-finishing'),
+            column, finishing.panel));
+      // The part shown, in the middle, named as the list down the left names it.
+      layout = add(make('section', 'stack'), held.sources ? sourcesPart(found) : reading);
+      layout.id = 'desk-material-panel';
+      layout.setAttribute('aria-label', held.sources ? 'Research & sources'
+        : options.find(one => one.id === selectedTab)?.name || 'The material');
     }
-    if(ours&&run.outline?.content_first&&run.outline.waiting&&shown.some(one=>one.name===selected&&one.kind==='deck'))column.prepend(slideTextReview(run.outline,held));
-    if (!shown.length) column.append(make('p', 'quiet', 'Nothing is made at this level.'));
-    const finishing = finishingMaterial();
-    if (finishing) {
-      finishing.panel = deskKit.panel(finishing); finishing.panelKey = deskKit.panelKey(finishing);
-      // Finishing is scoped to this material; All materials is the way to check another.
-      const others = capsule('All materials', 'quiet', () => openFinishing(true), 'desk-finishing-all');
-      others.setAttribute('aria-label', 'Finishing: choose another material of this level');
-      finishing.scope = add(make('p', 'quiet desk-finishing-scope'),
-        'Checking ' + cardTitle(finishing.view) + ' only. ', others);
+    held.reader = keepReader && editingReader ? held.reader
+      : { stamp: readerStamp, node: layout, material: selectedCard?.name, editing: editable,
+        materialStamp };
+    return layout;
+  };
+  const planReview = () => {
+    const node = waitingPlan ? trainingPlanReview(run.training_plan, held) : null;
+    if (node) {
+      node.id = 'desk-plan-review'; node.tabIndex = -1;
+      node.dataset.key = 'desk-plan-review';
     }
-    // Finishing sits beside the material on a wide screen, and above it on a phone, so it
-    // opens where the person is looking.
-    const reading = !finishing ? add(make('div', 'stack'), column)
-      : narrow() ? add(make('div', 'stack'), finishing.scope, finishing.panel, column)
-        : add(make('div', 'stack'), finishing.scope, add(make('div', 'desk-layout desk-finishing'),
-          column, finishing.panel));
-    // The part shown, in the middle, named as the list down the left names it.
-    layout = add(make('section', 'stack'), held.sources ? sourcesPart(found) : reading);
-    layout.id = 'desk-material-panel';
-    layout.setAttribute('aria-label', held.sources ? 'Research & sources'
-      : options.find(one => one.id === selectedTab)?.name || 'The material');
-  }
-  held.reader = {stamp: readerStamp, node: layout};
-  const planReview = waitingPlan ? trainingPlanReview(run.training_plan, held) : null;
-  if (planReview) {
-    planReview.id = 'desk-plan-review'; planReview.tabIndex = -1;
-    planReview.dataset.key = 'desk-plan-review';
-  }
-  place({ title: found.title || 'Untitled', back: true, compact: narrow(), keep: keepReader ? layout : null,
-    above: named.length ? [make('span', '', levelsText(named))] : [],
-    actions: folded(actions) }, [
-    zoned('top', workbenchPulse(found, run)),
-    // Everything about whose turn it is, in one rail beside the work.
-    gathered('rail', [
+    return node;
+  };
+  // Everything about whose turn it is, in one rail beside the work. Its progress card is
+  // drawn again by itself as the run moves (deskProgress).
+  const progress = () => (conversation || waitingPlan ? null : progressPart(found, held, lead));
+  const railPart = () => {
+    const progressNode = progress();
+    const box = gathered('rail', [
       workbenchArc(found, run, { preparingPlan, waitingPlan }),
       ours ? workbenchMove(found, held, run) : null,
       waitingPlan || found.progress?.map ? null : pageHead(preparingPlan ? (run.outline_first ? 'One Quick scan prepares an editable outline. Detailed research waits for your approval.' : 'I’ll prepare the topics and teaching plan for you to check, then build the training.') : conversation ? 'Read the retained materials. Make checked edits in conversation; only you mark a material ready.' : DESK_WORDS.lede),
@@ -4279,7 +4373,7 @@ function paintDesk(fresh, fromPoll = false) {
       !ours && run.mine === false ? theirsPart(run, !view.sheet && !run.driver) : null,
       ours && run.notice ? noticePart(run) : null,
       ours ? needsPart(found, held, run) : null,
-      conversation || waitingPlan ? null : progressPart(found, held, lead),
+      progressNode,
       ours && run.outline?.content_first && run.outline.waiting ? slideTextNotice(run.outline, held, shown) : null,
       run.question && ours ? questionPart(run, found.title) : null,
       run.problem ? problemPart(run, lead === 'problem') : null,
@@ -4287,16 +4381,40 @@ function paintDesk(fresh, fromPoll = false) {
       adding(run) && ours && !held.unsent ? documentsCard(run, lead === 'documents') : null,
       preparingPlan || waitingPlan ? null : levelStanding(found, level),
       finished ? publishCard(run, published) : null,
-    ]),
-    partsList,
-    zoned('work', planReview),
-    zoned('work', preparingPlan || waitingPlan ? null : layout),
+    ]);
+    if (box) DESK_PROGRESS.set(box, { node: progressNode, ticking });
+    return box;
+  };
+  // What is built afresh is built in the order the desk was always built in: what one part
+  // sets as it is built, another may read.
+  const builders = [['desk-parts', partsList],
+    ['desk-work', () => zoned('work', preparingPlan || waitingPlan ? null : reader())],
+    ['desk-plan', () => zoned('work', planReview())],
+    ['desk-top', () => zoned('top', workbenchPulse(found, run))], ['desk-rail', railPart],
     // Under the work: the steps behind the four phases, what Ready means, and what the
     // assistant did in each job. None of it is about whose turn it is.
-    zoned('foot', progressMap(found, held, !preparingPlan && !waitingPlan, Boolean(planReview))),
-    zoned('foot', preparingPlan || waitingPlan ? null : readyExplanation()),
-    zoned('foot', conversation ? null : activityLogCard(view.path)),
+    ['desk-map', () => zoned('foot', progressMap(found, held, !preparingPlan && !waitingPlan,
+      waitingPlan))],
+    ['desk-ready', () => zoned('foot', preparingPlan || waitingPlan ? null : readyExplanation())],
+    ['desk-log', () => zoned('foot', conversation ? null : activityLogCard(view.path))]];
+  const built = new Map(held.drawnRound === round ? []
+    : builders.map(([name, build]) => [name, build()]));
+  held.drawnRound = round;
+  const part = (name, fill) => [name, round, () => (built.has(name) ? built.get(name)
+    : builders.find(([one]) => one === name)[1]()), fill];
+  placeParts({ title: found.title || 'Untitled', back: true, compact: narrow(),
+    above: named.length ? [make('span', '', levelsText(named))] : [],
+    actions: folded(actions), mark: ['desk', view.path, round] }, [
+    part('desk-top'),
+    part('desk-rail', (box) => deskProgress(box, progress, ticking)),
+    part('desk-parts'),
+    part('desk-plan'),
+    part('desk-work'),
+    part('desk-map'),
+    part('desk-ready'),
+    part('desk-log'),
   ], fresh);
+  tidyPictures();
   if (editing) {
     const restored = editing.key && focusKey(editing.key);
     const node = restored ? document.activeElement : editing.id && byId(editing.id);

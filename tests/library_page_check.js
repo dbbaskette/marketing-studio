@@ -20,6 +20,12 @@ class Node {
   addEventListener(k, fn) { this.listeners[k] = fn; }
   replaceChildren(...nodes) { drawn.push(this.className); for (const c of this.children) c.parent = null; this.children = []; this.append(...nodes); }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
+  // What follows a kept part (the catalog's filter row) drawn new: a drawing of its parent too.
+  after(...nodes) {
+    const p = this.parent; drawn.push(p.className);
+    let at = p.children.indexOf(this) + 1;
+    for (const n of nodes) { if (n.parent) n.remove(); n.parent = p; p.children.splice(at++, 0, n); }
+  }
   contains(n) { return this === n || this.children.some((c) => c.contains(n)); }
   focus() { document.activeElement = this; }
   showModal() { this.open = true; }
@@ -318,6 +324,39 @@ async function post(route, body) {
   waiting[0][1](answer([docs[0], docs[2]]));
   await settle();
   assert.deepEqual(racing.shownIds(), ['doc-1'], 'a late answer from an older load is not drawn');
+  // The search being typed in stays on the page through a load (#564): the same field, never
+  // taken off the page, its value and caret as they were, and its focus not set again; the list
+  // after it is drawn new, and the filters say what the answer brought.
+  {
+    const held = [];
+    const typing = new kit.Catalog({ studio: 'blog', post: (route) => (route === 'library' ? new Promise((resolve) => held.push(resolve)) : Promise.resolve({})) });
+    document.body.append(typing.node);
+    held.shift()(answer([docs[0]])); await settle();
+    const search = find(typing.node, 'library-query'), bar = all(typing.node).find((n) => n.tagName === 'form');
+    let removed = 0, focusedAgain = 0;
+    const remove = search.remove; search.remove = function () { removed += 1; return remove.call(this); };
+    search.value = 'Synthe'; search.listeners.input(); search.focus(); search.selectionStart = search.selectionEnd = 6;
+    search.focus = () => { focusedAgain += 1; document.activeElement = search; };
+    const list = all(typing.node).find((n) => n.className === 'library-list');
+    typing.changed('kind', 'blog'); await settle();
+    held.shift()({ ...answer([docs[1], docs[3]]), kinds: { blog: 'Blog' } }); await settle();
+    assert.equal(find(typing.node, 'library-query'), search, 'the same search field');
+    assert.equal(all(typing.node).find((n) => n.tagName === 'form'), bar, 'in the same filter row');
+    assert.equal(bar.parent, typing.node);
+    assert.equal(removed, 0, 'never taken off the page');
+    assert.equal(search.value, 'Synthe'); assert.equal(search.selectionEnd, 6);
+    assert.equal(document.activeElement, search); assert.equal(focusedAgain, 0, 'its focus is not set again');
+    assert.notEqual(all(typing.node).find((n) => n.className === 'library-list'), list, 'the list is drawn new');
+    assert.deepEqual(typing.shownIds(), ['doc-1', 'doc-3']);
+    assert.deepEqual(find(typing.node, 'library-kind').children.map((n) => n.textContent), ['All types', 'Blog'], "the choices are the answer's");
+    assert.equal(find(typing.node, 'library-kind').value, 'blog');
+    assert.equal(find(typing.node, 'library-filters-toggle').textContent, 'Filters (1)');
+    assert.equal(all(typing.node).filter((n) => n.tagName === 'form').length, 1, 'one filter row');
+    // Clear filters empties what was typed.
+    typing.clearFilters(); held.shift()(answer([docs[0]])); await settle();
+    assert.equal(find(typing.node, 'library-query'), search); assert.equal(search.value, '');
+    typing.node.remove();
+  }
   // A file of a type with no text to read: its name, type and size and a plain note, never an
   // error. It is previewed, downloaded and removed like any other, and cannot be ticked.
   const note = 'It is kept as the file it is. The library cannot read text from this type of file, so it cannot be used as a source.';

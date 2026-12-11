@@ -10,6 +10,9 @@ class Element {
   get style(){return {setProperty:(name,value)=>{this.styles||={};this.styles[name]=value;}};}
   get firstElementChild(){return this.children[0]||null;}
   get parentElement(){return this.parent||null;}
+  get parentNode(){return this.parent||null;}
+  // As a browser's: the same kind of node, the same attributes and words, the same children.
+  isEqualNode(other){const shown=node=>JSON.stringify([node.tagName,node.className,node.textContent,node.hidden,node.disabled,node.attributes,node.dataset,node.type||'',node.open||false]);return !!other&&shown(this)===shown(other)&&this.children.length===other.children.length&&this.children.every((child,at)=>child.isEqualNode(other.children[at]));}
   prepend(...children){this.children.unshift(...children);for(const child of children)child.parent=this;}
   remove(){if(this.parent)this.parent.children=this.parent.children.filter(child=>child!==this);this.parent=null;}
   before(...nodes){this.place(nodes,0);}
@@ -193,6 +196,7 @@ async function check(){
   await oldIntakeAddressesOpenTheDeskStart();
   await deskStartRecovery();
   await deskTakeOver();
+  await frontendRequests564();
   pageDefinesEveryElement();
   noUnusedPageParts();
   const checks=['Review mode with suggestions that meet: a cut beside a word another fix changes keeping that word as context and still accepted, two that add the same word at one place never both landing, and Accept all leaving a rewrite that would retire a flagged fix','Review mode’s Accept all sending what is shown and not flagged from both sets in one request, a hidden fix never accepted, the toast counting what was accepted, carried and no longer fits, and a retired suggestion naming the one that changed its words; keys that carry their set; the Consistency label; a choice made while a paragraph is open closing it; Fix, Dismiss, the filter and the checkbox keeping focus across a redraw; Quick check read again after a pause, not on every save; and a dismissed finding staying dismissed when text before it moves','Review mode with human-sounding suggestions: the polish start’s checkbox with a strength shown in place, Copy edit then Humanize with Stop and the line for each, the fixes acted on while Humanize works, both tools’ suggestions in reading order with their labels and one count, a wording fix’s alternatives picked then accepted, a rewrite of words an accepted fix changed retiring and naming the fix, the Show filter, Accept all leaving flagged ones from both, Quick check’s findings listed with Fix and Dismiss, Check again rerunning both, the choice in Review mode’s own first check, and the paragraph being edited kept while Humanize lands','a save that finds sections reordered elsewhere draws them, the field typed in kept','Review mode, the polish start’s Check spelling and grammar: Copy edit queued and a calm line with Stop while it checks, the draft as readable text with its headings and an image thumbnail, each fix marked inline with its reason, Accept and Reject, Accept all leaving a flagged fix, Reject all, a paragraph edited in place with a fix that no longer fits dropping out, Check again, Review Google changes previewing suggestions and comments before a single Send action, a new paragraph, a removed one and a comment listed, none said to stay here, Copy and Download otherwise, Edit everything and back, and the fixes stacked on a phone','typing on the desk while a poll and a job land: the title, the opening, a section’s text, section notes, the whole-draft note, an Outline brief, Finishing’s edit box and Review mode’s paragraph editor keep focus, caret and words, a field focused while its own section was rewritten shows the rewrite and types on from it, a section added meanwhile is drawn around the field, and a card the job changed is drawn again once focus leaves it','images on the desk: each part’s text shows its references as typed and no field holds image data, thumbnails under the parts that refer to them, an image kept nowhere said to be missing, the images read once and kept, autosaves free of image data, a pasted image shown as its reference, and Copy and Download with the images back at the end','Apply a voice in Finishing: a voice guide chosen, retired ones left out, each part before and after, Apply all leaving a part that changes a fact, code or its shape, and Skip','voice guides: the sidebar screen, a guide written by hand, one made from samples then read and edited, one being made discarded, and a saved one edited or retired','the voice switch: off by default, no Write as, Default voice, Change the voice, voice learning, Create voices for every author or voice-sample choices; kinds of post on their own screen with Back; on, each returns','The Reader aids and AI search group’s GEO additions: every tool listed in its group with the post’s Include a GEO review choice after them, an FAQ of 3 to 6 questions each ticked, edited or dropped and placed (before a closing call to action by default) and added all or ticked, the new form of an FAQ the post has, an out-of-date one only skipped, key takeaways after the opening, alt text said to come from what the post says, search questions as advice with Copy, Before publishing’s GEO review done, waiting, under way or out of date with Run GEO review beside the pre-publish check, and New blog’s choice off unless ticked','Repurpose’s SEO meta description counted in characters, refused over 155, kept with the post rather than made a new blog, copied, and said to be out of date after a change','Finishing on the desk: every tool listed with Copy edit first and Quick check in place of Proofread, Copy edit opening Review mode, Humanize previewed before and after with Apply, Edit, Skip and Apply all (a flagged change left), Quick check with Fix, facts with Add a source and Keep it, facts never applied all at once, headline alternatives, feedback in place and added to a typed note, the pre-publish check, a repurposed copy as a new blog, the Google Doc send with every change a suggestion or a comment, a full-screen sheet on a phone, a sheet opened from the panel on top on a phone and a tablet, a redraw on turning the screen, and no redraw under a focused control','an interview’s outline, a saved blog’s details and the old wizard’s address opening the desk start, the old Polish, paste and Google Doc addresses opening its polishing screen, a saved draft brought as it is','a GEO report for a published post: Home’s task and New blog’s link to it, a link read and shown before one press starts one job, the report as opaque paper with changes marked, additions where they go, no score, both downloads, a new Google Doc checked then sent, Run again saying what changed, Edit this post on the desk opening Finishing, and Blogs marking a GEO report; a published page built by scripts: the no-text refusal offering Ask Codex to find the post’s text only on a press, on the GEO report start, Run again and the start form, its progress with Stop and focus, a failure with the paste advice and Ask again, focus on the offer after each read that found no text, a found address read again and said quietly in the preview, Run again going ahead once found, a changed link letting the offer go, and read-only access unable to press it; review an existing post for AI search: the GEO first pass opening Finishing, Link to a published post read then started, a team collection post; polishing a draft on one screen: no kind of post or step tabs, Check spelling and grammar by default with its line and no style, landing in Review mode, no silent Proofread and tighten, feedback first, a kind only to reshape, optional tone and sources, and A draft switching to it','the parts of a blog down the left of its desk: each with its state, the part shown marked, a part chosen with a history entry, Back without reading the desk again, a poll that never moves the person, Sources brought into view, Finishing’s open tools, and a reload at the outline or a section','desk starts: a kind of post, a topic with three editable angles, an outline written from or shaped first, sources and research ticks, the progress screen with its clock, Stop and Retry, the draft opening on its own, an overrun said as such, the Outline reordering, writing a section and the draft, bringing back a removed section, and Add a source with a file, a library post and a link, kept with the blog unless ticked','Open on the desk from Home’s finished drafts, Blogs and the manuscript editor','a desk address opened with a fresh key: the first route waits for the page’s scripts, desk.js last, before drawing the desk, and a script that did not load said with Reload','every start-up step that calls into a later script waiting for it: a library= address, an address with no screen and a resumed desk start','the writing desk: a pasted draft started, typing saved with its revision and session, a section note rewritten while its card works, a selection shortened, History compared and restored, a stale save, a whole-draft note, and a finished run opened on the desk','keep or not, file by file','review aside open by default and folded per blog','Open as a Google Doc, confirmed, private, once','starts on Home: a topic, an outline or notes, a draft, and the Done card’s Pre-publish and Repurpose','feedback','access and memory kinds','request ownership','curation conflicts','article/finding disclosures',
@@ -621,6 +625,160 @@ async function curationConflict(){
   await form.listeners.submit({preventDefault(){}});
   assert.equal(writes.length,2);assert.equal(writes[1].expected,'new-token');
   assert.equal(writes[1].note,'My proposed note');assert.equal(f.get('detail-dialog').open,false);
+}
+// Issue #564: Blog Studio's page asks only for what it shows. A fresh load reads its
+// capabilities and the board once and leaves the hidden editorial screen unbuilt; the lists are
+// read every 15 s while nothing works, every 3 s while a blog does, never while the page is
+// hidden and once at once on its return; every follow loop waits while hidden and outlives a
+// failed read; an unchanged intake is not sent again; a poll keeps the person's focus.
+async function frontendRequests564(){
+  const settle=async(n=40)=>{for(let i=0;i<n;i++)await new Promise(r=>setImmediate(r));};
+  const capabilities={status:'local-only',message:'Local only',actions:{edit:true,memory:false,refresh:false}};
+  // 1. A fresh page load: app.js's start and runner.js's sStart, as the page's last lines run them.
+  {
+    const requests=[],settings={configured:true,defaults:{engine:'codex',seconds:600,research:'none',tone:'Clear',author:''},features:{}};
+    const f=fixture(url=>{requests.push(url);
+      if(url==='/api/capabilities')return capabilities;
+      if(url==='/api/run-settings')return settings;
+      if(url==='/api/runs')return {items:[],deleted:[]};
+      if(url==='/api/run-options')return {settings:{defaults:settings.defaults,research_sites:[]},sources:[],profiles:[],styles:[],agents:{codex:true}};
+      if(url==='/api/team')return {};
+      return {items:[],total:0};});
+    f.loadRunner();f.get('editorial-screen').hidden=true;
+    await f.run('Promise.all([capabilitiesOnce().then(appStart),sStart()])');await settle();
+    assert.equal(f.run('studio.screen'),'home');
+    const count=route=>requests.filter(url=>url===route||url.startsWith(route+'?')).length;
+    assert.equal(count('/api/capabilities'),1,'one capabilities read serves both starts');
+    assert.equal(count('/api/board'),1,'one board read: Home’s');
+    assert.equal(count('/api/receipts'),1,'the sharing status, shown on every screen, is still read');
+    assert.equal(f.get('results').children.length,0,'the hidden editorial screen is not built');
+    await f.run("sLegacy('board')");
+    assert.equal(f.get('editorial-screen').hidden,false);assert.equal(count('/api/board'),2,'shown, it reads its own board');
+    assert.ok(f.get('results').children.length>0,'and draws it');
+    const app=fs.readFileSync('skills/blog-studio/assets/management/app.js','utf8'),runner=fs.readFileSync('skills/blog-studio/assets/management/runner.js','utf8');
+    assert.match(app.slice(app.lastIndexOf('\n',app.length-2)),/capabilitiesOnce\(\)\.then\(appStart\)/,'the page starts with the shared read');
+    const tail=runner.split('// Keep initialization below this marker')[1];
+    assert.match(tail,/\nsPollSchedule\(\);/);assert.doesNotMatch(runner,/setInterval\(sPoll/,'no fixed 3 s interval');
+  }
+  // 2. The lists' clock.
+  {
+    const reads=[],timers=[];let rows=[];
+    const f=fixture(url=>{reads.push(url);return url==='/api/runs'?{items:rows,deleted:[]}:{items:[],total:0};});f.loadRunner();
+    f.set('setTimeout',(fn,wait)=>{timers.push({fn,wait});return timers.length;});f.set('clearTimeout',id=>{if(id&&timers[id-1])timers[id-1].cancelled=true;});
+    f.set('now',1000000);f.run('Date.now=()=>now');
+    const pending=()=>timers.filter(t=>!t.done&&!t.cancelled);
+    const tick=async()=>{const timer=pending()[0];assert.ok(timer,'a read is scheduled');timer.done=true;f.set('now',f.run('now')+timer.wait);await timer.fn();};
+    f.run("studio.screen='home';studio.listing=[];studio.deleted=[];studio.pollLast=now;sPollSchedule()");
+    const at=[];for(let n=0;n<10;n++){const before=reads.length;await tick();if(reads.length>before)at.push(f.run('now')-1000000);}
+    assert.deepEqual(at,[15000,30000],'with nothing working, the lists are read every 15 s');
+    rows=[{id:'w',title:'Working blog',status:'working'}];f.run('studio.listing='+JSON.stringify(rows));
+    reads.length=0;for(let n=0;n<3;n++)await tick();
+    assert.deepEqual(reads,['/api/runs','/api/runs','/api/runs'],'while a blog works, every 3 s');
+    f.run('document.hidden=true');reads.length=0;await tick();
+    assert.deepEqual(reads,[],'hidden, nothing is read');assert.equal(pending().length,0,'and the clock stops');
+    f.run('document.hidden=false');await f.run('sVisibilityChanged()');
+    assert.deepEqual(reads,['/api/runs'],'shown again, one read at once');assert.equal(pending().length,1,'and the clock goes again');
+    rows=[];f.run('studio.listing=[]');reads.length=0;await tick();
+    assert.deepEqual(reads,[],'idle again, 3 s is too soon');
+    await f.run("api('run-start',{id:'w'})");reads.length=0;await tick();
+    assert.deepEqual(reads,['/api/runs'],'an action that may start work brings the next read within 3 s');
+    assert.ok(!f.run('studio.pollFailures'),'no read failed');
+  }
+  // 3. Every follow loop: nothing while the page is hidden, one read once it is shown, and a
+  // failed read asked again after a longer wait, the next answer bringing the usual wait back.
+  const loop=async(name,{route,answer,start,base,after=()=>{}})=>{
+    const asked=[],timers=[];let fail=0;
+    const f=fixture(url=>{if(url.startsWith(route)){asked.push(url);if(fail>0){fail--;throw new Error('socket hang up');}return answer();}return {items:[],total:0};});
+    f.loadRunner();f.set('setTimeout',(fn,wait)=>{timers.push({fn,wait});return timers.length;});
+    f.run("globalThis.heard=[];document.addEventListener=(type,fn)=>{if(type==='visibilitychange')heard.push(fn);};document.removeEventListener=(type,fn)=>{heard=heard.filter(x=>x!==fn);}");
+    await f.run(start);await settle();
+    const first=asked.length,next=()=>{const timer=timers.shift();assert.ok(timer,name+': a next read is scheduled');return timer;};
+    f.run('document.hidden=true');
+    let timer=next();const running=timer.fn();await settle();
+    assert.equal(asked.length,first,name+' asks nothing while the page is hidden');
+    f.run('document.hidden=false;for(const fn of [...heard])fn()');await running;await settle();
+    assert.equal(asked.length,first+1,name+' asks once the page is shown again');
+    fail=1;timer=next();assert.equal(timer.wait,base,name+': the usual wait');await timer.fn();await settle();
+    assert.equal(asked.length,first+2);
+    timer=next();assert.ok(timer.wait>base,name+' asks again after a failed read, later: '+timer.wait);await timer.fn();await settle();
+    assert.equal(asked.length,first+3,name+' outlives a failed read');
+    after(f,timers);
+  };
+  await loop('New blog’s angles',{route:'/api/desk-angles?',answer:()=>({operation:'op',busy:true,activity:[]}),base:3000,
+    start:"studio.screen='home';studio.deskStart={angleOp:'op'};sDeskAnglesShown(studio.deskStart,{operation:'op',busy:true,activity:[]})",
+    after:f=>assert.equal(f.run('studio.deskStart.anglesProblem')||'','','a failed read is not said as the end')});
+  await loop('Find where a page gets its text',{route:'/api/published-find-text?',answer:()=>({id:'x',status:'working',busy:true,activity:[]}),base:3000,
+    start:"globalThis.find={view:{id:'x',status:'working',busy:true,activity:[]},assistant:'Codex'};sFindText(find,{current:()=>true,found:async()=>{}})",
+    after:(f,timers)=>assert.equal(timers[0].wait,3000,'an answer brings the usual wait back')});
+  await loop('Repurpose',{route:'/api/tool-job?',answer:()=>({id:'j',status:'working'}),base:3000,
+    start:"globalThis.p={job:{id:'j',status:'working'}};studio.screen='desk';studio.desk={finish:{tool:'other',publish:p}};sDeskRepurposeFollow(studio.desk,p)"});
+  await loop('GEO report',{route:'/api/geo-report?',answer:()=>({id:'g',status:'working',activity:[]}),base:3000,
+    start:"studio.screen='geo-report';studio.geoReport={id:'g',view:{status:'working'}};sGeoWatch(studio.geoReport,studio.turn)"});
+  await loop('Voices for every author',{route:'/api/tool-job?',answer:()=>({id:'j',status:'queued'}),base:2000,
+    start:"studio.voiceBatch={operation:'o',jobs:[{author:'Ann Example',samples:1,job:{id:'j',status:'queued'}}],failed:[]};sVoicesBatch()"});
+  await loop('A background import',{route:'/api/tool-job?',answer:()=>({id:'j',status:'working',label:'Reading',progress:'Reading…'}),base:1000,
+    start:"globalThis.done=apiJob({id:'j',status:'working',label:'Reading',progress:'Reading…'});null"});
+  // 4. An unchanged intake is not sent again, however often New blog is drawn or touched.
+  {
+    const t=deskStartFixture();
+    t.f.run("globalThis.sent=[];{const intake=sBlogIntake(),ask=intake.request;intake.request=async body=>{sent.push(JSON.parse(JSON.stringify(body)));return ask(body);};}");
+    await t.f.run('sDeskBegin()');await settle();
+    const saves=()=>JSON.parse(t.f.run('JSON.stringify(sent)')).filter(body=>body.action==='save');
+    assert.equal(saves().length,1,'the new form is saved once');
+    for(let n=0;n<3;n++){await t.f.run('sDeskStart()');await settle();}
+    const form=t.nodes().find(n=>n.tagName==='form');
+    for(let n=0;n<3;n++){form.listeners.change();form.listeners.click({target:{closest:()=>true}});await t.tick();await settle();}
+    assert.equal(saves().length,1,'drawn again and toggled with nothing changed, nothing is sent');
+    await t.f.run("Object.assign(studio.deskStart,{file:{name:'draft.md',size:5,arrayBuffer:async()=>new TextEncoder().encode('Hello').buffer}})");await t.f.run('sDeskKeep(studio.deskStart)');
+    for(let n=0;n<3;n++){await t.f.run('sDeskStart()');await settle();}
+    assert.deepEqual(saves().slice(1).map(body=>Object.keys(body.patch)),[['fileData']],'a file goes once, and only it');
+    t.f.run("studio.deskStart.title='A new title'");await t.f.run('sDeskKeep(studio.deskStart)');
+    assert.deepEqual(saves().slice(2).map(body=>body.patch),[{title:'A new title'}],'a change sends only what changed');
+  }
+  // 5. A desk poll keeps the focus: the band and the aside are left as they are when nothing in
+  // them changed, and when one did, the same control in the new one takes the focus.
+  {
+    const t=deskStartFixture(url=>url.startsWith('/api/desk?')?deskView():null),f=t.f;
+    f.run("StudioShell.arc=(state,label)=>{const n=document.createElement('div');n.className='arc';n.textContent=label+' '+state.at;return n;};StudioShell.move=m=>{const n=document.createElement('div');n.className='move-card';const b=document.createElement('button');b.textContent=m.title||'';n.append(b);return n;};StudioShell.pulse=s=>{const n=document.createElement('span');n.textContent=s;return n;}");
+    await f.run("sRoute('desk','desk-blog').then(()=>sDeskChoose(studio.desk,'full'))");
+    const bench=f.run('studio.desk.bench'),aside=f.run('studio.desk.aside');
+    assert.ok(bench&&bench.parentNode,'the band shows');
+    const add=descendants(aside).find(n=>n.textContent==='Add a source');f.set('focused',add);f.run('document.activeElement=focused');
+    f.run('sDeskRefresh(studio.desk,studio.desk.view)');
+    assert.equal(f.run('studio.desk.aside'),aside,'an unchanged aside is not drawn again');assert.equal(f.run('studio.desk.bench'),bench,'nor the band');
+    assert.ok(aside.contains(add)&&aside.parentNode,'the focused button stays where it was');
+    const move=descendants(bench).find(n=>n.tagName==='button');f.set('focused',move);f.run('document.activeElement=focused');
+    f.run("{const held=studio.desk,before=held.view;held.view={...before,gaps:['A synthetic gap']};sDeskRefresh(held,before);}");
+    assert.equal(f.run('studio.desk.bench'),bench,'a change elsewhere leaves the band alone');
+    const shown=f.run('studio.desk.aside');assert.notEqual(shown,aside,'a changed aside is drawn again');
+    f.set('focused',descendants(shown).find(n=>n.textContent==='Add a source'));f.run('document.activeElement=focused');
+    f.run("{const held=studio.desk,before=held.view;held.view={...before,gaps:['A second synthetic gap']};sDeskRefresh(held,before);}");
+    const fresh=f.run('studio.desk.aside');assert.notEqual(fresh,shown);
+    assert.equal(descendants(fresh).find(n=>n.textContent==='Add a source').focused,true,'and its Add a source takes the focus');
+    f.set('focused',move);f.run('document.activeElement=focused');
+    f.run("{const held=studio.desk,before=held.view;held.view={...before,finished:{}};sDeskRefresh(held,before);}");
+    const band=f.run('studio.desk.bench');assert.notEqual(band,bench,'a changed band is drawn again');
+    assert.equal(descendants(band).find(n=>n.tagName==='button').focused,true,'its move takes the focus');
+  }
+  // 6. Review mode draws one set of activity lines: in the check's status box while it runs,
+  // on the page once it ends.
+  {
+    let view=reviewView();
+    const t=deskStartFixture(url=>{
+      if(url==='/api/desk-create'){view={...reviewView(),working:{id:'c1',kind:'finish-copyedit',status:'queued',busy:true,part:'finishing',action:'copyedit'},jobs:[{id:'c1',kind:'finish-copyedit',status:'queued',busy:true}],first_pass_problem:null};return view;}
+      if(url.startsWith('/api/desk?'))return view;
+      if(url.startsWith('/api/desk-images'))return {id:'review-blog',images:[]};
+      return null;});
+    t.f.run(fs.readFileSync('skills/blog-studio/assets/management/activity.js','utf8'));
+    await t.replacing("sDeskBegin({have:'draft'})");t.type('desk-manuscript','# A synthetic agentic post\n\nA workflow coordinate agents.');await t.submit();
+    assert.equal(t.f.run('studio.desk.mode'),'review');
+    const holders=()=>t.nodes().filter(n=>n.className==='activity-holder'),box=()=>t.nodes().find(n=>/(^| )review-status( |$)/.test(n.className));
+    assert.equal(holders().length,1,'one set of activity lines while the check runs');assert.ok(box().contains(holders()[0]),'in its status box');
+    t.f.run("{const held=studio.desk,before=held.view;held.view={...before,working:null,jobs:[]};sDeskRefresh(held,before);}");
+    assert.equal(box(),undefined);assert.equal(holders().length,1,'one set once it ends, on the page');
+    t.f.run("{const held=studio.desk,before=held.view;held.view={...before,working:{id:'c2',kind:'finish-copyedit',status:'queued',busy:true,part:'finishing',action:'copyedit'}};sDeskRefresh(held,before);}");
+    assert.equal(holders().length,1,'and one again in the status box of the next check');assert.ok(box().contains(holders()[0]));
+  }
 }
 // A question left unanswered (a promise that never settles) would let Node end quietly with
 // nothing failed: the check has to reach its end.

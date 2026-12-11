@@ -369,7 +369,7 @@ async function sPoll(){
   if(typeof S_SCRIPTS!=='undefined'&&!S_SCRIPTS.ran)return;  // Nothing is drawn again before the page's scripts have all run.
   if(document.hidden||studio.polling||studio.busy||studio.sheet||['settings','setup','editorial','voices','guides','desk','desk-start'].includes(studio.screen))return;
   if(Date.now()<(studio.pollAfter||0))return;
-  studio.polling=true;const turn=studio.turn;let failed=false;
+  studio.polling=true;studio.pollQuick=false;studio.pollLast=Date.now();const turn=studio.turn;let failed=false;
   try{if(studio.screen==='editor'){
     if(!studio.editorWatching)return;
     const found=await api('run?id='+encodeURIComponent(studio.id));if(turn!==studio.turn)return;
@@ -379,9 +379,33 @@ async function sPoll(){
   }if(studio.screen==='status'){const brand=await api('brand');if(turn!==studio.turn)return;if(JSON.stringify(brand)!==JSON.stringify(studio.brand)){studio.brand=brand;sStatusPage();}}if(['run','gate'].includes(studio.screen)&&studio.id){const found=await api('run?id='+encodeURIComponent(studio.id));if(turn!==studio.turn)return;if(studio.screen==='gate'){if(found.expected!==studio.found.expected){const alert=$('newer-version');if(alert&&alert.dataset.version!==found.expected){alert.dataset.version=found.expected;alert.hidden=false;alert.replaceChildren(sNode('p','','This blog changed while you were reading. Look at the new version before asking for changes.'),sButton('Read the new version',()=>studioNavigate('gate',found.id,studio.stage)));}}}else if(sEditingRun(found)&&!found.complete&&!found.saved_record&&!found.on_desk){await sRoute('editor',found.id,null,true);}else if(sRunSignature(found)!==studio.signature){sRun(found);}else{studio.found=found;sActivityUpdate($('studio-page'),found.activity,{id:found.id});}}else{const list=await api('runs');if(turn!==studio.turn)return;if(JSON.stringify([studio.listing,studio.deleted||[]])!==JSON.stringify([list.items,list.deleted||[]])){studio.listing=list.items;studio.deleted=list.deleted||[];if(studio.screen==='home')sHome();else if(studio.screen==='blogs')sBlogs();else sStatusPage();}}}catch(error){failed=true;studio.pollFailures=(studio.pollFailures||0)+1;studio.pollAfter=Date.now()+Math.min(S_POLL_MOST,S_POLL*2**(studio.pollFailures-1));if(studio.pollFailures===1)notice(error.message,true);}finally{studio.polling=false;if(!failed){studio.pollFailures=0;studio.pollAfter=0;}}
 }
 
+// sPoll's own clock: it reads every 3 s while a blog is working or waiting to start, every 15 s
+// while none is, and nothing while the page is hidden (the clock stops; shown again,
+// sVisibilityChanged reads once at once and starts it again). An action that may start work
+// brings the next read within 3 s (sPollSoon, called by app.js's api after a write).
+const S_POLL_IDLE=15000;
+function sPollWorking(){
+  const busy=row=>!!row&&(['working','queued'].includes(row.status)||!!row.working);
+  return (studio.listing||[]).some(busy)||['run','gate'].includes(studio.screen)&&busy(studio.found)||studio.screen==='editor'&&!!studio.editorWatching;
+}
+function sPollDue(){return !!studio.pollQuick||sPollWorking()||Date.now()-(studio.pollLast||0)>=S_POLL_IDLE;}
+function sPollSchedule(){clearTimeout(studio.pollTimer);studio.pollTimer=setTimeout(sPollTick,S_POLL);}
+async function sPollTick(){
+  studio.pollTimer=null;
+  if(document.hidden)return;
+  if(sPollDue())await sPoll();
+  if(!studio.pollTimer&&!document.hidden)sPollSchedule();
+}
+function sPollSoon(){studio.pollQuick=true;}
+// A follow loop's next wait: `base` after an answer, doubled after each failed read in a row, up
+// to half a minute. A refusal (a 4xx answer: the job or report is gone) is not worth asking again.
+const S_FOLLOW_MOST=30000;
+function sFollowWait(base,failures=0){return Math.min(S_FOLLOW_MOST,base*2**failures);}
+function sTransient(error){return !(error&&error.status>=400&&error.status<500);}
+
 function sVisibilityChanged(){
-  if(document.hidden){if(studio.screen==='desk')return sDeskShare(studio.desk);}
-  else{studio.pollAfter=0;return sPoll();}
+  if(document.hidden){clearTimeout(studio.pollTimer);studio.pollTimer=null;if(studio.screen==='desk')return sDeskShare(studio.desk);}
+  else{studio.pollAfter=0;return sPoll().finally(()=>sPollSchedule());}
 }
 
 function sBrandCard(){
@@ -1287,8 +1311,9 @@ async function sVoicesBatch(){
   sOpenSheet('Create voices for every author',sNode('p','','Each voice is learned in its own job. Review each one when it is ready: save it as provisional, or confirm it.'),failed,list,
     sNode('p','quiet','You can close this sheet; the jobs keep their place in the queue. Reopen it from Create voices for every author.'),
     sAdd(sNode('div','bar create-foot'),sButton('Start another batch',()=>{const batch=studio.voiceBatch;studio.voiceBatch=null;studio.voicesQueued=batch;return sVoicesForAuthors(null);}),sButton('Close',sCloseSheet)));
-  // Follow the jobs in place while this sheet stays open.
-  const owner=studio.sheet,follow=async()=>{await sShown();if(studio.sheet!==owner||!batch.jobs.some(row=>['queued','working'].includes(row.job.status)))return;try{for(const row of batch.jobs)if(['queued','working'].includes(row.job.status))row.job=await api('tool-job?job='+row.job.id);if(studio.sheet===owner){paint();setTimeout(follow,2000);}}catch(error){}};
+  // Follow the jobs in place while this sheet stays open. A read that fails is asked again later
+  // (sFollowWait); only a refusal ends the following.
+  const owner=studio.sheet,follow=async(failures=0)=>{await sShown();if(studio.sheet!==owner||!batch.jobs.some(row=>['queued','working'].includes(row.job.status)))return;try{for(const row of batch.jobs)if(['queued','working'].includes(row.job.status))row.job=await api('tool-job?job='+row.job.id);if(studio.sheet===owner){paint();setTimeout(follow,2000);}}catch(error){if(studio.sheet===owner&&sTransient(error)){paint();setTimeout(()=>follow(failures+1),sFollowWait(2000,failures+1));}}};
   setTimeout(follow,2000);
 }
 // New blog from my files: every file goes up at once and says what it has; the run starts from the readable ones.
@@ -1466,7 +1491,7 @@ function sVoiceSwitchShown(){
 // continued with, or the screen its address names. Both are drawn by desk.js, the last of the
 // page's scripts, so it waits for them (S_SCRIPTS) once the settings are in.
 async function sStart(){
-  await loadCapabilities();studio.settings=await api('run-settings');sVoiceSwitchShown();
+  await capabilitiesOnce();studio.settings=await api('run-settings');sVoiceSwitchShown();
   if(!S_SCRIPTS.ran)await S_SCRIPTS.wait;
   // Continue in another studio: a page opened with library= opens New blog with it (app.js read it).
   if(typeof libraryStart!=='undefined'&&libraryStart){
@@ -1493,7 +1518,7 @@ window.addEventListener('hashchange',()=>{const next=location.hash.slice(1).spli
 window.addEventListener('popstate',()=>{const query=new URLSearchParams(location.search),held=studio.desk;if(query.get('screen')==='desk'&&!query.get('stage')&&held&&held.id===query.get('id')&&studio.screen==='desk'&&studio.id===held.id&&held.mode!=='review'&&held.view&&!sDeskStarting(held.view)&&typeof sDeskReturnTo==='function'){sDeskReturnTo(held);return;}studioNavigate(query.get('screen')||'home',query.get('id'),query.get('stage'));});
 document.addEventListener('keydown',event=>{if(!studio.sheet)return;if(event.key==='Escape'){event.preventDefault();sCloseSheet();return;}if(event.key==='Tab'&&typeof Drafting!=='undefined'&&typeof Drafting.trapSheet==='function')Drafting.trapSheet(event,$('sheet'));});
 document.addEventListener('visibilitychange',sVisibilityChanged);
-setInterval(sPoll,3000);
+sPollSchedule();
 sStart().catch(sStartFailed);
 
 

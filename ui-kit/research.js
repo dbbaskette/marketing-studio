@@ -44,9 +44,23 @@ const StudioResearch = (() => {
     return found.links.length ? found : {...found, problem: file.name + ' has no web links in it. Links start with https://.'};
   }
 
+  // Queued notes, by project (notesScope) and section, kept while that project is drawn so
+  // a note typed and not yet saved survives each poll. Only the newest drawing of a note is
+  // held (its `notify`); once another project is drawn, the notes of the one left hold no
+  // part of the page, and those with nothing unsaved are let go (#564).
   const queuedNotes = new Map();
+  let notesScopeDrawn = null;
+  function leaveNotes(scope) {
+    for (const [key, held] of queuedNotes) {
+      if (key.startsWith(scope + '\n')) continue;
+      held.notify = () => {};
+      const unsaved = held.state.note !== (held.saved?.note || '') || held.writing || held.pending;
+      if (!unsaved) queuedNotes.delete(key);
+    }
+  }
   function noteEditor(row, hooks) {
     if (typeof Drafting === 'undefined' || !hooks.notes || !hooks.notesScope) return null;
+    if (hooks.notesScope !== notesScopeDrawn) { notesScopeDrawn = hooks.notesScope; leaveNotes(hooks.notesScope); }
     const key = hooks.notesScope + '\n' + row.id;
     let held = queuedNotes.get(key);
     if (!held) {
@@ -74,8 +88,48 @@ const StudioResearch = (() => {
       catch { status.textContent='Copy the note manually, then use the research refresh impact preview.'; }
     },'research-queue-copy-'+row.id);
     add(box,entry.wrap,add(make('div','bar'),save,copy),status,make('p','quiet field-hint','Saving queues a concern only. After research pauses or finishes, use the existing research refresh to preview affected sections and approve the actual change. Notes never alter in-flight evidence or final checked output.'));
-    held.loadNote().then(()=>{entry.input.value=held.state.note;entry.input.disabled=false;show();}).catch(error=>{status.textContent=message(error);});
+    // Read once, on the first drawing; every later drawing (each poll) is filled from what
+    // is held, at once, and asks nothing.
+    if (held.hydrated) { entry.input.disabled=false; show(); }
+    else held.loadNote().then(()=>{entry.input.value=held.state.note;entry.input.disabled=false;show();}).catch(error=>{status.textContent=message(error);});
     return box;
+  }
+
+  // Draws what `scratch` holds into `holder` in place of what it held, except the field being
+  // typed in: that field, and each part around it, never leave the page, so its caret, its
+  // selection and an input method's composition stay as they are (#564). Its twin in the new
+  // drawing (the same data-key, at the same depth) gives way to it. What the person typed
+  // stays, unless the editor drew another value than last time (as when an added folder
+  // clears its field). Anything else is drawn new.
+  const writes = node => { const tag = String(node && node.tagName || '').toLowerCase(); return tag === 'textarea' || (tag === 'input' && !['checkbox', 'radio', 'file', 'button', 'submit', 'reset', 'hidden', 'range', 'color'].includes(node.type)); };
+  const up = node => node.parentNode || node.parent || null;
+  const kids = node => Array.from(node.childNodes || node.children || []);
+  function graft(parent, children, kept) {
+    for (const child of kids(parent)) if (child !== kept) child.remove();
+    const at = children.indexOf(kept);
+    if (at > 0) kept.before(...children.slice(0, at));
+    if (at < children.length - 1) kept.after(...children.slice(at + 1));
+  }
+  const drewValue = new WeakMap();   // a field -> the value it was last drawn with
+  function place(holder, scratch) {
+    const last = new Map(Array.from(scratch.querySelectorAll('[data-key]')).filter(writes).map(node => [node, node.value]));
+    for (const [node, value] of last) drewValue.set(node, value);
+    const active = typeof document === 'object' && document ? document.activeElement : null;
+    const key = active && active.dataset && active.dataset.key;
+    const twin = key && writes(active) && active !== holder && holder.contains(active)
+      ? Array.from(scratch.querySelectorAll('[data-key]')).find(node => node.dataset.key === key) : null;
+    const was = [], now = [];
+    if (twin) { for (let n = active; n && n !== holder; n = up(n)) was.push(n); for (let n = twin; n && n !== scratch; n = up(n)) now.push(n); }
+    const same = twin && was.length === now.length && up(was[was.length - 1]) === holder && up(now[now.length - 1]) === scratch
+      && was.every((node, i) => node.tagName === now[i].tagName);
+    if (!same) { holder.replaceChildren(...kids(scratch)); return; }
+    for (let i = was.length - 1; i >= 0; i--) {
+      graft(i === was.length - 1 ? holder : was[i + 1], kids(i === was.length - 1 ? scratch : now[i + 1]).map(node => node === now[i] ? was[i] : node), was[i]);
+      if (i > 0) { was[i].className = now[i].className; was[i].hidden = now[i].hidden; }
+    }
+    for (const prop of ['className', 'placeholder', 'rows', 'readOnly']) if (twin[prop] !== undefined && active[prop] !== twin[prop]) active[prop] = twin[prop];
+    if (twin.value !== drewValue.get(active) && active.value !== twin.value) active.value = twin.value;
+    drewValue.set(active, twin.value);
   }
 
   class Editor {
@@ -309,7 +363,7 @@ const StudioResearch = (() => {
       const opened = Array.from(this.node.querySelectorAll('details[open][data-key]')).map(n => n.dataset.key);
       const scroll = this.node.scrollTop;
       let keptListScroll = 0;
-      this.node.replaceChildren();
+      const out = make('div');   // drawn here first, then placed (place) around a field being typed in
       const state = this.value;
       const panel = make('div', 'research-sources paper');
       add(panel, make('h3', 'card-title', this.a.label || 'Your sources'));
@@ -398,7 +452,7 @@ const StudioResearch = (() => {
       };
       if (long) {
         const find = field('Find a source', this.find || '', 'research-find'); find.input.type = 'search'; find.input.placeholder = 'Part of a title or address';
-        find.input.dataset.free = 'true'; find.input.addEventListener('input', () => { this.find = find.input.value; sift(); });
+        find.input.dataset.free = 'true'; find.input.addEventListener('input', () => { this.find = find.input.value; this.sift(); });
         const tools = make('div', 'bar');
         if (unread.length) {
           const all = button('All ' + sources.length, () => { this.only = ''; this.render(); }, 'research-show-all');
@@ -410,11 +464,12 @@ const StudioResearch = (() => {
         add(panel, find.wrap, unread.length ? tools : null, shown);
       }
       for (const source of this.only === 'unread' ? unread : sources) { const row = this.source(source); row.dataset.find = ((source.name || '') + ' ' + (source.origin || '')).toLowerCase(); list.append(row); }
-      sift();
+      // The field a person types in may outlast this drawing (place): it sifts the newest list.
+      this.sift = sift; sift();
       keptListScroll = this.listNode ? this.listNode.scrollTop : 0; this.listNode = list;
       const extra = this.a.extra ? this.a.extra(this) : null;
       if (!state || (!state.sources.length && !extra)) list.append(make('li', 'quiet', state ? 'Add material here, or allow external search below.' : 'Loading the source draft…'));
-      add(panel, list, extra); this.node.append(panel);
+      add(panel, list, extra); out.append(panel);
       }
       if (this.saved && !this.a.policyOnly) {
         const choices = add(make('section', 'paper stack'), make('h3','card-title','Saved research'));
@@ -424,13 +479,13 @@ const StudioResearch = (() => {
         },'research-saved-'+item.id));
         if(!array(this.saved.items).length) choices.append(make('p','quiet','No complete reviewed research is saved in this workspace yet.'));
         choices.append(button('Close saved research',()=>{this.saved=null;this.focused='research-saved';this.render();},'research-close-saved'));
-        this.node.append(choices);
+        out.append(choices);
       }
       if (this.previewed) {
         const p = this.previewed;
         const previewHeading = make('h3', 'card-title', p.source.name); previewHeading.tabIndex = -1; previewHeading.dataset.key = 'research-preview-heading';
         const previewText = make('pre', 'research-preview-text', p.text); previewText.tabIndex = 0; previewText.setAttribute('aria-label', 'Captured text of ' + p.source.name);
-        add(this.node, add(make('section', 'paper research-captured'), previewHeading,
+        add(out, add(make('section', 'paper research-captured'), previewHeading,
           make('p', 'quiet', array(p.warnings).join(' ')), previewText,
           p.total > p.text.length ? make('p', 'quiet', 'Showing the first ' + p.text.length.toLocaleString() + ' characters of ' + p.total.toLocaleString() + '.') : null,
           button('Close preview', () => { this.previewed = null; this.focused = this.previewOpener || 'research-files'; this.previewOpener = null; this.render(); }, 'research-close-preview')));
@@ -441,7 +496,7 @@ const StudioResearch = (() => {
         add(policy, check('Search for additional external sources', state.external, external => this.act('configure', {external}), 'research-external'),
           make('p', 'field-hint', this.a.policyHint ? this.a.policyHint(state) : summary(state)));
         if (state.external && state.sites.length) add(policy, check('Limit additional searches to my approved sites', state.restricted, restricted => this.act('configure', {restricted}), 'research-restricted'));
-        add(this.node, policy);
+        add(out, policy);
         const advanced = make('details', 'research-options'); advanced.dataset.key = 'research-options'; advanced.append(make('summary', '', 'Research options'));
         const workers = field('Research workers', '', 'research-workers'); const select = make('select', 'input'); select.dataset.key = 'research-workers';
         for (const [value, text] of [[3, 'Automatic · up to 3'], [1, '1 · sequential'], [2, 'Up to 2']]) { const option = make('option', '', text); option.value = String(value); select.append(option); }
@@ -449,10 +504,11 @@ const StudioResearch = (() => {
         const focus = field('Focus or topics to avoid', state.focus, 'research-focus', true); focus.input.addEventListener('change', () => this.act('configure', {focus: focus.input.value}));
         add(advanced, workers.wrap, make('p', 'field-hint', 'Bounded by existing assistant capacity and supported limits. Independent review remains separate.'), focus.wrap);
         if (state.sites.length) advanced.append(make('p', 'quiet', 'Approved sites: ' + state.sites.join(', ')));
-        this.node.append(advanced);
+        out.append(advanced);
       }
-      const status = make('p', this.problem ? 'problem' : 'quiet', this.problem || this.reading); status.setAttribute('role', this.problem ? 'alert' : 'status'); status.hidden = !status.textContent; this.node.append(status);
-      if (this.problem) this.node.append(button('Reload sources', () => this.load(), 'research-reload'));
+      const status = make('p', this.problem ? 'problem' : 'quiet', this.problem || this.reading); status.setAttribute('role', this.problem ? 'alert' : 'status'); status.hidden = !status.textContent; out.append(status);
+      if (this.problem) out.append(button('Reload sources', () => this.load(), 'research-reload'));
+      place(this.node, out);
       // Looking through the list never waits on a source being read.
       for (const control of this.node.querySelectorAll('button, input, textarea, select')) control.disabled = (this.busy || !state) && !control.dataset.free;
       if (this.listNode) this.listNode.scrollTop = keptListScroll;
@@ -462,7 +518,9 @@ const StudioResearch = (() => {
       for (const detail of this.node.querySelectorAll('details[data-key]')) detail.open = opened.includes(detail.dataset.key);
       if (restore) {
         const target = Array.from(this.node.querySelectorAll('[data-key]')).find(n => n.dataset.key === restore);
-        if (target && !target.disabled) {
+        // A field kept on the page while it was typed in (place) still has its focus and
+        // caret: touching either would break a composition in progress.
+        if (target && !target.disabled && document.activeElement !== target) {
           target.focus({ preventScroll: true });
           if (typing && restore === focused && typeof target.setSelectionRange === 'function') {
             const end = String(target.value || '').length;
@@ -576,17 +634,27 @@ const StudioResearch = (() => {
     return box;
   }
   // Working lines tick once a second while the card is on the page, and stop once it is not.
+  // A hidden page keeps no timer for them; shown again, their times are put right at once.
+  const pageHidden = () => typeof document === 'object' && document !== null && document.hidden === true;
+  // Every card hidden at once waits on the one shared wait, so redraws while hidden add no listeners.
+  let showing = null;
+  const whenShown = () => !pageHidden() ? Promise.resolve() : showing || (showing = new Promise(resolve => {
+    const back = () => { if (pageHidden()) return; document.removeEventListener('visibilitychange', back); showing = null; resolve(); };
+    document.addEventListener('visibilitychange', back);
+  }));
   function tick(box) {
     if (typeof setInterval !== 'function') return;
-    let shown = false, waited = 0;
-    const timer = setInterval(() => {
-      if (!box.isConnected) { waited += 1; if (shown || waited > 10) clearInterval(timer); return; }
-      shown = true;
+    let drawn = false, waited = 0, timer = null;
+    const beat = () => {
+      if (!box.isConnected) { waited += 1; if (drawn || waited > 10) clearInterval(timer); return; }
+      if (pageHidden()) { clearInterval(timer); whenShown().then(() => { timer = setInterval(beat, 1000); beat(); }); return; }
+      drawn = true;
       for (const span of box.querySelectorAll('[data-started]')) {
         const now = since(span.dataset.started);
         if (now !== null) span.textContent = ' · ' + duration(Math.max(Number(span.dataset.seconds) || 0, now)) + ' so far';
       }
-    }, 1000);
+    };
+    timer = setInterval(beat, 1000);
   }
   // The stage a stopped or paused run stopped in, from what it says of its ending: the
   // check, the final brief, the start again when the evidence is gathered again, or else the

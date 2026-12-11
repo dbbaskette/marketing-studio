@@ -283,6 +283,135 @@
     }
   }
 
+  // --- a screen drawn in parts ---------------------------------------------------------
+  // Each part of a screen that is drawn in parts, and what it was drawn from. A screen drawn
+  // again keeps every part whose source has not changed exactly as it is: its focus, its
+  // caret, what is typed in it, its Undo and a word still being composed.
+  const PARTS = new WeakMap();
+
+  // A question asked in place (Drafting.confirmInPlace) that sits between a holder's parts, at
+  // the top of <main> or in the item askedBeside puts under a list row, stays through a redraw
+  // where it was put: first, or just after its part. That part is held as it was, with the
+  // control that asked waiting behind the question, until the question is answered; then
+  // askedBeside draws the screen again. Each is [node, the part before it, or null when first].
+  function questionsIn(holder) {
+    const found = [];
+    let before = null;
+    for (const node of Array.from(holder.children)) {
+      if (PARTS.has(node)) { before = node; continue; }
+      const box = node.dataset && node.dataset.key === 'confirm-in-place' ? node
+        : node.querySelector && node.querySelector('[data-key="confirm-in-place"]');
+      if (box) found.push([node, before]);
+    }
+    return found;
+  }
+
+  function partName(node) {
+    return String(PARTS.get(node) || '').split('\n')[0];
+  }
+
+  // Put parts in a holder in order. A part is [name, what it is drawn from, how it is built],
+  // and a node already there that was built from the same is kept where it is, untouched.
+  // A fourth item fills a part, whether it was kept or built: a list inside it is fitted
+  // the same way, one item at a time. `made`, when given, is shown each part built afresh
+  // before it is put on the screen.
+  function fit(holder, parts, fresh, made) {
+    const kept = new Map();
+    const pending = fresh ? [] : questionsIn(holder);
+    const asked = new Map(pending.filter(([, after]) => after)
+      .map(([, after]) => [partName(after), after]));
+    for (const node of fresh ? [] : Array.from(holder.children)) {
+      if (PARTS.has(node)) kept.set(PARTS.get(node), node);
+    }
+    const nodes = [];
+    for (const [name, from, build, fill] of parts.filter(Boolean)) {
+      const mark = name + '\n' + JSON.stringify(from);
+      let node = kept.get(mark) || asked.get(name);
+      if (!node) {
+        node = build();
+        if (!node) continue;
+        PARTS.set(node, mark);
+        if (made) made(node);
+      }
+      kept.delete(mark);
+      if (fill) fill(node);
+      nodes.push(node);
+    }
+    placeAsking(nodes, pending);
+    // Remove replaced parts before ordering the survivors. Moving a retained editor in
+    // front of an obsolete sibling detaches it, which drops focus on the first key typed.
+    const wanted = new Set(nodes);
+    for (const node of Array.from(holder.children)) {
+      if (!wanted.has(node)) node.remove();
+    }
+    let at = holder.firstChild;
+    for (const node of nodes) {
+      if (node === at) at = at.nextSibling;
+      else holder.insertBefore(node, at);
+    }
+    while (at) {
+      const next = at.nextSibling;
+      at.remove();
+      at = next;
+    }
+  }
+
+  // What each disclosure in `holder` showed, by its data-key: with `shut`, open or closed, for
+  // each one that has a key; otherwise only which were open.
+  function disclosed(holder, shut) {
+    const all = Array.from(holder.querySelectorAll('details'));
+    if (shut) {
+      return new Map(all.filter((node) => node.dataset.key)
+        .map((node) => [node.dataset.key, Boolean(node.open)]));
+    }
+    return new Map(all.filter((node) => node.open).map((node) => [node.dataset.key, true]));
+  }
+
+  // Each disclosure in `root`, itself among them, put back as `was` says it was.
+  function disclose(root, was) {
+    if (!was.size) return;
+    const all = [...(root.tagName === 'DETAILS' ? [root] : []),
+      ...Array.from(root.querySelectorAll ? root.querySelectorAll('details') : [])];
+    for (const node of all) {
+      if (was.has(node.dataset.key)) node.open = was.get(node.dataset.key);
+    }
+  }
+
+  // Put a screen drawn in parts in place, in <main>. A screen drawn again keeps the reader's
+  // place: what had the focus has it again, with its caret, and what was open stays open. The
+  // toolbar is drawn again only when `spec.mark` changes. `how` is the page's own:
+  // `toolbar(spec)` draws its toolbar, `state` keeps the toolbar's mark (`barred`) and says
+  // whether a sheet is open (`sheet`), `shut` keeps a disclosure the person closed closed, and
+  // `away()` names where the focus goes when what had it is gone.
+  function placeParts(spec, parts, fresh, how) {
+    const holder = main();
+    const state = how.state;
+    const active = document.activeElement;
+    const focused = !fresh && active && active.dataset ? active.dataset.key : '';
+    const caret = focused && typeof active.selectionStart === 'number'
+      ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
+    const was = fresh ? new Map() : disclosed(holder, how.shut);
+    const bar = JSON.stringify(spec.mark);
+    if (fresh || bar !== state.barred) how.toolbar(spec);
+    state.barred = bar;
+    // A part built afresh is opened as it was while it is still off the screen, so its
+    // height does not animate open again on every poll and move the reader's place.
+    fit(holder, parts, fresh, (node) => disclose(node, was));
+    disclose(holder, was);
+    if (fresh) {
+      window.scrollTo(0, 0);
+      // Under an open sheet the focus stays in it: the sheet is aria-modal.
+      if (!state.sheet) byId('title').focus({ preventScroll: true });
+    } else if (focused && !document.body.contains(active) && !focusKey(focused)) {
+      byId(how.away ? how.away() : 'title').focus({ preventScroll: true });
+    }
+    if (caret && document.activeElement && document.activeElement.dataset
+        && document.activeElement.dataset.key === focused && document.activeElement !== active
+        && document.activeElement.setSelectionRange) {
+      document.activeElement.setSelectionRange(...caret);
+    }
+  }
+
   function sheetTitle(text) {
     const node = make('h2', 'sheet-title', text);
     node.id = 'sheet-title';
@@ -478,7 +607,8 @@
   window.StudioDesk = Object.freeze({ byId, main, make, add, count, list, series, ago, when,
     megabytes, pathInto, button, capsule, submitButton, pageForm, card, bullets, callout,
     segmented, slide, alertLine, narrow, money, lasted, lower, capital, spoken, given, cell,
-    saidBy, notify, copyBySelection, copy, ordered, pageHead, focusKey, placeAsking, sheetTitle,
+    saidBy, notify, copyBySelection, copy, ordered, pageHead, focusKey, placeAsking, fit,
+    placeParts, sheetTitle,
     problemLine, askedFrom, alerts, about, placeAsked, forgetFound, createStep, base64Of,
     slideName, slidesNamed, shortNote, keptPart, nameOf, lastLine, queued, spentSays,
     wantedCompanions, updating, upgradeOf, brandOf, wantedRows, releasesLine, linkToken,
