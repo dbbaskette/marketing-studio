@@ -406,11 +406,12 @@ class DeskResearchTests(Fixture):
             else:
                 fact = data['evidence']['facts'][0]['id']
                 value = dossier(data['worker'])
-                value['findings'] = [{**value['findings'][0], 'id': 'instance-min',
+                asked = [q['id'] for q in (data.get('task') or {}).get('planning_questions') or ()] or ['instance-min']
+                value['findings'] = [{**value['findings'][0], 'id': ident,
                                       'summary': {'text': TEXT, 'kind': 'summary', 'refs': [fact]},
-                                      'support': [fact], 'conditions': []}]
+                                      'support': [fact], 'conditions': []} for ident in asked]
                 value['sections'][0]['blocks'][0]['refs'] = [fact]
-                value['brief'][0]['blocks'][0]['refs'] = ['instance-min']
+                value['brief'][0]['blocks'][0]['refs'] = [asked[0]]
                 value = {key: value[key] for key in ('schema', 'findings', 'sections', 'brief')}
             return {'content': json.dumps(value), 'notes': 'Synthetic only'}
         return answer
@@ -453,7 +454,8 @@ class DeskResearchTests(Fixture):
 
     def test_desk_research_stopped_while_gathering_goes_on_from_its_kept_case(self):
         """A desk start's research stopped while gathering, carried through staging as
-        desk_jobs.research_run carries it (copy_case), goes on and reaches checked research."""
+        desk_jobs.research_run carries it (copy_case), goes on from the evidence it accepted
+        and reaches checked research: only the unfinished area is gathered again (#557)."""
         from studio_core import research_session
 
         def run_for():
@@ -463,22 +465,37 @@ class DeskResearchTests(Fixture):
         payload = {'title': 'Synthetic explanation',
                    'sources': [{'id': 'notes', 'origin': 'Supplied synthetic notes', 'text': TEXT,
                                 'name': 'Synthetic notes', 'purposes': ['reference'], 'status': 'ready'}],
-                   'documents': {'research-plan': '- **instance-min**: Minimum?'},
+                   'documents': {'research-plan': '- **instance-min**: Minimum?\n- **instance-max**: Maximum?'},
                    'research_from': {'documents': True, 'sites': [], 'web': False}}
         stop, calls, seen = threading.Event(), [], []
         answer = self.worker(calls)
+        kept_one, order = threading.Event(), []
+        def watch(event):
+            if event.get('streams'):
+                seen.append(event)
+                if any(row.get('status') == 'kept' for row in event['streams']):
+                    kept_one.set()
         def stopping(engine, data, guidance, **options):
             if (data.get('_execution') or {}).get('mode') == 'evidence':
-                stop.set()   # the person presses Stop while the area is gathered
+                order.append(data['worker'])
+                if len(order) == 2:
+                    # The person presses Stop once one area is kept, while the other is
+                    # gathered: its answer arrives after the Stop and is not adopted.
+                    kept_one.wait(20)
+                    stop.set()
             return answer(engine, data, guidance, **options)
         first = self.base / 'stopped-desk-research'
         first.mkdir()
         with self.assertRaises(Exception) as raised:
             synthesis_research.generate(first, run_for(), payload, stopping, seconds=60, stop=stop,
-                                        progress=lambda event: seen.append(event) if event.get('streams') else None)
+                                        progress=watch)
         ended = seen[-1]['ended_in']
-        self.assertEqual(ended['said'], 'Research stopped. Going on gathers the evidence again; your sources are kept.')
+        self.assertEqual((ended['part'], ended['how']), ('research', 'stopped'))
+        self.assertNotIn('regathers', ended, 'the collection is kept, not started again')
+        self.assertEqual(ended['said'], 'Research stopped. Kept: 1 of 2 research areas.')
         self.assertEqual(str(raised.exception), ended['said'], 'what Blog Studio keeps as the error is the sentence')
+        gathered = sum(call[0] == 'evidence' for call in calls)
+        self.assertEqual(gathered, 2)
         # Staging keeps the stopped case; the next try copies it into a new folder and goes on.
         kept = self.base / 'staging'
         kept.mkdir()
@@ -489,7 +506,10 @@ class DeskResearchTests(Fixture):
         synthesis_research.generate(again, run_for(), payload, answer, seconds=60, stop=threading.Event())
         facts, _ = research_contract.read_bundle(again / 'research')
         self.assertTrue(facts['review']['accepted'])
-        self.assertEqual(sum(call[0] == 'evidence' for call in calls), 2, 'the evidence is gathered again')
+        self.assertEqual(sum(call[0] == 'evidence' for call in calls) - gathered, 1,
+                         'only the area that was not kept is gathered again')
+        state = json.loads((research_session.case_for(again) / '.harness-research/collection.json').read_text())
+        self.assertEqual(state['generation'], 1, 'the same collection goes on')
 
 
 class ParallelMeterTests(unittest.TestCase):

@@ -163,15 +163,25 @@ evidence, preview or review text is added, and no request is made for it.
   which parts of the check hold is not known until the corrected dossier is planned, so until
   then none is kept. After an incomplete check, the parts a retry reviews again say so too.
   "Kept" is said and counted only of work that will not be done again as things stand.
-- What a stop does today, in every studio (Blog Studio too, since it goes on as the others
-  do): a stop during the independent check stops only the parts of the check at work; the
-  collection, the section drafts, the final brief and every part already checked are kept,
-  and going on checks only what is left, then the whole research. A stop at any other time,
-  or a selected original that changed, stops the collection: going on starts its next
-  generation, which gathers the evidence again and writes the drafts again, so nothing
-  gathered or written from it is called kept, and no correction is under way any more. A
-  stop that reaches a job before the run does (a studio's own Stop ending the job) leaves the
-  collection as it was, and what it accepted is kept. A pause keeps what it has.
+- What a stop does, in every studio (Training Studio, Presentation Studio, Infographic
+  Studio and Blog Studio): every stop keeps the evidence already accepted (#557). A stop
+  during the independent check stops only the parts of the check at work; the collection,
+  the section drafts, the final brief and every part already checked are kept, and going on
+  checks only what is left, then the whole research. A stop while evidence is gathered, a
+  section is combined or the final brief is written pauses the Harness Research collection
+  (`collection pause`), which keeps its accepted evidence and its registry, so the section
+  drafts and final brief written from them are kept too; going on resumes it and gathers,
+  writes and checks only what is unfinished. An answer that arrives after the stop is finished, never accepted: its area is
+  gathered again. A stop that reaches a job before the run does (a studio's own Stop ending
+  the job) leaves the collection as it was, and what it accepted is kept too. A pause keeps
+  what it has. Only a selected original that changed stops the collection: going on starts
+  its next generation, which gathers the evidence again and writes the drafts again, so
+  nothing gathered or written from it is called kept, and no correction is under way any
+  more. A collection stopped by an earlier Marketing Studio's Stop starts its next
+  generation the same way when research goes on, and so does a saved collection that was
+  asked something other than this run asks (its areas, questions or task fields).
+- A stop is shown as `stopped` (never `paused`), with `ended_in.how: stopped` and no
+  `regathers`; `regathers: true` is said only when going on gathers the evidence again.
 - `ended_in: {part: final-brief|review-unit|whole-check|research, how: failed|timed-out|stopped|paused|invalidated,
   label?, kept?, total?, regathers?, said, next}` when the run ended early. `next` is what the
   card says to do next, from the same ending (`research_transport.next_words`). It is computed once, after every

@@ -6,6 +6,7 @@ at each stage and research continued after each stop: an area, a section draft, 
 brief or a part of the check shown as kept is not done again until a later snapshot has said
 it will be (a correction round: phase needs-revision). How a run ended is one sentence, said
 once every peer has ended, and it is what the studio's error says too."""
+import json
 import os
 import threading
 import unittest
@@ -89,22 +90,43 @@ class KeptWalkTests(unittest.TestCase):
         self.assertEqual(ended['how'], 'stopped')
         self.assertEqual(raised.exception.research_ended['said'], ended['said'])
         self.assertEqual(transport.describe(last), ended['said'], 'describe says the same sentence')
+        # A person's Stop pauses the collection: what it accepted is kept, and nothing says
+        # the evidence is gathered again (#557).
+        self.assertNotIn('regathers', ended)
+        if ended['part'] in ('research', 'final-brief'):
+            self.assertEqual(self.collection()['status'], 'paused')
         if ended['part'] == 'research':
             self.assertEqual(ended['said'], 'Research stopped. ' + (transport.kept_summary(last) or
-                             'Going on gathers the evidence again; your sources are kept.'))
+                             'Nothing had finished yet; your sources are kept.'))
         # What to do next is said from the same ending, never a fixed line (#379).
-        self.assertEqual(ended['next'], transport.next_words(ended['part'], ended['how'], bool(ended.get('regathers'))))
-        if ended.get('regathers'):
-            self.assertNotIn('correction', last, 'no correction is under way once the collection starts again')
-            self.assertFalse([row for row in last['streams'] + (last.get('combining') or []) if row['status'] in ('kept', 'failed')],
-                             'nothing is kept, and a job the stop ended says it was stopped')
+        self.assertEqual(ended['next'], transport.next_words(ended['part'], ended['how'], False))
+        self.assertEqual(ended['next'], 'Next: continue when you are ready; what is kept is not done again.')
+        self.assertFalse([row for row in last['streams'] + (last.get('combining') or []) if row['status'] == 'failed'],
+                         'a job the stop ended says it was stopped')
         self.cancel.clear()
-        # Research goes on as Training Studio, Presentation Studio and Infographic Studio go
-        # on after a stop: a stopped collection starts its next generation.
-        facts, _ = self.run_units(restart_stopped=True)
+        self.stop_at = None
+        # Research goes on as every studio goes on after a stop (restart_stopped is what
+        # Training Studio, Presentation Studio, Infographic Studio and Blog Studio pass).
+        self.resumed_at = len(self.events)
+        facts, _ = self.run_units(restart_stopped=True, limit=limit)
         self.assertTrue(facts['review']['accepted'])
+        self.assertEqual(self.collection()['generation'], 1, 'the same collection went on')
         self.assert_kept_holds()
         return ended
+
+    def collection(self):
+        return json.loads((self.case() / '.harness-research/collection.json').read_text())
+
+    def done(self, before=False):
+        """The jobs done before the stop, or after research went on."""
+        events = self.events[:self.resumed_at] if before else self.events[self.resumed_at:]
+        return [event[1] for event in events if event[0] == 'do']
+
+    def kept_at_stop(self):
+        return self.kept(self.states_before_going_on()[-1])
+
+    def states_before_going_on(self):
+        return [event[1] for event in self.events[:self.resumed_at] if event[0] == 'state']
 
     def test_a_correction_round_never_shows_what_it_does_again_as_kept(self):
         facts, _ = self.run_units()
@@ -132,10 +154,100 @@ class KeptWalkTests(unittest.TestCase):
         self.stop_then_go_on(lambda phase, execution, done: done[0] == 'section' and execution['round'] == 2)
 
     def test_a_stop_while_writing_the_final_brief_again_keeps_only_what_is_kept(self):
-        # A stop outside the check stops the collection: going on gathers the evidence again,
-        # so no section draft is called kept.
+        # A stop outside the check keeps the collection: the section drafts are kept, and only
+        # the final brief is written again (#557).
         ended = self.stop_then_go_on(lambda phase, execution, done: done == ('final',) and execution['round'] == 2)
-        self.assertEqual(ended['said'], 'Research stopped. Going on gathers the evidence again; your sources are kept.')
+        self.assertEqual(ended['part'], 'final-brief')
+        self.assertIn('section drafts are kept; only the final brief is written again', ended['said'])
+        after = self.done()
+        # Until the final brief is written again: the corrected check of round 1 may ask for
+        # a correction once more when research goes on, which is a later decision.
+        self.assertFalse([done for done in after[:after.index(('final',))] if done[0] in ('area', 'section')],
+                         'nothing gathered or drafted is done again')
+
+    # A person's Stop in the first round (#557): it keeps the evidence accepted and the
+    # drafts kept, and going on does only the unfinished work.
+
+    def test_a_stop_while_gathering_keeps_the_accepted_areas(self):
+        self.change = None
+        areas = lambda done: [item for item in done if item[0] == 'area']
+        ended = self.stop_then_go_on(lambda phase, execution, done: done[0] == 'area'
+                                     and len(areas(self.done_so_far())) == 3, limit=1)
+        before = areas(self.done(before=True))
+        self.assertEqual(len(before), 3)
+        kept = {item for item in self.kept_at_stop() if item[0] == 'area'}
+        self.assertEqual(kept, set(before[:2]), 'the two areas accepted before the stop are kept')
+        self.assertEqual(ended['said'], 'Research stopped. Kept: 2 of 4 research areas.')
+        # The third area's answer came after the stop: it was not adopted, and is gathered
+        # again with the fourth. The two kept areas are not.
+        self.assertEqual(sorted(areas(self.done())), sorted({('area', unit_cases.area_of(f'question-{n}')) for n in range(4)} - kept))
+        attempts = {row['id']: len(row['attempts']) for row in self.collection()['workstreams']}
+        self.assertEqual({attempts[ident] for _, ident in kept}, {1}, 'the evidence accepted before the stop is the evidence used')
+        self.assertEqual(attempts[before[2][1]], 2, 'the late answer was finished, never accepted, and the area tried again')
+
+    def test_a_stop_while_combining_keeps_the_evidence_and_the_kept_drafts(self):
+        self.change = None
+        sections_of = lambda done: [item for item in done if item[0] == 'section']
+        ended = self.stop_then_go_on(lambda phase, execution, done: done[0] == 'section'
+                                     and len(sections_of(self.done_so_far())) == 3, limit=1)
+        drafted = sections_of(self.done(before=True))
+        self.assertEqual(ended['part'], 'research')
+        self.assertEqual(ended['said'], 'Research stopped. Kept: 4 of 4 research areas and 2 of 4 section drafts.')
+        after = self.done()
+        self.assertFalse([item for item in after if item[0] == 'area'], 'no area is gathered again')
+        self.assertEqual(sorted(sections_of(after)), sorted({('section', unit_cases.area_of(f'question-{n}')) for n in range(4)}
+                                                            - set(drafted[:2])),
+                         'only the drafts not kept are written')
+        self.assertEqual(after.count(('final',)), 1)
+
+    def test_a_stop_while_writing_the_final_brief_keeps_every_draft(self):
+        self.change = None
+        ended = self.stop_then_go_on(lambda phase, execution, done: done == ('final',))
+        self.assertEqual(ended['part'], 'final-brief')
+        self.assertEqual(ended['said'], 'Research stopped during the final brief. All 4 section drafts are kept; '
+                                        'only the final brief is written again.')
+        after = self.done()
+        self.assertFalse([item for item in after if item[0] in ('area', 'section')],
+                         'no area is gathered and no kept draft is written again')
+        self.assertEqual(after.count(('final',)), 1)
+
+    def test_going_on_with_a_changed_request_does_not_reuse_the_evidence(self):
+        # A changed question names another case: nothing gathered for the old one is used.
+        self.change = None
+        self.stop_at = lambda phase, execution, done: done[0] == 'area' and len(
+            [item for item in self.done_so_far() if item[0] == 'area']) == 3
+        with self.assertRaises(InterruptedError):
+            self.run_units(limit=1)
+        self.cancel.clear()
+        self.stop_at, self.resumed_at = None, len(self.events)
+        self.task['planning_questions'][3]['question'] = 'Synthetic question 3, asked another way'
+        facts, _ = self.run_units(restart_stopped=True, limit=1)
+        self.assertTrue(facts['review']['accepted'])
+        self.assertEqual(len([item for item in self.done() if item[0] == 'area']), 4, 'every area is gathered for the new request')
+
+    def test_a_collection_saved_for_another_request_starts_its_next_generation(self):
+        # The guard behind the case's name: were the same case asked something else, the
+        # paused collection is not resumed with evidence gathered for the old request.
+        self.change = None
+        self.stop_at = lambda phase, execution, done: done[0] == 'area' and len(
+            [item for item in self.done_so_far() if item[0] == 'area']) == 3
+        with self.assertRaises(InterruptedError):
+            self.run_units(limit=1)
+        self.assertEqual(self.collection()['status'], 'paused')
+        case = self.case()
+        basis = case.parent.name
+        self.cancel.clear()
+        self.stop_at, self.resumed_at = None, len(self.events)
+        self.task['planning_questions'][3]['question'] = 'Synthetic question 3, asked another way'
+        with mock.patch.object(research_run.session, 'case_basis', return_value=basis):
+            facts, _ = self.run_units(restart_stopped=True, limit=1)
+        self.assertTrue(facts['review']['accepted'])
+        self.assertEqual(self.case(), case)
+        self.assertEqual(self.collection()['generation'], 2)
+        self.assertEqual(len([item for item in self.done() if item[0] == 'area']), 4, 'every area is gathered for the new request')
+
+    def done_so_far(self):
+        return [event[1] for event in self.events if event[0] == 'do']
 
     def test_a_stop_while_checking_again_names_the_part(self):
         ended = self.stop_then_go_on(lambda phase, execution, done: done[0] == 'unit' and execution['round'] == 2)
@@ -286,6 +398,51 @@ class ListingTests(unittest.TestCase):
         self.assertEqual({ident: (unit['status'], unit['again']) for ident, unit in run.units_shown.items()},
                          {'unit-a': ('kept', False), 'final': ('waiting', True)})
         self.assertEqual(run.units_plan, '.harness-research/plan.json')
+
+
+class StopHoldsTests(unittest.TestCase):
+    """A person's Stop pauses the collection (#557), and what counts as the same request."""
+
+    def run_with(self, command):
+        run = object.__new__(research_run.Run)
+        run.state_lock, run.case, run.collection_stopped = threading.RLock(), 'case', False
+        run.workflow = mock.Mock()
+        run.workflow.command.side_effect = command
+        return run
+
+    def test_a_stop_pauses_the_collection(self):
+        run = self.run_with(lambda case, group, action, value=None: {'status': 'paused'})
+        run.hold()
+        self.assertEqual([call.args[1:3] for call in run.workflow.command.call_args_list], [('collection', 'pause')])
+        self.assertFalse(run.collection_stopped)
+
+    def test_a_collection_that_cannot_be_paused_is_stopped_and_said_to_gather_again(self):
+        def command(case, group, action, value=None):
+            if action == 'pause':
+                raise ValueError('Collection input fingerprint changed; invalidate collection before reuse.')
+            return {'status': 'stopped'}
+        run = self.run_with(command)
+        run.hold()
+        self.assertEqual([call.args[2] for call in run.workflow.command.call_args_list], ['pause', 'stop'])
+        self.assertTrue(run.collection_stopped)
+
+    def test_the_same_request_is_known_as_harness_research_keeps_it(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            run = object.__new__(research_run.Run)
+            run.state_file = Path(folder) / 'collection.json'
+            task = {'topic': 'Topic', 'audience': 'Readers', 'purpose': '', 'scope': 'Scope ', 'source_mode': 'public'}
+            run.request = {'schema': 1, **task, 'execution_mode': 'parallel', 'max_investigators': 3,
+                           'workstreams': [{'id': 'area1', 'questions': ['Why? ']}]}
+            saved = {**run.request, 'purpose': 'Default purpose', 'scope': 'Scope', 'max_investigators': 1,
+                     'execution_mode': 'sequential', 'workstreams': [{'id': 'area1', 'questions': ['Why?']}]}
+            run.state_file.write_text(json.dumps({'request': saved}))
+            self.assertTrue(run.same_request(), 'trimmed text, a default purpose and fewer workers ask the same')
+            run.state_file.write_text(json.dumps({'request': {**saved, 'workstreams': [{'id': 'area1', 'questions': ['How?']}]}}))
+            self.assertFalse(run.same_request())
+            run.state_file.write_text(json.dumps({'request': {**saved, 'scope': 'Another scope'}}))
+            self.assertFalse(run.same_request())
 
 
 class WordsTests(unittest.TestCase):

@@ -112,8 +112,10 @@ class Run:
         self.final_again, self.sections_again = False, set()
         self.units_plan = None    # the review plan file the units were last listed from
         self.ended_at = None      # 'check' or 'final' when the run ended there
-        # The collection was stopped: going on starts its next generation, which gathers the
-        # evidence again, so nothing gathered or written from it is kept.
+        # The collection was stopped because a selected original changed (or could not be
+        # paused): going on starts its next generation, which gathers the evidence again, so
+        # nothing gathered or written from it is kept. A person's Stop pauses the collection
+        # instead, and keeps what it accepted (#557).
         self.collection_stopped = False
         self.host_lock = threading.RLock()    # over the host record of invocations
         self.state_lock = threading.RLock()   # over the progress the page is shown
@@ -252,9 +254,18 @@ class Run:
             status = self.workflow.command(case, 'collection', 'status')
             if status['status'] == 'stale':
                 raise ValueError('Saved research inputs changed. Refresh sources explicitly; earlier work is kept.')
+            if status['status'] != 'stopped' and not self.same_request():
+                # Never go on with evidence gathered for a different request (#557): the
+                # case is named from the task and its areas, so this is a guard, and the
+                # collection starts its next generation as a stopped one does.
+                status = self.workflow.command(case, 'collection', 'invalidate', self.request)
             if status['status'] == 'paused' and self.allowed():
+                # A person's Stop or a pause left it paused: what it accepted is kept, and
+                # going on gathers and writes only what is unfinished (#557).
                 status = self.workflow.command(case, 'collection', 'resume')
             if status['status'] == 'stopped':
+                # Stopped when a selected original changed, or by an older Marketing Studio's
+                # Stop: only an explicit going on starts its next generation.
                 if not self.restart_stopped:
                     raise ValueError('This collection was stopped. Its checked work is kept; explicitly retry research to start a new generation.')
                 status = self.workflow.command(case, 'collection', 'invalidate', self.request)
@@ -265,6 +276,26 @@ class Run:
         self.tracked = {'schema': 1, 'phase': 'investigate', 'round': 1, 'round_limit': rc.ROUNDS, 'streams': [
             {'id': a['id'], 'questions': self.request['workstreams'][i]['questions'],
              'status': 'kept' if a['id'] in kept else 'waiting'} for i, a in enumerate(self.areas)]}
+
+    def same_request(self):
+        """Whether the saved collection was asked what this run asks: the same task fields and
+        the same areas with the same questions, as Harness Research keeps them (trimmed, and
+        an empty purpose given its default)."""
+        def asked(request, saved=False):
+            fields = {}
+            for key in rc.TASK_FIELDS:
+                value = request.get(key)
+                value = value.strip() if isinstance(value, str) else value
+                if key == 'purpose' and not saved and not value:
+                    continue   # the helper fills in its default purpose
+                fields[key] = value
+            areas = [[area.get('id'), [question.strip() if isinstance(question, str) else question
+                                       for question in area.get('questions') or ()]]
+                     for area in request.get('workstreams') or ()]
+            return fields, areas
+        saved = (json.loads(session.bytes_of(self.state_file)).get('request')) or {}
+        mine, theirs = asked(self.request), asked(saved, saved=True)
+        return mine[1] == theirs[1] and all(theirs[0].get(key) == value for key, value in mine[0].items())
 
     def report(self, phase=None, stream=None, state=None):
         """Tell the page where the run is: its phase, an area's state, the agents at work and
@@ -307,8 +338,8 @@ class Run:
         def by(test):
             return [attempt for attempt in attempts if attempt.get('started_at') and test(attempt)]
         if self.collection_stopped:
-            # Whatever a peer finishes after the stop is gathered or written again later, and
-            # no correction is under way: going on starts the collection's next generation.
+            # Whatever a peer finishes after the collection stopped is gathered or written
+            # again later, and no correction is under way: going on starts its next generation.
             self.redo(streams=[area['id'] for area in tracked['streams']],
                       sections=[row['id'] for row in tracked.get('combining') or ()], final=True)
             if self.final_shown == 'kept':
@@ -534,12 +565,11 @@ class Run:
             raise ValueError('A selected original changed during research. Earlier evidence is kept; capture and approve its new revision.')
         if self.cancelled():
             # A check in units is stopped by itself: the collection stays complete, and the
-            # units it accepted are kept for when it goes on.
+            # units it accepted are kept for when it goes on. Anywhere else the collection is
+            # paused, never stopped: the evidence it accepted, its registry and the drafts
+            # written from it are kept, and going on does only what is unfinished (#557).
             if checking: checking.stop()
-            else:
-                self.workflow.command(case, 'collection', 'stop')
-                with self.state_lock:
-                    self.collection_stopped = True
+            else: self.hold()
             self.report('stopped')
             raise InterruptedError('Research stopped; accepted evidence is kept.')
         if not self.allowed():
@@ -547,6 +577,17 @@ class Run:
             self.workflow.command(case, 'collection', 'pause')
             self.report('paused')
             raise InterruptedError('Research paused; accepted evidence is kept.')
+
+    def hold(self):
+        """A person's Stop: the collection is paused, keeping what it accepted (#557). Where
+        Harness Research refuses to pause it (its inputs no longer check out), it is stopped
+        as before, and going on gathers the evidence again."""
+        try:
+            self.workflow.command(self.case, 'collection', 'pause')
+        except Exception:
+            self.workflow.command(self.case, 'collection', 'stop')
+            with self.state_lock:
+                self.collection_stopped = True
 
     def reuse_review_context(self):
         """Under a section policy that reuses reviews: whether the saved review context is the
@@ -758,9 +799,9 @@ class Run:
             workflow.command(case, 'collection', 'finish', {**terminal, 'outcome': 'completed',
                 'note': 'The host transport returned from this isolated invocation.'})
             if require_cancelled:
-                workflow.command(case, 'collection', 'stop')
-                with self.state_lock:
-                    self.collection_stopped = True
+                # Finished, never accepted: the area is investigated again when research goes
+                # on, and what the others accepted is kept (#557).
+                self.hold()
                 raise InterruptedError('Stopped research cannot adopt a late response.')
             value = json.loads(text)
             research_quality.evidence(value, task.get('research_policy'))
