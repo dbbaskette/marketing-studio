@@ -720,6 +720,15 @@ class RunnerPage(desk.Page):
             raise desk.Refusal(HTTPStatus.NOT_FOUND, 'No run is driving this training.')
         return path
 
+    def copying(self, path: str) -> str:
+        """A training to start new work from: one a run drives, or, on this computer, one a
+        conversation made, whose folder is only read (GitHub issue #554)."""
+        desk.registered(path)
+        if self.engine.driven(path) is None and (caller.remote()
+                                                 or not workspace.made_in_conversation(Path(path))):
+            raise desk.Refusal(HTTPStatus.NOT_FOUND, 'No run is driving this training.')
+        return path
+
     def on_desk(self, path: str) -> Path:
         """A desk training's folder, once this computer knows it and a run drives it. A
         saved training is refused: the desk's routes are not its own."""
@@ -971,12 +980,21 @@ class RunnerPage(desk.Page):
         if opened:
             where = self.engine.where(item['path'])
             item['saved_record'] = {**desk.conversation_record(Path(item['path'])),
-                                    'outcome': 'read-only', 'why': refusal, 'next': 'new',
+                                    'outcome': 'read-only', 'why': refusal,
+                                    'next': self.conversation_next(item['path']),
                                     'elsewhere': None, 'where': where,
                                     'outside': where == 'outside'}
             if caller.remote():
                 item['saved_record'].update(next=None, elsewhere=engines.KEPT_ON_COMPUTER)
         return item
+
+    @staticmethod
+    def conversation_next(path) -> str:
+        """The way on of a training a conversation made that Bring in refuses: Start new work
+        from this where its start form can be read from its folder, else Start a new training
+        (GitHub issue #554). Only reads."""
+        from runner import desk_migration
+        return 'copy' if desk_migration.conversation_start_form(Path(path)) else 'new'
 
     def with_conversation(self, item: dict) -> dict:
         """A training a conversation made, as the runner says it (GitHub issue #547): its one
@@ -993,7 +1011,8 @@ class RunnerPage(desk.Page):
         refusal = self.engine.bring_refusal(item['path'])
         if refusal:
             item['sentence'] = engines.CONVERSATION_KEPT
-            record.update(outcome='read-only', why=refusal, next='new', elsewhere=None)
+            record.update(outcome='read-only', why=refusal,
+                          next=self.conversation_next(item['path']), elsewhere=None)
         # On a phone nothing is offered that is done on the computer: one Bring in would
         # take says that bringing it in is done there; one it would not says why, and that
         # anything more is done there too.
@@ -1193,7 +1212,7 @@ class RunnerPage(desk.Page):
         if path in (SETTINGS, SETTINGS_SOURCES):
             return desk.as_json(HTTPStatus.OK, self.settings(path, sent))
         if path == COPY:
-            training = self.driving(desk.text(sent, 'path'))
+            training = self.copying(desk.text(sent, 'path'))
             return desk.as_json(HTTPStatus.OK, self.typed(
                 lambda: self.engine.copy_setup(training)))
         if path == MODELS:

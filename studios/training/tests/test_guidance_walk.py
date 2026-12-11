@@ -1,7 +1,8 @@
-"""The stage references, walked as written (GitHub issue #547). The reader of SKILL.md and the
-references is an assistant doing desk work in a conversation. Each step a stage reference
-teaches is run here, in its order, against a disposable conversation-owned desk training
-(workers faked, nothing real started), and what happens is what the reference says happens.
+"""The stage references, walked as written (GitHub issues #547 and #554). The reader of SKILL.md
+and the references is an assistant doing desk work in a conversation. Each step a stage
+reference teaches is run here, in its order, against a disposable conversation-owned desk
+training (workers faked, nothing real started), and what happens is what the reference says
+happens, to the end: handed to the runner, the training gets its index and reaches ready.
 
 Then every reference is scanned: no helper command that refuses desk work is named, however
 it is named, and nothing it tells the person to mark Ready is a material `ready` refuses."""
@@ -91,7 +92,7 @@ class GuidanceWalkTests(DeckCase):
         root = self.create(materials=['document', 'brief', 'scenario'], deck_target='pptx',
                            brand=CHOSEN, scope=list(desk_chat.KINDS))
         # research-plan, research-handoff: submitting accepts each on the desk; neither is
-        # marked Ready.
+        # marked Ready, and a handoff keeps both.
         self.supply_research(root)
         status = self.status(root)
         walk.append(('research-plan, research', 'submit each',
@@ -144,32 +145,55 @@ class GuidanceWalkTests(DeckCase):
         walk.append(('yoodli', 'scope yoodli on, submit, then Ready',
                      (submitted, self.status(root)['yoodli:main'])))
         self.assertEqual((submitted, self.status(root)['yoodli:main']), ('draft', 'approved'))
-        # package: not ready, for the deck's coverage and the copies; no index; no handoff
-        # without a runner research contract.
+        # package, before the handoff: not ready, for the deck's coverage and the copies, and
+        # no index.
         code, checked = self.helper(root, 'check', '--complete', '--all')
-        walk.append(('package', '`training.py check --complete --all`',
+        walk.append(('package', '`training.py check --complete --all`, before the handoff',
                      (code, checked['ready'], checked['blocking'])))
         self.assertEqual((code, checked['ready']), (1, False))
         self.assertTrue(any('coverage' in reason for reason in checked['blocking']))
         self.assertTrue(any('export' in reason for reason in checked['blocking']))
         self.assertFalse((root / 'README.md').exists())
-        walk.append(('package', 'index', 'not written'))
+        # package: `studio desk handoff` finishes it. The runner keeps the research submitted
+        # in the conversation and researches nothing; it reviews the deck drawn here for
+        # coverage, makes the brief's copy and writes the index.
         context = desk_chat.context(self.engine, root, 'handoff')
-        with self.assertRaises(WorkspaceError) as refused:
-            desk_chat.handoff(self.engine, root, context['expected_basis'], context['scope'])
-        self.assertIn('no saved runner research contract', str(refused.exception))
-        walk.append(('package', '`studio desk handoff`', 'refused: ' + str(refused.exception)))
-        self.assertFalse((root / 'README.md').exists())
+        jobs = len(self.workers.jobs)
+        desk_chat.handoff(self.engine, root, context['expected_basis'], context['scope'])
+        record = self.record(root)
+        ran = [kind for kind, _, _ in self.workers.jobs[jobs:]]
+        walk.append(('package', '`studio desk handoff`', ran))
+        self.assertEqual(record['execution'], 'runner')
+        self.assertEqual(record['research_contract'], desk_chat.IMPORTED)
+        self.assertEqual(ran, ['review'])
+        self.assertIsNone(record.get('problem'))
+        session = workspace.load(root)
+        self.assertEqual(session['artifacts']['deck']['reviewed_coverage']['deck_sha256'],
+                         session['artifacts']['deck']['sha256'])
+        self.assertIn('brief', session['exports'])
+        self.assertEqual(set(self.status(root).values()), {'approved'})
+        code, checked = self.helper(root, 'check', '--complete', '--all')
+        walk.append(('package', '`training.py check --complete --all`, after the handoff',
+                     (code, checked['ready'], checked['blocking'])))
+        self.assertEqual((code, checked['ready'], checked['blocking']), (0, True, []))
+        self.assertTrue((root / 'README.md').is_file())
+        self.assertEqual(workspace.load(root)['stage'], 'done')
+        walk.append(('package', 'index', 'written'))
         return root
 
     def test_every_stage_reference_does_what_it_says_in_a_conversation(self):
         self.walked([])
-        # The package reference says what the walk found: no index and no readiness for desk
-        # work in a conversation, and why.
+        # The package and conversation references say what the walk found: handoff to the
+        # runner finishes desk work in a conversation, keeping its research.
         package = (SKILL / 'references/stages/package.md').read_text(encoding='utf-8')
-        self.assertIn('Desk work in a conversation gets no index', package)
-        self.assertIn('does not reach `ready` either', package)
-        self.assertNotIn('itself once every requested material is Ready', package)
+        self.assertIn('Desk work in a conversation is finished by handing it to the runner '
+                      'with `studio desk handoff`', package)
+        self.assertIn('never researches again', package)
+        self.assertNotIn('gets no index', package)
+        self.assertNotIn('does not reach `ready` either', package)
+        conversation = (SKILL / 'references/conversation.md').read_text(encoding='utf-8')
+        self.assertIn('Handoff is how conversation work is finished', conversation)
+        self.assertNotIn('Copies, Google delivery or incompatible scope refuse', conversation)
 
     def test_nothing_is_marked_ready_that_ready_refuses(self):
         """Every material a reference tells the person to mark Ready can be, and what it
@@ -186,6 +210,105 @@ class GuidanceWalkTests(DeckCase):
                 else:
                     with self.assertRaises(WorkspaceError):
                         self.ready_context(root, target)
+
+
+class HandoffFinishesTests(DeckCase):
+    """GitHub issue #554: `studio desk handoff` finishes desk work in a conversation. The
+    copies and a Google Slides deck the runner draws are its own steps after the handoff,
+    made in the pretend Drive and slides tool, never Google. A Google Slides deck drawn in
+    the conversation is a local draft no runner step delivers, so the handoff refuses it."""
+    create = test_desk_chat.ConversationTests.create
+    submit = test_desk_chat.ConversationTests.submit
+    supply_research = test_desk_chat.ConversationTests.supply_research
+    ready = GuidanceWalkTests.ready
+    ready_context = GuidanceWalkTests.ready_context
+    status = GuidanceWalkTests.status
+    helper = GuidanceWalkTests.helper
+
+    def made_here(self, draw=True, **values):
+        """A guide, a brief and a deck made in the conversation, the two materials marked
+        Ready, and the deck drawn unless `draw` is false."""
+        root = self.create(**{'materials': ['document', 'brief'], 'deck_target': 'pptx',
+                              'brand': CHOSEN, 'scope': list(desk_chat.KINDS), **values})
+        self.supply_research(root)
+        for target, kind, text in (('blueprint', 'outline', BLUEPRINT),
+                                   ('document', 'text', DOCUMENT), ('brief', 'text', BRIEF)):
+            self.submit(root, target, kind, {'text': text})
+            self.ready(root, target)
+        self.submit(root, 'deck-outline', 'outline', {'outline': OUTLINE})
+        self.brand.offers_looks = True
+        context = desk_chat.context(self.engine, root, 'look')
+        desk_chat.answer(self.engine, root, {
+            'target': 'look', 'expected_basis': context['expected_basis'],
+            'answer': {'questionId': context['requirements']['questionId'],
+                       'choice': 'default', 'response': 'Use the displayed default.'}})
+        if draw:
+            context = desk_chat.context(self.engine, root, 'deck')
+            sections = {ident: drawn(spec['artifacts']['section'])
+                        for ident, spec in context['requirements']['sections'].items()}
+            desk_chat.submit(self.engine, root, {'kind': 'drawing', 'target': 'deck',
+                             'expected_basis': context['expected_basis'],
+                             'payload': {'sections': sections}})
+        return root
+
+    def handed(self, root):
+        context = desk_chat.context(self.engine, root, 'handoff')
+        jobs = len(self.workers.jobs)
+        desk_chat.handoff(self.engine, root, context['expected_basis'], context['scope'])
+        return [kind for kind, _, _ in self.workers.jobs[jobs:]]
+
+    def finished(self, root):
+        code, checked = self.helper(root, 'check', '--complete', '--all')
+        self.assertEqual((code, checked['ready'], checked['blocking']), (0, True, []))
+        self.assertTrue((root / 'README.md').is_file())
+
+    def test_the_runner_makes_the_requested_copies_after_the_handoff(self):
+        root = self.made_here(copies=['google', 'word'])
+        self.ready(root, 'deck')
+        self.assertEqual(self.copies.drive.docs, {})
+        self.assertEqual(self.handed(root), ['review'])
+        session = workspace.load(root)
+        self.assertEqual(set(session['exports']), {'document', 'brief'})
+        self.assertEqual(len(self.copies.drive.docs), 2)
+        self.assertEqual(set(self.status(root).values()), {'approved'})
+        self.finished(root)
+
+    def test_a_google_slides_deck_drawn_in_the_conversation_is_not_handed_on(self):
+        root = self.made_here(deck_target='google')
+        self.assertTrue(workspace.load(root)['pending_local_decks'])
+        context = desk_chat.context(self.engine, root, 'handoff')
+        before = desk_chat._files(root)
+        with self.assertRaises(WorkspaceError) as refused:
+            desk_chat.handoff(self.engine, root, context['expected_basis'], context['scope'])
+        self.assertEqual(str(refused.exception), desk_chat.LOCAL_DRAFT)
+        self.assertEqual(desk_chat._files(root), before)
+        self.assertEqual(self.record(root)['execution'], 'conversation')
+        self.assertEqual(self.slides.imported, [])
+
+    def test_the_runner_draws_a_google_slides_deck_handed_on_before_it_is_drawn(self):
+        root = self.made_here(deck_target='google', draw=False)
+        self.assertEqual(self.handed(root), ['section', 'section', 'review'])
+        self.assertEqual(len(self.slides.imported), 1)
+        session = workspace.load(root)
+        self.assertNotIn('deck', session.get('pending_local_decks') or {})
+        link = root / workspace.artifact(root, session, 'deck')['file']
+        self.assertEqual(link.name, 'deck-link.md')
+        self.assertEqual(self.status(root)['deck'], 'draft')
+        self.assertFalse((root / 'README.md').exists())
+        # The person marks the deck Ready on the desk, and the runner writes the index.
+        self.engine.mark_ready(root, 'deck', workspace.sha256_file(link))
+        self.finished(root)
+
+    def test_handoff_without_research_from_the_conversation_is_refused(self):
+        root = self.create(materials=['document'], scope=list(desk_chat.KINDS))
+        self.submit(root, 'blueprint', 'outline', {'text': BLUEPRINT})
+        context = desk_chat.context(self.engine, root, 'handoff')
+        before = desk_chat._files(root)
+        with self.assertRaises(WorkspaceError) as refused:
+            desk_chat.handoff(self.engine, root, context['expected_basis'], context['scope'])
+        self.assertEqual(str(refused.exception), desk_chat.NO_RESEARCH)
+        self.assertEqual(desk_chat._files(root), before)
+        self.assertFalse(self.record(root).get('research_contract'))
 
 
 class GuidanceScanTests(DeckCase):

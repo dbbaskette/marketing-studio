@@ -14,9 +14,9 @@ If `ready` is false, resolve what you can, tell the user what remains, and do no
 
 ## The index
 
-Training Studio writes the index, `README.md`, itself, and only when its runner runs the training and every requested material is Ready. Never write or save it by hand. Desk work in a conversation gets no index: it is handed to the runner (`studio desk handoff`, as the conversation reference describes) only with a runner research contract, which research submitted in the conversation does not give.
+Training Studio writes the index, `README.md`, itself, and only when its runner runs the training and every requested material is Ready. Never write or save it by hand.
 
-Desk work in a conversation does not reach `ready` either: no checked operation records the deck's coverage review or makes the copies, so `blocking` keeps naming them. Say so; do not work around it.
+Desk work in a conversation is finished by handing it to the runner with `studio desk handoff`, as the conversation reference describes. The runner keeps the research submitted in the conversation and never researches again. It reviews a deck drawn in the conversation for coverage, makes the requested copies and writes the index once every material is Ready. Until the handoff, `blocking` names the deck's coverage review and the copies. Mark again on the desk any material the runner changes.
 
 ## Report
 

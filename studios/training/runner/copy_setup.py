@@ -10,7 +10,9 @@ What a caller needs to know
   (links, files, pasted text and where it may search), then every readable document added
   to it since, from the copy the training kept. `left` says, in sentences, what could not
   be brought.
-- The training copied is only read. It may be working, finished or run by someone else.
+- The training copied is only read. It may be working, finished or run by someone else, or
+  be one a conversation made in a folder of its own, which keeps no run record: its start
+  form is then its session record and intake.
   Nothing is started and nothing of it changes: the new training is made by Start, as any
   other, and researches again from the first.
 - A document pinned from the Document Library is brought as the revision the training kept,
@@ -21,7 +23,10 @@ What a caller needs to know
 from __future__ import annotations
 
 import base64
+from contextlib import contextmanager
 from pathlib import Path
+import shutil
+import tempfile
 
 import workspace
 from workspace import WorkspaceError
@@ -39,6 +44,8 @@ FULL = ('A training takes at most {most} files and pasted texts, so {count} of i
 UNREAD_FORM = 'This training’s start form cannot be read. Start a new training instead.'
 SAVED_LOOKS = ('Where its research looked could not be read from its saved record. Choose it '
                'again in step 2.')
+CONVERSATION_LOOKS = ('Where its research looked could not be read from its intake. Choose it '
+                      'again in step 2.')
 
 
 def _store(engine) -> research_sources.Sources:
@@ -96,11 +103,51 @@ def _saved_start(shown: dict, root: Path, left: list[str]) -> tuple[dict, dict]:
     return record, session
 
 
+def _conversation_start(root: Path, left: list[str]) -> tuple[dict, dict]:
+    """The start form of a training a conversation made, which keeps no run record: its
+    session record and intake, and where its intake says research looked (as Bring in reads
+    it, `Engine._brought`). Only reads (GitHub issue #554)."""
+    from runner import desk_migration
+    if not desk_migration.conversation_start_form(root):
+        raise WorkspaceError(UNREAD_FORM)
+    session = workspace.load(root)
+    try:
+        return {'research_from': pipeline.intake_research(
+            pipeline.answers(root).get('source scope'))}, session
+    except (WorkspaceError, TypeError, ValueError, KeyError, AttributeError):
+        left.append(CONVERSATION_LOOKS)
+        return {}, session
+
+
+@contextmanager
+def _read_copy(root: Path):
+    """A disposable copy of a conversation's session record and its documents, for reading
+    them: listing documents may note what it worked out, and that is noted in the copy, never
+    in the conversation's own folder. Links are copied as links, which are never read."""
+    with tempfile.TemporaryDirectory(prefix='training-copy-setup-') as temporary:
+        copy = Path(temporary) / root.name
+        (copy / workspace.STATE_DIR).mkdir(parents=True)
+        shutil.copyfile(root / workspace.STATE_DIR / 'session.json',
+                        copy / workspace.STATE_DIR / 'session.json', follow_symlinks=False)
+        supplied = root / 'sources' / 'supplied'
+        if supplied.is_dir() and not supplied.is_symlink() and not supplied.parent.is_symlink():
+            shutil.copytree(supplied, copy / 'sources' / 'supplied', symlinks=True)
+        yield copy
+
+
 def of(engine, path) -> dict:
     """What the start form is filled in with to make a training like this one."""
     root = engine.driven(path)
     if root is None:
-        raise WorkspaceError('No run is driving this training.')
+        # A training a conversation made: its folder is only read.
+        root = Path(path)
+        if not workspace.made_in_conversation(root):
+            raise WorkspaceError('No run is driving this training.')
+        left = []
+        record, session = _conversation_start(root, left)
+        values = settings_change.values(root, session, record)
+        with _read_copy(root) as copy:
+            return _filled(engine, copy, session, record, values, left)
     left = []
     with engine.files:
         try:
@@ -112,6 +159,11 @@ def of(engine, path) -> dict:
                 raise
             record, session = _saved_start(shown, root, left)
         values = settings_change.values(root, session, record)
+    return _filled(engine, root, session, record, values, left)
+
+
+def _filled(engine, root: Path, session: dict, record: dict, values: dict,
+            left: list[str]) -> dict:
     from studio_core import studios_config
     shared, _ = studios_config.read()
     store = _store(engine)

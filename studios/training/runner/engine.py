@@ -485,6 +485,26 @@ SAVED_FINISHED = ('This training was finished by the earlier step-by-step flow. 
 SAVED_WAITING = ('This training was saved by the earlier step-by-step flow, which no longer '
                  'continues. It opens on the desk once what it waits for clears.')
 SAVED_BRIEF = 'Saved by the earlier step-by-step flow. Open it to see what can be done with it.'
+# What a copy Bring in made of a training a conversation made says instead, on its record and
+# in lists: it was made in a conversation, not saved by the earlier flow (GitHub issue #554).
+BROUGHT_FROM = 'conversation'
+BROUGHT_RECORD = ('This training was made in a conversation and brought into the workspace. '
+                  'Nothing continues it as it was, and it cannot be opened on the desk. Its '
+                  'saved files are kept as they are.')
+BROUGHT_MIGRATES = ('This training was made in a conversation and brought into the workspace. '
+                    'Open it on the desk to carry on with it there; nothing is changed until '
+                    'you apply the preview.')
+BROUGHT_FINISHED = ('This training was finished in a conversation and brought into the '
+                    'workspace. Open it on the desk to change it there; every material you '
+                    'approved stays ready.')
+BROUGHT_WAITING = ('This training was made in a conversation and brought into the workspace. '
+                   'It opens on the desk once what it waits for clears.')
+BROUGHT_BRIEF = ('Made in a conversation and brought in. Open it to see what can be done with '
+                 'it.')
+SAVED_WORDS = {'record': SAVED_RECORD, 'migrates': SAVED_MIGRATES, 'finished': SAVED_FINISHED,
+               'waiting': SAVED_WAITING}
+BROUGHT_WORDS = {'record': BROUGHT_RECORD, 'migrates': BROUGHT_MIGRATES,
+                 'finished': BROUGHT_FINISHED, 'waiting': BROUGHT_WAITING}
 UNREAD_BRIEF = 'Its run record cannot be read. Open it to read its saved files.'
 # A training a conversation keeps outside the workspace, whose record cannot be read: it can
 # be neither brought in nor opened on the desk (GitHub issue #547).
@@ -7480,7 +7500,8 @@ class Engine(Reviewing):
         more. Nothing waits for the person and nothing runs; whether it opens on the desk is
         said when it is opened."""
         driver, mine = self._saved_driver(root)
-        return {'state': 'saved', 'sentence': UNREAD_BRIEF if kind == 'unread' else SAVED_BRIEF,
+        saved = BROUGHT_BRIEF if self._brought_in(root) else SAVED_BRIEF
+        return {'state': 'saved', 'sentence': UNREAD_BRIEF if kind == 'unread' else saved,
                 'needs': False, 'question': None, 'mine': mine, 'driver': driver,
                 'last_shared': None, 'notice': None, 'busy_since': None, 'saved': kind}
 
@@ -7677,6 +7698,14 @@ class Engine(Reviewing):
         except (OSError, ValueError) as failure:
             return str(workspace.unreadable('run', failure))
 
+    @staticmethod
+    def _brought_in(root: Path) -> bool:
+        """Whether a saved record is a copy Bring in made of a training a conversation made,
+        as its run record says. Reads that record only."""
+        from runner import desk_migration
+        raw = desk_migration._small(root, drafts.RECORD)
+        return isinstance(raw, dict) and raw.get('brought_from') == BROUGHT_FROM
+
     def _saved_driver(self, root: Path) -> tuple[dict | None, bool]:
         """Who drives a read-only record, as its readable run record names: (driver as the
         page is told, whether this computer may change it). Nobody, and this computer, when
@@ -7724,7 +7753,10 @@ class Engine(Reviewing):
                  'refusal': refusal, 'next': found.get('next') or self._next(root),
                  'files': self._saved_files(root), 'waits': [], 'retained': [],
                  'targets': []}
-        sentence = UNREAD_RECORD if kind == 'unread' else SAVED_RECORD
+        # A copy Bring in made of a training a conversation made says so, not that the earlier
+        # step-by-step flow saved it (GitHub issue #554).
+        words = BROUGHT_WORDS if self._brought_in(root) else SAVED_WORDS
+        sentence = UNREAD_RECORD if kind == 'unread' else words['record']
         can_open = can_migrate = False
         finished = None
         if kind == 'opening':
@@ -7738,7 +7770,7 @@ class Engine(Reviewing):
             usable = isinstance(expected, str)
             shown.update(waits=[self._waits('opening' if usable else 'journal')],
                          expected=expected if usable else None)
-            sentence = SAVED_WAITING
+            sentence = words['waiting']
         if found['outcome'] == 'finished':
             # A finished training keeps what it could do before: published as it stands,
             # read by a teammate, its files read and downloaded in place.
@@ -7749,9 +7781,9 @@ class Engine(Reviewing):
             finished = self._finished_shown(root)
             if not mine:
                 shown.update(outcome='waiting', waits=[self._waits('owner')])
-                sentence = SAVED_WAITING
+                sentence = words['waiting']
             else:
-                sentence, can_open = SAVED_FINISHED, True
+                sentence, can_open = words['finished'], True
         elif found['outcome'] == 'migrates':
             preview = desk_migration.migration_preview(self, root)
             if preview.get('outcome', {}).get('outcome') not in (None, 'migrates'):
@@ -7770,11 +7802,11 @@ class Engine(Reviewing):
                     self._busy_where(root) if self._waiting_on(said) == 'busy'
                     else self._waits(self._waiting_on(said), said)
                     for said in dict.fromkeys(preview['blockers'])])
-                sentence = SAVED_WAITING
+                sentence = words['waiting']
             else:
                 shown.update(retained=preview['retained'], targets=[
                     workspace.label(name) for name in preview['targets']])
-                sentence, can_migrate = SAVED_MIGRATES, True
+                sentence, can_migrate = words['migrates'], True
         return {'path': str(root), 'title': title, 'state': 'saved', 'flow': None,
                 'execution': 'saved', 'mine': mine, 'driver': driver, 'sentence': sentence,
                 'can_open_desk': can_open, 'can_migrate_desk': can_migrate,
@@ -8477,6 +8509,7 @@ class Engine(Reviewing):
         space, chosen, top = self.space(), settings.load(), Path(path)
         gitstate.identity(space.repo)
         session, root = self._bringing(space, top)
+        made_here = workspace.made_in_conversation(top)
         with self.files:
             copied = False
             try:
@@ -8484,7 +8517,7 @@ class Engine(Reviewing):
                 copied = True
                 if session['settings']['approval'] != 'page':
                     workspace.checkpoint(root, approval='page', by='page')
-                self._store(root, self._brought(root, chosen, space))
+                self._store(root, self._brought(root, chosen, space, made_here))
                 home.remember(root, session['title'], session['levels'])
                 self._commit(root, 'bring the training in from a conversation')
             except BaseException as failure:  # a training is brought in whole or not at all
@@ -8604,10 +8637,11 @@ class Engine(Reviewing):
         return None
 
     def _brought(self, root: Path, chosen: settings.Settings,
-                 space: gitstate.Workspace) -> dict:
+                 space: gitstate.Workspace, conversation: bool = False) -> dict:
         """A run record for a training made elsewhere, saying what its files cannot:
         which research run holds its approved plan, and that the documents it was
-        planned from are settled."""
+        planned from are settled. `conversation` says a conversation made it, which its
+        saved record then says too (GitHub issue #554)."""
         session = workspace.load(root)
         planned = workspace.statuses(root, session).get('research-plan', 'not-started')
         looks = pipeline.intake_research(pipeline.answers(root).get('source scope'))
@@ -8635,6 +8669,8 @@ class Engine(Reviewing):
             record['research'] = {'run': research['digest'], 'digest': research['digest'],
                                   'plan': workspace.sha256_file(root / pipeline.PLAN),
                                   'reviewed': True, 'reviewed_request': None}
+        if conversation:
+            record['brought_from'] = BROUGHT_FROM
         record['driver'] = team.claim(space)
         self._tried(record, 'intake', home.now(), 0.0, 'kept')
         return record

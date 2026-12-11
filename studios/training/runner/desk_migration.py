@@ -238,6 +238,23 @@ def _start_form(files) -> bool:
         and bool(files.get('intake.md', b'').strip())
 
 
+def conversation_start_form(root: Path) -> bool:
+    """Whether a training a conversation made has a start form that can be read, to start
+    new work from it: a supported session record and its intake. A conversation keeps no run
+    record, so none is asked for. Only reads, and never through a link (GitHub issue #554)."""
+    root = Path(root)
+    try:
+        if any(path.is_symlink() for path in (root, root / workspace.STATE_DIR,
+                                              root / format.SESSION, root / 'intake.md')):
+            return False
+        session = _small(root, format.SESSION)
+        with (root / 'intake.md').open('rb') as stream:
+            intake = stream.read(SMALL + 1)
+    except OSError:
+        return False
+    return format.session_supported(session) and len(intake) <= SMALL and bool(intake.strip())
+
+
 def _read_only(files, said, reason):
     return {'outcome': 'read-only', 'said': said, 'reason': reason,
             'next': 'copy' if _start_form(files) else 'new'}

@@ -22,6 +22,7 @@ from pathlib import Path
 import saved_fixtures
 from test_saved_states import SavedStopTests  # puts the helper and the runner on the path
 import workspace
+import desk
 from runner import desk_chat, desk_migration, drafts, engine as engines, page
 
 NOTHING_MADE = desk_migration.NOTHING_MADE
@@ -103,11 +104,17 @@ class ConversationStateCase(SavedStopTests):
             return self.proves_outside(state)
         root = self.brought(state)
         shown = self.never_says_finish_later(root)
+        # GitHub issue #554: the copy says it was made in a conversation and brought in,
+        # never that the earlier step-by-step flow saved it, on its record and in lists.
+        self.assertNotIn('step-by-step', shown['sentence'])
+        self.assertEqual(self.engine.brief(root)['sentence'], engines.BROUGHT_BRIEF)
         if outcome[0] == 'migrates':
-            self.assert_migrates(root, outcome[1])
+            self.assertEqual(shown['sentence'], engines.BROUGHT_MIGRATES)
+            self.assert_migrates(root, outcome[1], engines.BROUGHT_MIGRATES)
             # Its one next action was taken: it is desk work now.
             self.assertEqual(self.engine.view(root)['flow'], 'desk')
         elif outcome[0] == 'finished':
+            self.assertEqual(shown['sentence'], engines.BROUGHT_FINISHED)
             self.assertEqual(shown['saved_record']['outcome'], 'finished')
             self.assertTrue(shown['can_open_desk'])
             self.assert_refused(root, desk_migration.FINISHED)
@@ -115,6 +122,7 @@ class ConversationStateCase(SavedStopTests):
             self.assertEqual(self.engine.view(root)['flow'], 'desk')
         else:
             _, why, next_action = outcome
+            self.assertEqual(shown['sentence'], engines.BROUGHT_RECORD)
             before = self.workspace_state(root)
             self.assert_read_only(root, why, next_action)
             self.assertTrue(self.preview(root)['blockers'])
@@ -299,8 +307,10 @@ class CannotBeBroughtInTests(ConversationStateCase):
         native = page.RunnerPage(8765, self.engine)
         item = native.detail(str(top))
         record = item['saved_record']
+        # GitHub issue #554: its start form is read from its folder, so it offers Start new
+        # work from this.
         self.assertEqual((record['outcome'], record['why'], record['next']),
-                         ('read-only', said, 'new'))
+                         ('read-only', said, 'copy'))
         self.assertEqual(item['sentence'], engines.CONVERSATION_KEPT)
         for text in (said, item['sentence']):
             self.assertNotIn(str(self.base), text)
@@ -324,6 +334,51 @@ class CannotBeBroughtInTests(ConversationStateCase):
         brought = {entry['path'] for entry in next(
             paths for paths in found['paths'] if paths['id'] == 'bring-in-first')['needed_by']}
         self.assertNotIn(str(top), brought)
+        self.assertEqual(self.snapshot(top), before)
+        # Start new work from this fills the start form from its folder, which is only read.
+        # (A folder that holds the workspace holds the draft the form is given, too.)
+        jobs = len(self.workers.jobs)
+        values = self.engine.copy_setup(top)
+        self.assertEqual(values['title'], workspace.load(top)['title'] + ' copy')
+        self.assertEqual(len(self.workers.jobs), jobs)
+        if where != 'holds-workspace':
+            self.assertEqual(self.snapshot(top), before)
+
+    def test_a_start_form_that_can_be_read_comes_from_its_intake(self):
+        """GitHub issue #554: Start new work from this, for a conversation's training Bring in
+        refuses, fills the start form from its session record and intake, through the page's
+        own route, and its folder is only read. A phone is not offered it and is refused."""
+        from studio_core.shared_runner import caller
+        top = self.placed('conversation-blueprint-gate', 'in-repository')
+        before = self.snapshot(top)
+        native = page.RunnerPage(8765, self.engine)
+        status, _, body = native.write(page.COPY, {'path': str(top)})
+        found = json.loads(body)
+        self.assertEqual((status, found['title']), (200, 'Blueprint in conversation copy'))
+        self.assertEqual((found['values']['topic'], found['values']['audience'],
+                          found['values']['time_limit']),
+                         ('Rolling restarts on the platform',
+                          'Solutions engineers who deploy apps', '25 minutes'))
+        # Where research looked, as its intake's Source scope says it: the public web.
+        self.assertEqual(found['values']['research_from'],
+                         {'documents': False, 'sites': [], 'web': True})
+        self.assertEqual(found['left'], [])
+        with caller.answering({caller.VIA_HEADER: caller.NETWORK}):
+            with self.assertRaises(desk.Refusal):
+                native.write(page.COPY, {'path': str(top)})
+        self.assertEqual(self.snapshot(top), before)
+
+    def test_a_start_form_that_cannot_be_read_offers_a_new_training(self):
+        """A conversation's training whose intake was never written: Bring in refuses it where
+        it lies, and with no start form to read it offers Start a new training."""
+        from runner import copy_setup
+        top = self.placed('conversation-started', 'in-repository')
+        before = self.snapshot(top)
+        record = page.RunnerPage(8765, self.engine).detail(str(top))['saved_record']
+        self.assertEqual((record['outcome'], record['next']), ('read-only', 'new'))
+        with self.assertRaises(workspace.WorkspaceError) as refused:
+            self.engine.copy_setup(top)
+        self.assertEqual(str(refused.exception), copy_setup.UNREAD_FORM)
         self.assertEqual(self.snapshot(top), before)
 
     def test_every_stored_state_outside_the_workspace_can_be_brought_in(self):
@@ -416,8 +471,9 @@ class UnreadableBringTests(ConversationStateCase):
         item = page.RunnerPage(8765, self.engine).detail(str(top))
         self.assertNotIn('error', item)
         record = item['saved_record']
+        # Its session record and intake still read, so new work can start from it (#554).
         self.assertEqual((record['outcome'], record['why'], record['next']),
-                         ('read-only', said, 'new'))
+                         ('read-only', said, 'copy'))
         with self.assertRaises(workspace.WorkspaceError) as refused:
             self.engine.bring(top)
         self.assertEqual(str(refused.exception), said)

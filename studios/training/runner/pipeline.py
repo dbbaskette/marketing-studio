@@ -1218,7 +1218,12 @@ def stands(root: Path, session: dict, state: dict, asked: dict, run: dict,
                             for entry in (built.get('sections') or {}).values())))
     saved_round = (not drafts.on_desk(run) or not rounds
                    or (kept.get('saved') or {}).get('round') == rounds[-1].get('folder'))
-    if not (drafts.on_desk(run) and kept.get('redrawing')) and not pending_notes and not changed_sections and saved_round and state.get(name) in CURRENT and name not in asked and entry.get('sha256') \
+    # A round drawn in a conversation is kept there without a review. Once the runner has
+    # the training, it reviews that round for coverage and keeps it again (issue #554).
+    unreviewed = (drafts.on_desk(run) and not drafts.in_conversation(run) and bool(rounds)
+                  and rounds[-1].get('drawn_in') == 'conversation'
+                  and (entry.get('reviewed_coverage') or {}).get('deck_sha256') != entry.get('sha256'))
+    if not unreviewed and not (drafts.on_desk(run) and kept.get('redrawing')) and not pending_notes and not changed_sections and saved_round and state.get(name) in CURRENT and name not in asked and entry.get('sha256') \
             and not kept.get('redesign') and entry['sha256'] == workspace.sha256_file(file) \
             and (not rounds or holds(rounds[-1]) and (kept.get('saved') or {}).get('deck')
                  == rounds[-1].get('deck')):

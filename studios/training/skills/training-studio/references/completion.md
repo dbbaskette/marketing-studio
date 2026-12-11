@@ -1,6 +1,6 @@
 # Explicit completion and setting aside a local deck
 
-Saving a checked draft never means the person approved it. After the person reads it and explicitly marks it Ready, use the main desk's Mark ready button. This works while conversation owns execution, without runner handoff, research runtime pin or jobs.
+Saving a checked draft never means the person approved it. After the person reads it and explicitly marks it Ready, use the main desk's Mark ready button. This works while conversation owns execution, without runner handoff, research runtime pin or jobs. Marking Ready does not finish the training: the index, the deck's coverage review and the copies come from the runner after `desk handoff` (conversation reference).
 
 For browser-free approval, read `studio desk context --folder PATH --target ready/document` (or another current material, with @level). Submit `studio desk ready --folder PATH --input FILE`:
 

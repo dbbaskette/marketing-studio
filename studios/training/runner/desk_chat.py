@@ -776,6 +776,7 @@ def _ownership(engine, path, target, expected_basis, scope, selection=None):
             record['conversation_materials'] = [kind for kind in pipeline.MATERIALS
                                                 if kind in workspace.load(stage)['settings']['stages']]
         if target == 'handoff':
+            _accepted_research(stage, record)
             _handoff_check(staged, stage, record, scope)
             record['execution'] = 'runner'
         elif target == 'ownership':
@@ -860,7 +861,7 @@ def _research(engine, root, record, payload):
     _, manifest = research_contract.publish(root / research_contract.CASE, root / 'research')
     session = workspace.load(root)
     # Imported contract identifies actual checked bundle format, never an invented runtime.
-    session['research_contract'] = {'schema': 2, 'imported': True}
+    session['research_contract'] = dict(IMPORTED)
     workspace.store(root, session)
     workspace.write_atomic(root / pipeline.REPORT, (root / 'research/report.md').read_bytes())
     workspace.save(root, 'research', built=True)
@@ -962,6 +963,12 @@ def _drawing(engine, root, record, target, payload):
     record = engine._load(root)
     if record.get('problem'):
         raise WorkspaceError(record['problem']['what'])
+    # Drawn here and not reviewed: once the runner is handed the training, it reviews this
+    # round for coverage and keeps it again (`pipeline.stands`).
+    rounds = list(pipeline.read_built(root, level).get('rounds') or ())
+    if rounds:
+        rounds[-1] = {**rounds[-1], 'drawn_in': 'conversation'}
+        engine._note(root, level, rounds=rounds)
     found = engine._survey(root, record)
     step = next(step for step in found.steps if pipeline.bare(step.id) == 'deck-save' and workspace.split(step.artifact)[1] == level)
     engine._keep(root, engine._run(root), found, pipeline.Next('code', step))
@@ -1074,10 +1081,34 @@ def answer(engine, path, request):
     return show(engine, root)
 
 
+IMPORTED = {'schema': 2, 'imported': True}
+NO_RESEARCH = ('This training has no accepted research for the runner to use. Submit the '
+               'research in the conversation first, then hand the training on.')
+LOCAL_DRAFT = ('This Google Slides deck was drawn in the conversation and is an undelivered '
+               'local draft, which the runner does not deliver. Hand a Google Slides training on '
+               'before its deck is drawn, and the runner draws the deck and puts it into Google '
+               'Slides.')
+
+
+def _accepted_research(root, record):
+    """Research submitted in the conversation goes to the runner with the training: the
+    record takes the imported contract the session already holds, which names the checked
+    bundle format only, never a Harness Research runtime. Research accepted here is never
+    run again by the runner (GitHub issue #554)."""
+    if record.get('research_contract'):
+        return
+    session = workspace.load(root)
+    if (session.get('research_contract') == IMPORTED and (record.get('research') or {}).get('imported')
+            and workspace.statuses(root, session).get('research') == 'approved'):
+        record['research_contract'] = dict(IMPORTED)
+
+
 def _handoff_check(engine, root, record, scope):
     session = workspace.load(root)
-    if session['settings']['copies'] or session['settings']['deck_target'] == 'google':
-        raise WorkspaceError('Handoff would request copies. Continue the focused work in conversation.')
+    # Copies and a Google Slides deck the runner draws are its own steps after handoff. A
+    # Google Slides deck drawn here is a local draft that no runner step delivers.
+    if session.get('pending_local_decks'):
+        raise WorkspaceError(LOCAL_DRAFT)
     found = engine._survey(root, record)
     mapping = {'blueprint': 'outline', 'deck-outline': 'outline', 'research-plan': 'text',
                'research-start': 'research', 'research': 'research', 'research-report': 'research',
@@ -1092,7 +1123,7 @@ def _handoff_check(engine, root, record, scope):
         if step.id not in found.done and mapping.get(pipeline.bare(step.id), 'drawing') not in scope:
             raise WorkspaceError('The remaining runner plan exceeds this scope. Continue the focused work in conversation.')
     if not record.get('research_contract'):
-        raise WorkspaceError('This conversation has no saved runner research contract. Continue its focused work in conversation.')
+        raise WorkspaceError(NO_RESEARCH)
     ready = engine.ready(record['agent'])
     if not ready.ready:
         raise WorkspaceError(ready.problem)
