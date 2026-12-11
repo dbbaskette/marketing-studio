@@ -9,6 +9,9 @@ class Node{
  addEventListener(k,fn){this.listeners[k]=fn;}
  replaceChildren(...nodes){this.children=[];this.append(...nodes);}
  replaceWith(n){const i=this.parent.children.indexOf(this);this.parent.children[i]=n;n.parent=this.parent;}
+ remove(){if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);this.parent=null;}
+ before(...nodes){const p=this.parent;for(const n of nodes){if(n.parent)n.remove();n.parent=p;p.children.splice(p.children.indexOf(this),0,n);}}
+ after(...nodes){const p=this.parent;let at=p.children.indexOf(this)+1;for(const n of nodes){if(n.parent)n.remove();n.parent=p;p.children.splice(at++,0,n);}}
  contains(n){return this===n||this.children.some(c=>c.contains(n));}
  get childNodes(){return this.children;}
  querySelectorAll(selector){return all(this).filter(n=>selector.split(',').some(s=>s.trim()==='[data-key]'?!!n.dataset.key:s.trim()==='details[open][data-key]'?n.tagName==='details'&&n.open&&n.dataset.key:s.trim()==='details[data-key]'?n.tagName==='details'&&n.dataset.key:n.tagName===s.trim()));}
@@ -43,12 +46,29 @@ const key=(editor,k)=>all(editor.node).find(n=>n.dataset.key===k);
  assert.equal(editor.urls,'draft link stays');assert.equal(editor.text,'Unsubmitted source text');assert.equal(editor.choice().web,true);assert.equal(document.activeElement.dataset.key,'research-external');
  key(editor,'research-add-text').focus();await key(editor,'research-add-text').listeners.click();await settle();
  assert.equal(document.activeElement.dataset.key,'research-paste','Successful capture returns to a stable source action');
- // A redraw while typing keeps the field, the caret and the page where they were.
- {const links=key(editor,'research-urls');links.value='https://example.invalid/typed';links.focus();Object.assign(links,{selectionStart:8,selectionEnd:12,selectionDirection:'forward'});
-  editor.render();const again=key(editor,'research-urls');
-  assert.notEqual(again,links,'the field was drawn again');assert.equal(document.activeElement,again,'focus stays in the field');
+ // A redraw while typing keeps the very field on the page (#564): the same element, never
+ // taken off the page, so its caret and an input method's composition are not broken, and
+ // nothing touches its focus or caret. Everything around it is drawn new.
+ {const links=key(editor,'research-urls');links.value='https://example.invalid/typed';links.listeners.input();links.focus();Object.assign(links,{selectionStart:8,selectionEnd:12,selectionDirection:'forward'});
+  const wrap=links.parent,entry=wrap.parent,panel=entry.parent,status=all(editor.node).find(n=>n.role==='status'),addLinks=key(editor,'research-add-links');
+  let moved=0;const remove=links.remove;links.remove=function(){moved+=1;return remove.call(this);};
+  document.focusedWith=null;let caretSet=0;links.setSelectionRange=()=>{caretSet+=1;};
+  editor.reading='Reading source…';editor.render();const again=key(editor,'research-urls');
+  assert.equal(again,links,'the same field');assert.equal(moved,0,'never taken off the page');
+  assert.equal(again.parent,wrap);assert.equal(wrap.parent,entry);assert.equal(entry.parent,panel);assert.equal(panel.parent,editor.node,'with each part around it');
+  assert.equal(again.value,'https://example.invalid/typed','what was typed stays');
+  assert.equal(document.activeElement,again,'focus stays in the field');assert.equal(document.focusedWith,null,'focus is not set again');
+  assert.equal(caretSet,0,'the caret is not set again');
   assert.deepEqual([again.selectionStart,again.selectionEnd,again.selectionDirection],[8,12,'forward'],'the caret stays where it was');
-  assert.equal(document.focusedWith?.preventScroll,true,'restoring focus does not scroll the page');}
+  assert.ok(addLinks);assert.notEqual(key(editor,'research-add-links'),addLinks,'what is around it is drawn new');
+  assert.ok(all(editor.node).some(n=>n.role==='status'&&n.textContent==='Reading source…'),'with what the editor says now');
+  assert.ok(!all(editor.node).includes(status));
+  assert.equal(all(editor.node).filter(n=>n.dataset.key==='research-urls').length,1,'one field, not two');
+  // A value the editor itself changes is drawn into the kept field.
+  editor.urls='';editor.reading='';editor.render();assert.equal(key(editor,'research-urls'),links);assert.equal(links.value,'','a cleared field is cleared');
+  delete links.remove;delete links.setSelectionRange;
+  // Focus elsewhere: the field is drawn new, as before.
+  key(editor,'research-paste').focus();editor.render();assert.notEqual(key(editor,'research-urls'),links);assert.equal(document.activeElement.dataset.key,'research-paste');}
  assert.ok(!requests.some(r=>['start','generate','publish','google-write'].includes(r.action)));
  state.sources[0].status='needs-attention';editor.value=state;assert.equal(editor.valid(),false);state.sources[0].status='excluded';assert.equal(editor.valid(),true);
  // Add a folder: one field for a folder path or a Google Drive folder link, then what the scan added and each document it skipped, with the reason.
@@ -208,6 +228,21 @@ const key=(editor,k)=>all(editor.node).find(n=>n.dataset.key===k);
  assert.equal(savedNote.draft.note,'B');assert.match(noteStatus(notesNodes).textContent,/not queued until you save/);
  const older=await mount({...previewState,combining:[{...previewState.combining[0],preview:{...previewState.combining[0].preview,basis:'revision2'}}]});
  assert.equal(noteInput(older).value,'C');assert.match(noteStatus(older).textContent,/earlier section revision/);
+ // Each poll draws the note again: once read, it is filled at once and nothing is asked (#564).
+ {let asks=0;const counted={notesScope:'synthetic-counted',notes:async(id,sent)=>{asks+=1;return notes(id,sent);}};
+  const first=kit.progress(previewState,counted);assert.equal(noteInput(all(first)).disabled,true,'the first drawing waits for the read');
+  await settle();assert.equal(asks,1);assert.equal(noteInput(all(first)).value,'B');
+  for(let poll=0;poll<3;poll++){const again=all(kit.progress(previewState,counted));
+   assert.equal(noteInput(again).disabled,false,'a later drawing is ready at once');assert.equal(noteInput(again).value,'B');assert.match(noteStatus(again).textContent,/Queued privately/);}
+  await settle();assert.equal(asks,1,'and asks nothing');
+  // Another project drawn: the note left with nothing unsaved is let go, so coming back reads it again.
+  await mount(previewState,{notesScope:'synthetic-elsewhere',notes});
+  await mount(previewState,counted);assert.equal(asks,2,'a project left is not held');
+  // One left with an unsaved note keeps it, but no longer holds the page it was drawn on.
+  const before=noteStatus(older).textContent;
+  await noteSave(older).listeners.click();await settle();
+  assert.equal(savedNote.draft.note,'C');assert.equal(noteStatus(older).textContent,before,'the drawing of a project left is not held or told');
+  const back=await mount();assert.equal(noteInput(back).value,'C');assert.match(noteStatus(back).textContent,/Queued privately/);}
  // A file of links: every link in it is added, each once, and the page says what happened.
  {const held={id:'links',revision:'0',external:false,restricted:false,workers:3,focus:'',sites:[],sources:[{id:'0',name:'Here',kind:'url',origin:'https://example.invalid/here',status:'ready'}]},sent=[];
   const ask=async one=>{sent.push(one);if(one.action==='capture')held.sources.push({id:String(held.sources.length),name:one.url,kind:'url',origin:one.url,status:'ready'});held.revision=String(sent.length);return JSON.parse(JSON.stringify(held));};

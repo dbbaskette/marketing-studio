@@ -1,12 +1,16 @@
-/* Background polling on Infographic Studio's research sheet and activity recovery, and on
- * Marketing Studio's Brands working copy: the real functions, cut from each page's script,
- * over a disposable stand-in page. No browser, server, provider or studio state.
+/* Background polling on Infographic Studio's research sheet and activity recovery, on
+ * Marketing Studio's Brands working copy and Rebrand a Google file, on Blog Studio's runner,
+ * on the shared desk's follow of a job and the research card's working times (ui-kit), and on
+ * the shared setup and home page: the real functions, cut from each page's script, over a
+ * disposable stand-in page. No browser, server, provider or studio state.
  *
  *   node page_polling_check.js
  *
  * It checks that no read is made while the page is hidden, that the read is made at once when
- * it is shown again with no second timer, and that a live update keeps what the person opened,
- * focused and scrolled. */
+ * it is shown again with no second timer, that a failed read is tried again with longer waits
+ * and never given up, that a live update keeps what the person opened, focused and scrolled,
+ * and that the home page loads each script once and draws its saved work again only when it
+ * changed (#564). */
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 
@@ -17,6 +21,7 @@ class Element {
     this.scrollTop = 0; this.value = '';
   }
   get parentNode() { return this.parent; }
+  get childNodes() { return this.children; }
   get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
   set textContent(value) { this.children = []; this._text = String(value); }
   get classList() { const node = this; return { contains: c => node.className.split(' ').includes(c), add: c => { node.className = (node.className + ' ' + c).trim(); } }; }
@@ -39,6 +44,8 @@ class Element {
 function every(n) { return n.children.flatMap(c => [c, ...every(c)]); }
 function matches(n, selector) {
   return selector.split(',').some(one => {
+    const data = /^\[data-([\w-]+)\]$/.exec(one.trim());
+    if (data) return n.dataset[data[1].replace(/-(\w)/g, (_, c) => c.toUpperCase())] !== undefined;
     const m = /^([a-z]*)((?:\.[\w-]+)*)$/i.exec(one.trim());
     if (!m) throw Error('The stand-in page does not read ' + one);
     return (!m[1] || n.tagName === m[1].toUpperCase()) && m[2].split('.').filter(Boolean).every(c => n.className.split(' ').includes(c));
@@ -178,7 +185,12 @@ async function brandsTask() {
   // The one question the page has open (ask): declared beside it in the page's own words.
   assert.match(source, /\n  let asking = null;\n  function ask\(/);
   vm.runInContext('var asking = null;', page);
-  for (const name of ['el', 'button', 'card', 'bar', 'taskCard', 'swap', 'refresh', 'render', 'ask', 'discard']) vm.runInContext(cut(source, name), page);
+  // How the page polls (#564): its beat, its longest wait and its waits, in its own words.
+  const polling = /\n  const (POLL = 1500, POLL_MOST = 30000, waits = new Map\(\), failures = \{work: 0, rebrand: 0\});\n/.exec(source);
+  assert.ok(polling, 'the page declares how it polls');
+  vm.runInContext('var ' + polling[1] + '; var rebrandTimer = null;', page);
+  for (const name of ['el', 'button', 'card', 'bar', 'taskCard', 'swap', 'refresh', 'render', 'ask', 'discard',
+    'later', 'whenShown', 'stopWaiting', 'failed', 'refreshRebrand']) vm.runInContext(cut(source, name), page);
   // The working copy as already drawn: the task card with Show activity and the save card.
   page.lastBasis = JSON.stringify({ ...work, task: null, ready: null });
   holder.dataset.work = 'k';
@@ -244,6 +256,64 @@ async function brandsTask() {
   assert.equal(discards(), made, 'the first discarded nothing');
   await document.activeElement.fire('click'); await second;
   assert.equal(discards(), made, 'Keep it discards nothing');
+
+  // A failed read never ends the poll (#564): it is said once, then tried again, each wait
+  // twice the last up to 30 seconds, and the first answer puts it back to the usual beat.
+  timers.clear();
+  const problems = [];
+  page.ctx.problem = error => problems.push(error.message);
+  let offline = 3;
+  page.ctx.api = async (route, sent) => { asked.push([route, sent]); if (offline > 0) { offline -= 1; throw Error('Marketing Studio did not answer'); } return JSON.parse(JSON.stringify(work)); };
+  const before2 = reads();
+  await vm.runInContext("refresh('k')", page); await settle();
+  assert.equal(reads(), before2 + 1); assert.deepEqual(problems, ['Marketing Studio did not answer'], 'a failure is said');
+  assert.deepEqual(waiting(), [3000], 'and tried again after a longer wait');
+  await run(3000);
+  assert.equal(reads(), before2 + 2); assert.equal(problems.length, 1, 'the same failure is not said again');
+  assert.deepEqual(waiting(), [6000]);
+  await run(6000);
+  assert.deepEqual(waiting(), [12000]);
+  await run(12000);
+  assert.equal(reads(), before2 + 4, 'it answers again');
+  assert.deepEqual(waiting(), [1500], 'and the usual beat is back');
+  vm.runInContext("failures.work = 5", page); assert.equal(vm.runInContext("later('work')", page), 30000, 'never longer than 30 seconds');
+  vm.runInContext("failures.work = 0", page);
+  timers.clear();
+  // Leaving the screen while hidden lets its wait go: nothing is left listening.
+  document.hidden = true;
+  await vm.runInContext("refresh('k')", page); await settle();
+  assert.equal(document.listening('visibilitychange'), 1);
+  vm.runInContext('stopWaiting()', page);
+  assert.equal(document.listening('visibilitychange'), 0, 'leave() lets the wait go');
+  assert.match(source, /leave\(\) \{[^}]*stopWaiting\(\);/, 'and leave() calls it');
+  const afterLeave = reads();
+  document.show(); await settle();
+  assert.equal(reads(), afterLeave, 'nothing is read for a screen left');
+
+  // Rebrand a Google file polls the same way: no read while hidden, and one wait, not a timer;
+  // one at once when shown; a failure tried again.
+  page.key = null; vm.runInContext('key = null', page);
+  const rebrand = new Element('section'); rebrand.isConnected = true;
+  let rebranding = { job: { state: 'running' } }, rebrandFails = 1;
+  const drawnCards = [];
+  page.rebrandCard = state => { const node = new Element('section'); node.isConnected = true; drawnCards.push(state); return node; };
+  const rebrandReads = () => asked.filter(([route]) => route === 'brand-rebrand').length;
+  page.ctx.api = async (route, sent) => { asked.push([route, sent]); if (route === 'brand-rebrand' && rebrandFails > 0) { rebrandFails -= 1; throw Error('Harness Brand did not answer'); } return rebranding; };
+  holder.replaceChildren(rebrand);
+  timers.clear(); problems.length = 0;
+  document.hidden = true;
+  await vm.runInContext('refreshRebrand', page)(rebrand); await vm.runInContext('refreshRebrand', page)(rebrand); await settle();
+  assert.equal(rebrandReads(), 0, 'no read while the page is hidden');
+  assert.deepEqual(waiting(), [], 'and no timer while it waits');
+  assert.equal(document.listening('visibilitychange'), 1, 'one wait');
+  document.show(); await settle();
+  assert.equal(rebrandReads(), 1, 'shown again, it reads at once');
+  assert.deepEqual(problems, ['Harness Brand did not answer']);
+  assert.deepEqual(waiting(), [3000], 'a failure is tried again');
+  await run(3000);
+  assert.equal(rebrandReads(), 2); assert.equal(drawnCards.length, 1, 'and the answer is drawn');
+  assert.equal(vm.runInContext('failures.rebrand', page), 0);
+  timers.clear();
 }
 
 // Blog Studio's runner: the page's poll says a failure once and waits longer each time, and a
@@ -292,7 +362,120 @@ async function blogRunner() {
   timers.clear();
 }
 
+// The shared desk's follow of a job (ui-kit/drafting.js k.watch), as every studio's desk uses it
+// (#564): nothing read while hidden, one read at once when shown, and a failed read tried again
+// with a longer wait each time, never given up.
+async function deskWatch() {
+  const asked = [], toasts = [];
+  let failing = 0, working = true;
+  const kit = Drafting.kit({
+    current: () => true, routes: { view: 'piece' }, hooks: { refresh() {} }, ui: { toast: words => toasts.push(words) },
+    api: async route => { asked.push(route); if (failing > 0) { failing -= 1; throw Error('The studio did not answer'); } return { working: working ? { id: 'j' } : null, jobs: [{ id: 'j', kind: 'piece-section', applied: true }] }; },
+  });
+  const held = { id: 'p1', view: { working: { id: 'j' } }, pending: {}, status: { textContent: '' } };
+  kit.watch(held);
+  assert.deepEqual(waiting(), [3000]);
+  // Hidden when its beat comes: nothing is read and nothing else waits on a timer.
+  document.hidden = true;
+  await run(3000);
+  assert.equal(asked.length, 0, 'no read while the page is hidden');
+  assert.deepEqual(waiting(), [], 'and no timer while it waits');
+  assert.equal(document.listening('visibilitychange'), 1);
+  document.show(); await settle();
+  assert.equal(asked.length, 1, 'shown again, it reads at once');
+  assert.equal(document.listening('visibilitychange'), 0);
+  assert.deepEqual(waiting(), [3000]);
+  // A failed read is said and tried again, each wait longer, up to 30 seconds.
+  failing = 5;
+  for (const wait of [6000, 12000, 24000, 30000, 30000]) {
+    await run(waiting()[0]);
+    assert.deepEqual(waiting(), [wait], 'tried again after ' + wait + ' ms');
+  }
+  assert.equal(held.status.textContent, 'The studio did not answer');
+  assert.equal(held.watching, true, 'the follow goes on');
+  await run(30000);
+  assert.equal(asked.length, 7);
+  assert.deepEqual(waiting(), [3000], 'an answer puts it back to the usual beat');
+  working = false; await run(3000);
+  assert.equal(held.watching, false); assert.deepEqual(toasts, ['Done. The earlier text is in History.']);
+  assert.deepEqual(waiting(), []);
+}
+
+// The research card's working times (ui-kit/research.js tick): no timer while the page is
+// hidden, and put right at once when it is shown again.
+async function researchTick() {
+  const intervals = new Map(); let intervalId = 0;
+  const page = vm.createContext({ ...base, Drafting, module: { exports: {} },
+    setInterval: (fn, ms) => { const id = ++intervalId; intervals.set(id, { fn, ms }); return id; }, clearInterval: id => { intervals.delete(id); } });
+  vm.runInContext(fs.readFileSync(path.join(root, 'ui-kit/research.js'), 'utf8'), page);
+  const started = new Date(Date.now() - 65000).toISOString();
+  const box = page.module.exports.progress({ phase: 'synthesize', combining: [{ id: 'a', status: 'working', started_at: started, questions: ['Synthetic'] }] });
+  const span = every(box).find(n => n.dataset.started);
+  assert.ok(span, 'a working line is timed');
+  Object.defineProperty(box, 'isConnected', { get: () => true });
+  const beat = () => { for (const t of [...intervals.values()]) t.fn(); };
+  assert.equal(intervals.size, 1);
+  span.textContent = 'stale'; beat(); assert.match(span.textContent, /so far/, 'it ticks while shown');
+  document.hidden = true; beat(); await settle();
+  assert.equal(intervals.size, 0, 'no timer while the page is hidden');
+  span.textContent = 'stale';
+  document.show(); await settle();
+  assert.match(span.textContent, /so far/, 'shown again, the time is put right at once');
+  assert.equal(intervals.size, 1, 'and one timer ticks again');
+  intervals.clear();
+}
+
+// The shared setup and home page (core/studio_core/setup_web/app.js) (#564): each script it loads
+// when first needed is asked for once however often it is wanted, and its home page's saved
+// work, read every 5 seconds, is drawn again only when it changed.
+async function setupPage() {
+  const source = fs.readFileSync(path.join(root, 'core/studio_core/setup_web/app.js'), 'utf8');
+  const head = new Element('head'), win = {};
+  const page = vm.createContext({ ...base, window: win, document: { ...document, head, createElement: tag => new Element(tag), activeElement: null } });
+  assert.match(source, /\nconst kitLoads = new Map\(\);\n/);
+  vm.runInContext('var kitLoads = new Map();', page);
+  for (const name of ['kitScript', 'codeKit', 'brandsKit', 'libraryKit']) vm.runInContext(cut(source, name), page);
+  const scripts = () => head.children.filter(n => n.tagName === 'SCRIPT');
+  const one = vm.runInContext('brandsKit()', page), two = vm.runInContext('brandsKit()', page);
+  assert.equal(one, two, 'every caller waits on the same load');
+  assert.deepEqual(scripts().map(n => n.src), ['/brands.js'], 'brands.js is asked for once');
+  win.StudioBrands = {}; scripts()[0].onload(); await one;
+  await vm.runInContext('brandsKit()', page);
+  assert.equal(scripts().length, 1, 'and not again once loaded');
+  vm.runInContext('codeKit()', page); vm.runInContext('codeKit()', page);
+  assert.deepEqual(scripts().map(n => n.src), ['/brands.js', '/qr.js'], 'qr.js once');
+  const failing = vm.runInContext('libraryKit()', page); vm.runInContext('libraryKit()', page);
+  assert.equal(scripts().filter(n => n.src === '/library.js').length, 1, 'library.js once');
+  scripts().find(n => n.src === '/library.js').onerror();
+  await assert.rejects(failing, /The library page could not be loaded/);
+  assert.equal(scripts().filter(n => n.src === '/library.js').length, 0, 'a load that failed is let go');
+  vm.runInContext('libraryKit()', page);
+  assert.equal(scripts().filter(n => n.src === '/library.js').length, 1, 'and may be asked for again');
+
+  // Saved work on the home page.
+  const host = new Element('section'); let looked = 0;
+  const all = host.querySelectorAll.bind(host); host.querySelectorAll = selector => { if (selector === '.work-summary') looked += 1; return all(selector); };   // the first thing a drawing reads
+  const home = vm.createContext({ ...base, window: { scrollY: 0, scrollTo() {} }, document: { ...document, activeElement: null },
+    $: selector => (selector === '#work-overview' ? host : null),
+    element: (tag, text, cls) => { const node = new Element(tag); if (text) node.textContent = text; if (cls) node.className = cls; return node; },
+    snapshot: { studios: [{ id: 'blog', name: 'Blog Studio' }], work_overview: { blog: { state: 'saved', items: [] } } } });
+  assert.match(source, /\nlet workOverviewStale=false,workOverviewDrawn='';\n/);
+  vm.runInContext("var workOverviewStale=false,workOverviewDrawn='';", home);
+  vm.runInContext(cut(source, 'renderWorkOverview'), home);
+  vm.runInContext('renderWorkOverview()', home);
+  const status = host.querySelector('.work-coverage');
+  assert.equal(status.textContent, 'No saved work yet. Choose a studio to get started.');
+  looked = 0;
+  for (let read = 0; read < 3; read++) { home.snapshot.work_overview = JSON.parse(JSON.stringify(home.snapshot.work_overview)); vm.runInContext('renderWorkOverview()', home); }
+  assert.equal(looked, 0, 'nothing changed: nothing is drawn again');
+  vm.runInContext('workOverviewStale=true; renderWorkOverview()', home);
+  assert.ok(looked > 0, 'a change is drawn');
+  assert.match(host.querySelector('.work-coverage').textContent, /Connection interrupted/);
+  looked = 0; vm.runInContext('renderWorkOverview()', home);
+  assert.equal(looked, 0, 'and a second failed read the same draws nothing again');
+}
+
 (async () => {
-  for (const check of [infographicResearch, infographicRecovery, brandsTask, blogRunner]) { await check(); document.hidden = false; timers.clear(); }
-  console.log('PASS page polling: nothing read while hidden, a prompt read when shown, and live updates keep what is open, scrolled and focused');
+  for (const check of [infographicResearch, infographicRecovery, brandsTask, blogRunner, deskWatch, researchTick, setupPage]) { await check(); document.hidden = false; timers.clear(); }
+  console.log('PASS page polling: nothing read while hidden, a prompt read when shown, a failure never ends a poll, live updates keep what is open, scrolled and focused, and scripts load once');
 })().catch(error => { console.error(error); process.exitCode = 1; });

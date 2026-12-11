@@ -79,22 +79,27 @@
   // Element IDs are this catalog's own (`doclib<n>-…`): a page may already use library-*
   // IDs for something else, as Blog Studio's team library filters do. Keys stay stable.
   let instances = 0;
-  const choice = (ns, key, label, options, value, changed) => {
+  // One filter's choice: its label and select, made once; `fill` gives it its options.
+  const choice = (ns, key, label, changed) => {
     const id = ns + key;
     const title = make('label', 'field-label', label);
     title.htmlFor = id;
     const select = make('select', 'input');
     select.id = id;
     select.dataset.key = 'library-' + key;
-    for (const [optionValue, text] of options) {
-      const option = make('option', '', text);
-      option.value = optionValue;
-      select.append(option);
-    }
-    select.value = value || '';
     select.addEventListener('change', () => changed(key, select.value));
-    return add(make('div', 'field'), title, select);
+    return { wrap: add(make('div', 'field'), title, select), select };
   };
+  // Its options drawn again only when they change, so an open or focused choice is left be.
+  const fill = (select, options, value) => {
+    const said = JSON.stringify(options);
+    if (select.dataset.options !== said) {
+      select.dataset.options = said;
+      select.replaceChildren(...options.map(([optionValue, text]) => { const option = make('option', '', text); option.value = optionValue; return option; }));
+    }
+    if (select.value !== (value || '')) select.value = value || '';
+  };
+  const up = (node) => node.parentNode || node.parent || null;
 
   class Catalog {
     constructor(adapter, options = {}) {
@@ -397,10 +402,37 @@
       this.render();
     }
 
+    // The filter row is made once and kept on the page: each drawing changes only what it
+    // says, so the search being typed in keeps its caret and an input method's composition
+    // across every load (#564).
     filterRow() {
+      if (!this.bar) this.bar = this.filterParts();
+      const { form, toggle, more, choices, box, author } = this.bar;
       const labels = this.answer || {};
       const options = (map, all) => [['', all], ...Object.entries(map || {})];
-      const form = make('form', 'filter-bar' + (this.filtersOpen ? ' filters-open' : ''));
+      form.className = 'filter-bar' + (this.filtersOpen ? ' filters-open' : '');
+      // On a phone only the search shows; Filters opens the rest (ui-kit's .filters-toggle,
+      // as deck_web/lists.js draws it) and counts those set, remembered ones included.
+      const set = SET.filter((key) => this.filters[key]).length;
+      const words = set ? 'Filters (' + set + ')' : 'Filters';
+      if (toggle.textContent !== words) toggle.textContent = words;
+      toggle.setAttribute('aria-expanded', String(this.filtersOpen));
+      fill(choices.kind, options(labels.kinds, 'All types'), this.filters.kind);
+      fill(choices.studio, options(labels.studios, 'All studios'), this.filters.studio);
+      fill(choices.origin, options(labels.origins, 'Any origin'), this.filters.origin);
+      fill(choices.state, options(labels.states, 'Any status'), this.filters.state);
+      // Filters opens Origin, Status and Author too; otherwise it stays as the person left it.
+      const open = this.filtersOpen || (this.moreOpen !== null ? this.moreOpen
+        : Boolean(this.filters.origin || this.filters.state || this.filters.author));
+      if (more.open !== open) more.open = open;
+      // What is typed is kept as typed; only Clear filters empties it.
+      if (box.value !== this.typed.query) box.value = this.typed.query;
+      if (author.value !== this.typed.author) author.value = this.typed.author;
+      return form;
+    }
+
+    filterParts() {
+      const form = make('form', 'filter-bar');
       form.setAttribute('role', 'search');
       form.noValidate = true;
       const title = make('label', 'field-label', 'Search');
@@ -412,28 +444,20 @@
       box.maxLength = 200;
       box.autocomplete = 'off';
       box.placeholder = 'Title or words in the document';
-      box.value = this.typed.query;
       box.addEventListener('input', () => { this.typed.query = box.value; });
       const go = make('button', 'button', 'Search');
       go.type = 'submit';
       go.dataset.key = 'library-search';
-      // On a phone only the search shows; Filters opens the rest (ui-kit's .filters-toggle,
-      // as deck_web/lists.js draws it) and counts those set, remembered ones included.
-      const set = SET.filter((key) => this.filters[key]).length;
-      const toggle = button(set ? 'Filters (' + set + ')' : 'Filters', 'button filters-toggle', () => {
+      const toggle = button('Filters', 'button filters-toggle', () => {
         this.filtersOpen = !this.filtersOpen;
         this.render();
       }, 'library-filters-toggle');
-      toggle.setAttribute('aria-expanded', String(this.filtersOpen));
-      add(form, add(make('div', 'field search'), title, box), toggle,
-        choice(this.ns, 'kind', 'Type', options(labels.kinds, 'All types'), this.filters.kind, (k, v) => this.changed(k, v)),
-        choice(this.ns, 'studio', 'From', options(labels.studios, 'All studios'), this.filters.studio, (k, v) => this.changed(k, v)),
-        go);
+      const changed = (k, v) => this.changed(k, v);
+      const kind = choice(this.ns, 'kind', 'Type', changed), studio = choice(this.ns, 'studio', 'From', changed);
+      const origin = choice(this.ns, 'origin', 'Origin', changed), state = choice(this.ns, 'state', 'Status', changed);
+      add(form, add(make('div', 'field search'), title, box), toggle, kind.wrap, studio.wrap, go);
       const more = make('details', 'more-filters');
       more.dataset.key = 'library-more';
-      // Filters opens Origin, Status and Author too; otherwise it stays as the person left it.
-      more.open = this.filtersOpen || (this.moreOpen !== null ? this.moreOpen
-        : Boolean(this.filters.origin || this.filters.state || this.filters.author));
       more.addEventListener('toggle', () => { if (!this.filtersOpen) this.moreOpen = more.open; });
       const authorTitle = make('label', 'field-label', 'Author');
       authorTitle.htmlFor = this.ns + 'author';
@@ -441,12 +465,8 @@
       author.id = this.ns + 'author';
       author.dataset.key = 'library-author';
       author.maxLength = 100;
-      author.value = this.typed.author;
       author.addEventListener('input', () => { this.typed.author = author.value; });
-      add(more, make('summary', '', 'More filters'),
-        choice(this.ns, 'origin', 'Origin', options(labels.origins, 'Any origin'), this.filters.origin, (k, v) => this.changed(k, v)),
-        choice(this.ns, 'state', 'Status', options(labels.states, 'Any status'), this.filters.state, (k, v) => this.changed(k, v)),
-        add(make('div', 'field'), authorTitle, author));
+      add(more, make('summary', '', 'More filters'), origin.wrap, state.wrap, add(make('div', 'field'), authorTitle, author));
       form.append(more);
       form.addEventListener('submit', (event) => {
         event.preventDefault();
@@ -455,7 +475,8 @@
         this.offset = 0;
         this.load();
       });
-      return form;
+      return { form, toggle, more, box, author,
+        choices: { kind: kind.select, studio: studio.select, origin: origin.select, state: state.select } };
     }
 
     row(row) {
@@ -586,7 +607,8 @@
     render() {
       const focused = document.activeElement && this.node.contains(document.activeElement) ? document.activeElement.dataset.key : null;
       const answer = this.answer;
-      const parts = [this.filterRow()];
+      const form = this.filterRow();
+      const parts = [];
       if (this.problem) {
         const notice = add(make('div', 'notice problem'), make('span', '', this.problem), ' ',
           button('Try again', 'button button-quiet', () => this.load(), 'library-retry'));
@@ -656,14 +678,17 @@
         parts[parts.length - 1].querySelector('[data-key="library-previous"]').disabled = this.offset === 0;
         parts[parts.length - 1].querySelector('[data-key="library-next"]').disabled = end >= total;
       }
-      this.node.replaceChildren(...parts);
+      // Everything after the filter row is drawn new; the row itself never leaves the page.
+      for (const child of Array.from(this.node.childNodes || this.node.children)) if (child !== form) child.remove();
+      if (up(form) !== this.node) this.node.prepend(form);
+      form.after(...parts);
       if (focused) {
         let again = this.node.querySelector('[data-key="' + focused + '"]');
         if ((!again || again.disabled) && (focused === 'library-previous' || focused === 'library-next')) {
           const other = this.node.querySelector('[data-key="' + (focused === 'library-previous' ? 'library-next' : 'library-previous') + '"]');
           again = (other && !other.disabled) ? other : this.node.querySelector('[data-key="library-count"]');
         }
-        if (again && !again.disabled) again.focus({ preventScroll: true });
+        if (again && !again.disabled && document.activeElement !== again) again.focus({ preventScroll: true });
       }
     }
 
