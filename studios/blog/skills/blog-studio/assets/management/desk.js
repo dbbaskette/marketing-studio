@@ -386,7 +386,18 @@ function sDeskAnglesShown(held,shown){
   held.anglesBusy=!!shown.busy;held.anglesActivity=shown.activity||[];
   if(!shown.busy){if(shown.error)held.anglesProblem=shown.error;else{held.angles=shown.angles.map(angle=>({...angle}));held.angle=null;}}
   sDeskStartAgain(held);
-  if(shown.busy)setTimeout(async()=>{if(held.angleOp!==shown.operation||studio.deskStart!==held)return;try{sDeskAnglesShown(held,await api('desk-angles?'+new URLSearchParams({operation:shown.operation})));}catch(error){held.anglesBusy=false;held.anglesProblem=error.message;sDeskStartAgain(held);}},DESK_POLL);
+  if(shown.busy)sDeskAnglesFollow(held,shown.operation);
+}
+// Asks for the angles again while they are being found: nothing while the page is hidden, and a
+// failed read is asked again later (runner.js sFollowWait); a refusal is said and ends it.
+function sDeskAnglesFollow(held,operation,failures=0){
+  setTimeout(async()=>{
+    await sShown();if(held.angleOp!==operation||studio.deskStart!==held)return;
+    let shown;
+    try{shown=await api('desk-angles?'+new URLSearchParams({operation}));}
+    catch(error){if(sTransient(error))return sDeskAnglesFollow(held,operation,failures+1);held.anglesBusy=false;held.anglesProblem=error.message;sDeskStartAgain(held);return;}
+    try{sDeskAnglesShown(held,shown);}catch(error){held.anglesBusy=false;held.anglesProblem=error.message;sDeskStartAgain(held);}
+  },sFollowWait(DESK_POLL,failures));
 }
 // An outline or notes: pasted or uploaded, then written from, or shaped together first.
 function sDeskOutlineIn(held){
@@ -549,17 +560,20 @@ async function sFindTextAsk(find,button){
   if(!find.current())return;
   sFindTextDraw(find,true);if(find.view?.busy)sFindTextWatch(find);
 }
-function sFindTextWatch(find){
+// Nothing is asked while the page is hidden; a failed read is asked again later (runner.js
+// sFollowWait), and a refusal is said and ends it.
+function sFindTextWatch(find,failures=0){
   if(find.timer)return;find.timer=true;
   setTimeout(async()=>{
+    await sShown();
     find.timer=false;if(!find.current()||!find.view)return;
-    let shown;try{shown=await api('published-find-text?'+new URLSearchParams({id:find.view.id}));}catch(error){find.problem=error.message;find.view=null;sFindTextDraw(find);return;}
+    let shown;try{shown=await api('published-find-text?'+new URLSearchParams({id:find.view.id}));}catch(error){if(sTransient(error)&&find.current())return sFindTextWatch(find,failures+1);find.problem=error.message;find.view=null;sFindTextDraw(find);return;}
     if(!find.current())return;
     const changed=shown.status!==find.view.status;find.view=shown;
     if(shown.busy){sActivityUpdate(find.node,shown.activity,{});return sFindTextWatch(find);}  // Queued and working read the same.
     sFindTextDraw(find,changed);
     if(shown.status==='ready')await find.found(shown);  // Read again: from the address it found.
-  },DESK_POLL);
+  },sFollowWait(DESK_POLL,failures));
 }
 // Read a published post by its link: one fetch on this press, shown before anything starts.
 // A page with no text offers to ask the assistant where it gets its text (sFindText).
@@ -1142,15 +1156,31 @@ function sDeskRender(held){
 // date in place, and drawn again once focus leaves it.
 function sDeskFocused(){return typeof document.activeElement==='object'?document.activeElement:null;}
 function sDeskTyping(node){const focused=sDeskFocused();return !!(node&&focused&&['INPUT','TEXTAREA','SELECT'].includes(String(focused.tagName).toUpperCase())&&typeof node.contains==='function'&&node.contains(focused));}
+// A part of the desk drawn again (`fresh`) takes the place of what shows (`old`) only when what
+// it shows changed, so a poll that changed nothing leaves it, and the focus in it, alone. When it
+// changed, the focus moves to the same control in the new one: by its key, else by its place.
+function sDeskSwap(old,fresh){
+  if(!old||!fresh)return old||fresh;
+  if(typeof old.isEqualNode==='function'&&old.isEqualNode(fresh))return old;
+  const focused=sDeskFocused(),inside=!!(focused&&focused!==old&&typeof old.contains==='function'&&old.contains(focused));
+  const path=[];if(inside)for(let node=focused;node&&node!==old;node=node.parentElement){const parent=node.parentElement;if(!parent)break;path.unshift(Array.prototype.indexOf.call(parent.children,node));}
+  const focus=sFocusHeld(old);old.replaceWith(fresh);sFocusAgain(focus,fresh);
+  const now=sDeskFocused();
+  if(inside&&(!now||now===focused||now===document.body||!fresh.contains(now))){
+    let twin=fresh;for(const at of path)twin=twin&&twin.children?twin.children[at]:null;
+    if(twin&&twin!==fresh&&String(twin.tagName)===String(focused.tagName)&&typeof twin.focus==='function')twin.focus({preventScroll:true});
+  }
+  return fresh;
+}
 function sDeskRefresh(held,before){
   // What the assistant is doing, drawn again in place whatever else is drawn again.
   sActivityUpdate($('studio-page'),held.view.activity,{id:held.id});
   // The arc and the move follow every change, whatever else is drawn again.
-  if(held.bench&&held.bench.parentNode){const bench=sDeskBench(held);if(bench){held.bench.replaceWith(bench);held.bench=bench;}}
+  if(held.bench&&held.bench.parentNode){const bench=sDeskBench(held);if(bench)held.bench=sDeskSwap(held.bench,bench);}
   sDeskPartsAgain(held);
   if(held.mode==='review')return sDeskReviewRefresh(held,before);
   const view=held.view,order=found=>(found?.sections||[]).map(section=>section.id).join(',');
-  if(held.tab==='outline'||held.shownTab!==held.tab){if((held.outlineTimer||held.tab==='outline'&&sDeskTyping(held.column))&&sDeskCurrent(held)){if(!held.outlineTimer)held.outlineStale=true;sDeskToolbar(held);const focus=sFocusHeld(held.aside),aside=sDeskAside(held);held.aside.replaceWith(aside);held.aside=aside;sFocusAgain(focus,aside);sDeskPanelSync(held);return;}held.outline=null;return sDeskRender(held);}
+  if(held.tab==='outline'||held.shownTab!==held.tab){if((held.outlineTimer||held.tab==='outline'&&sDeskTyping(held.column))&&sDeskCurrent(held)){if(!held.outlineTimer)held.outlineStale=true;sDeskToolbar(held);held.aside=sDeskSwap(held.aside,sDeskAside(held));sDeskPanelSync(held);return;}held.outline=null;return sDeskRender(held);}
   if(!held.cards||!before||!sDeskCurrent(held))return sDeskRender(held);
   if(order(before)!==order(view))return sDeskReorder(held,before);
   sDeskToolbar(held);
@@ -1162,7 +1192,7 @@ function sDeskRefresh(held,before){
     if(changed&&!sDeskTyping(old)){const card=sDeskPart(held,part);old.replaceWith(card);held.cards[part]=card;}
     else{if(changed)old.deskStale=true;sDeskPartState(held,part,old,was&&!now);}
   }
-  const focus=sFocusHeld(held.aside),aside=sDeskAside(held);held.aside.replaceWith(aside);held.aside=aside;sFocusAgain(focus,aside);
+  held.aside=sDeskSwap(held.aside,sDeskAside(held));
   sDeskPanelSync(held);
   sDeskImagesLoad(held);
 }
@@ -1201,7 +1231,7 @@ function sDeskReorder(held,before){
   else held.column.append(...order);
   held.cards=cards;
   if(!view.sections.length){held.noSections=sDeskNoSections(view);held.column.append(held.noSections);}
-  const focus=sFocusHeld(held.aside),aside=sDeskAside(held);held.aside.replaceWith(aside);held.aside=aside;sFocusAgain(focus,aside);
+  held.aside=sDeskSwap(held.aside,sDeskAside(held));
   sDeskPanelSync(held);
   sDeskImagesLoad(held);
 }
@@ -1743,14 +1773,18 @@ function sDeskMetaReady(held,p,card,job){
   const copy=sButton('Copy',async()=>{if(typeof navigator==='undefined'||!navigator.clipboard?.writeText)throw new Error('Select the description and copy it.');await navigator.clipboard.writeText(String(p.content||'').trim());sToast('Meta description copied.');});
   return sAdd(card,field,count,job.result?.notes?sNode('p','quiet',job.result.notes):null,sAdd(sNode('div','bar'),keep,copy,sButton('Discard',async btn=>{if(!await Drafting.confirmInPlace(btn,{message:'Discard this meta description?',action:'Discard description',keep:'Keep description'}))return;Object.assign(p,{job:null,content:null});sDeskPanelShow(held);})));
 }
-function sDeskRepurposeFollow(held,p){
+// Nothing is asked while the page is hidden; a failed read is said and asked again later
+// (runner.js sFollowWait), and a refusal ends it.
+function sDeskRepurposeFollow(held,p,failures=0){
   if(p.following)return;p.following=true;
   setTimeout(async()=>{
+    await sShown();
     p.following=false;if(!sDeskCurrent(held)||held.finish?.publish!==p||!p.job)return;
-    try{p.job=await api('tool-job?job='+encodeURIComponent(p.job.id));}catch(error){p.copyProblem=error.message;}
+    let failed=null;
+    try{p.job=await api('tool-job?job='+encodeURIComponent(p.job.id));}catch(error){p.copyProblem=error.message;failed=error;}
     if(held.finish?.tool==='publish')sDeskPanelSync(held,true);
-    if(['queued','working'].includes(p.job?.status))sDeskRepurposeFollow(held,p);
-  },DESK_POLL);
+    if(['queued','working'].includes(p.job?.status)&&(!failed||sTransient(failed)))sDeskRepurposeFollow(held,p,failed?failures+1:0);
+  },sFollowWait(DESK_POLL,failures));
 }
 // What a plan sends to the Google Doc, said plainly: every desk change goes as a suggestion or
 // a comment; one in a paragraph still waiting on an earlier suggestion goes next time.
@@ -1970,7 +2004,10 @@ function sDeskReview(held,keep=null){
   held.review.head=sReviewHead(held,state);held.review.headKey=sReviewHeadKey(held,state);held.review.paper=sReviewPaper(held,state);
   held.review.lede=sNode('p','lede',sReviewLede(state));
   held.bench=sDeskBench(held);
-  sPage(held.bench,held.review.lede,status,sActivityNow(held.view.activity,{id:held.id}),held.review.head,held.review.paper,held.view.sections.length?null:sDeskKeptNotes(held.view),sActivityLog({id:held.id}));
+  // One set of activity lines: the check's status box holds them while a check runs (sReviewHead),
+  // the page the rest of the time (sReviewActivitySync).
+  held.review.activity=state.working?null:sActivityNow(held.view.activity,{id:held.id});
+  sPage(held.bench,held.review.lede,status,held.review.activity,held.review.head,held.review.paper,held.view.sections.length?null:sDeskKeptNotes(held.view),sActivityLog({id:held.id}));
   sDeskImagesLoad(held);sReviewProof(held);sReviewFocusAfter(held,keep);
 }
 // What needs the person first: the check under way, a problem, the count with Accept all and
@@ -2070,9 +2107,18 @@ function sReviewHeadShow(held){if(!held.review?.head)return;sReviewHeadReplace(h
 // The head drawn again with focus where it was: each control that can hold it is marked with
 // data-focus, and the same control in the new head takes it back. A Quick check finding that
 // went away hands focus to the next one (focusNext), or to the list's summary.
+// The page's own activity lines give way to the check's status box while a check runs, and come
+// back above the head once it ends, so only one set is ever drawn and kept up to date.
+function sReviewActivitySync(held,state){
+  const r=held.review;
+  if(state.working){if(r.activity){r.activity.remove();r.activity=null;}return;}
+  if(r.activity||!r.head||!r.head.parentElement)return;
+  r.activity=sActivityNow(held.view.activity,{id:held.id});if(r.activity)r.head.before(r.activity);
+}
 function sReviewHeadReplace(held,state,key){
   const r=held.review,focused=sDeskFocused(),was=r.focusNext||(focused&&typeof r.head.contains==='function'&&r.head.contains(focused)?focused.dataset?.focus:null);r.focusNext=null;
   const head=sReviewHead(held,state);r.head.replaceWith(head);r.head=head;r.headKey=key||sReviewHeadKey(held,state);
+  sReviewActivitySync(held,state);
   if(!was)return;
   // A control that is gone (Stop once the job ended, Accept all once nothing is left, the
   // last finding dismissed) hands focus to the head's first control, or to the count.
@@ -2503,12 +2549,15 @@ async function sGeoReport(ident){
   held.view=shown;sGeoReportRender(held);
   if(shown.status==='working')sGeoWatch(held,turn);
 }
-function sGeoWatch(held,turn){
+// Nothing is asked while the page is hidden. A failed read is said once and asked again later
+// (runner.js sFollowWait); a refusal is said and ends it.
+function sGeoWatch(held,turn,failures=0){
   setTimeout(async()=>{
+    await sShown();
     if(turn!==studio.turn||studio.screen!=='geo-report'||studio.geoReport!==held)return;
     try{const shown=await api('geo-report?'+new URLSearchParams({id:held.id}));if(turn!==studio.turn||studio.geoReport!==held)return;const changed=shown.status!==held.view.status;held.view=shown;if(changed)sGeoReportRender(held);else sActivityUpdate($('studio-page'),shown.activity,{report:held.id});if(shown.status==='working')sGeoWatch(held,turn);}
-    catch(error){notice(error.message,true);}
-  },DESK_POLL);
+    catch(error){if(!failures||!sTransient(error))notice(error.message,true);if(sTransient(error))sGeoWatch(held,turn,failures+1);}
+  },sFollowWait(DESK_POLL,failures));
 }
 function sGeoReportRender(held){
   const view=held.view,ready=view.status==='ready';
