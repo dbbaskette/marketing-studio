@@ -2,9 +2,12 @@
 
 Each whole module is the core's file, one object as `runner.<name>` and in `sys.modules`;
 each module with shared parts finds every name its bound functions and methods read, they
-read this studio's module, and no later definition of the studio's own replaced them.
+read this studio's module, and no later definition of the studio's own replaced them. A bound
+method the studio wraps afterwards, as `worker_tools` wraps each shared tool with its `tool`,
+is checked through its wrapper.
 """
 import importlib
+import inspect
 import sys
 import unittest
 from pathlib import Path
@@ -58,6 +61,7 @@ class SharedRunnerUseTests(unittest.TestCase):
                 namespace = vars(module)
                 self.assertIn('__shared_parts__', namespace)
                 self.assertEqual(modules.unresolved(namespace), [])
+                wrapped = {}
                 for label, held, shared in bound(namespace):
                     if not any(isinstance(part, FunctionType) for part in _parts(shared)):
                         self.assertIs(held, shared, label)      # a copied value
@@ -66,9 +70,15 @@ class SharedRunnerUseTests(unittest.TestCase):
                         if theirs is None:
                             self.assertIsNone(mine, label)
                             continue
+                        if mine is not inspect.unwrap(mine):    # wrapped by the studio
+                            mine = wrapped[label] = inspect.unwrap(mine)
                         # the shared code, not a later definition of the studio's own
                         self.assertIs(mine.__code__, theirs.__code__, label)
                         self.assertIs(mine.__globals__, namespace, label)
+                # what a wrapper hides from `unresolved` is looked through as well
+                probe = {**namespace, **wrapped, '__shared_parts__': [
+                    {'source': module.__name__, 'names': list(wrapped), 'methods': {}}]}
+                self.assertEqual(modules.unresolved(probe), [])
 
 
 if __name__ == '__main__':

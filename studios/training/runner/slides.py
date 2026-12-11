@@ -176,7 +176,7 @@ from __future__ import annotations
 # test_shared_runner_use checks the bound parts, and the suites call the rest.
 
 import contextlib  # noqa: F401  read by the shared parts
-import json
+import json  # noqa: F401  read by the shared parts
 import os  # noqa: F401  read by the shared parts
 import re
 import shutil
@@ -276,14 +276,6 @@ class Slides:
 
     # --- the composition ---
 
-    def outline_draft(self, outline: Path, brand: Path, output: Path) -> Path:
-        """Write the tool's page of an outline's wording and structure: a wireframe draft,
-        which is no design."""
-        with _new(output):
-            self._json('outline', 'draft', '--file', str(outline), '--brand', str(brand),
-                       '--output', str(output))
-        return Path(output)
-
     def compile(self, composition: Path, brand: Path, folder: Path | None = None,
                 design: Path | None = None, section: bool = False,
                 outline: Path | None = None) -> dict:
@@ -299,20 +291,6 @@ class Slides:
             return self._json(*args)
         with _new(folder):
             return self._json(*args, '--output', str(folder))
-
-    def cited(self, compiled: Path) -> dict:
-        """Which slides cite each objective, by number, read from the compiled scene."""
-        try:
-            scene = json.loads((Path(compiled) / 'scene.json').read_text(encoding='utf-8'))
-            found: dict = {}
-            for number, slide in enumerate(scene['slides'], 1):
-                for source in slide.get('sources') or []:
-                    if source != LEAD and number not in found.setdefault(source, []):
-                        found[source].append(number)
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            raise WorkspaceError(f'{compiled} does not hold a compiled deck, so what its '
-                                 'slides cite cannot be read. Compile the deck again.')
-        return found
 
     # --- the design session ---
 
@@ -376,16 +354,6 @@ class Slides:
         return self._json('assets', 'check', '--project', str(project),
                           *(['--design-project', str(design)] if design else []),
                           *(['--brand', str(brand)] if brand else []), '--json')
-
-    def asset_supplied(self, project: Path, file: Path, ident: str, alt: str, source: str,
-                       kind: str = 'supplied', restrictions: str | None = None) -> dict:
-        """Record a picture the person gave as the asset `ident`. A file from outside the
-        project is copied into it; one inside is recorded as it is now. The words go
-        joined to their option (`--alt=…`), so words that begin with "-" stay words."""
-        return self._json('assets', 'add-supplied', str(file), '--project', str(project),
-                          '--id', ident, f'--alt={alt}', f'--source={source}', '--kind', kind,
-                          *([f'--restrictions={restrictions}'] if restrictions else []),
-                          '--json')
 
     # --- the design-bound review of a composition ---
 

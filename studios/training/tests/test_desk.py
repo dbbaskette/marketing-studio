@@ -1132,6 +1132,11 @@ class PageFileTests(unittest.TestCase):
     def read(self, name: str) -> str:
         return (PAGE / name).read_text(encoding='utf-8')
 
+    def script(self) -> str:
+        # app.js and the page half of the shared desk base it is written with.
+        return self.read('app.js') + (Path(desk.__file__).resolve().parent / 'studio_core'
+                                      / 'deck_web' / 'desk-base.js').read_text(encoding='utf-8')
+
     def test_the_page_loads_nothing_from_anywhere_else(self):
         script = self.read('app.js')
         # The name of the SVG language is how an icon is drawn in script. It is never fetched.
@@ -1182,7 +1187,7 @@ class PageFileTests(unittest.TestCase):
         frames = (panels / 'deck-panels.js').read_text()
         self.assertEqual(frames.count("make('iframe'"), 1)
         self.assertIn("frame.setAttribute('sandbox', '');", frames)
-        script = self.read('app.js')
+        script = self.script()
         self.assertNotIn('iframe', script)
         self.assertIn("ask('deck-draft-ticket'", script)
         styles = self.read('style.css')
@@ -1385,7 +1390,7 @@ class PageFileTests(unittest.TestCase):
         self.assertIn('animation: none !important;', still)
         self.assertIn('transition: none !important;', still)
         self.assertIn('::view-transition-group(*)', still)
-        script = self.read('app.js')
+        script = self.script()
         self.assertIn('if (document.startViewTransition && !calm())', script)
         self.assertNotIn('followPointer', script)
         self.assertIn("(prefers-reduced-motion: reduce)", script)

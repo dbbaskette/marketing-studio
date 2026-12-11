@@ -133,7 +133,7 @@ import socket  # noqa: F401  read by the shared parts
 import ssl  # noqa: F401  read by the shared parts
 import subprocess  # noqa: F401  read by the shared parts
 import sys
-import time
+import time  # noqa: F401  read by the shared parts
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -148,7 +148,7 @@ import checks  # noqa: E402
 import home  # noqa: E402
 from workspace import BRIEF_KINDS, WorkspaceError  # noqa: E402
 from studio_core import slide_assessment
-from studio_core import source_documents  # noqa: E402  the shared document readers
+from studio_core import source_documents  # noqa: E402,F401  the shared document readers
 from studio_core import research_sites  # noqa: E402
 from studio_core.research_contract import check_json as check_research_json  # noqa: E402
 
@@ -167,18 +167,6 @@ ICON_ID = re.compile(r'^[\w.-]{1,80}$', re.ASCII)
 
 class Refusal(WorkspaceError):
     """A tool's "no", in a sentence the worker can act on."""
-
-
-# --- text ------------------------------------------------------------------------------
-
-
-class _Page(source_documents.PageText):
-    """The readable text of a web page, and its title, read by the shared HTML reader
-    with a line break at the start and end of each of these blocks."""
-    SKIP = {'script', 'style', 'noscript', 'svg', 'head', 'template'}
-    BREAK = {'p', 'div', 'br', 'li', 'tr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'section',
-             'article', 'pre', 'table', 'blockquote', 'dt', 'dd'}
-    HIDDEN, OPENS, CLOSES = SKIP, BREAK, BREAK
 
 
 # --- fetching --------------------------------------------------------------------------
@@ -549,47 +537,11 @@ class Shown(tuple):
     """A tool's answer that carries pictures: the same (ok, text) pair every tool gives,
     with the PNG files to show after the text in `pictures`."""
 
-    def __new__(cls, ok: bool, text: str, pictures=()):
-        made = super().__new__(cls, (ok, text))
-        made.pictures = tuple(Path(picture) for picture in pictures)
-        return made
+
+modules.bind(globals(), _shared, methods={'Shown': _shared.METHODS['Shown']})
 
 
-@contextmanager
-def turn(lock: Path, slots: int = 1, wait: float = RENDER_WAIT):
-    """Hold one of a computer's `slots` turns at the renderer: the file `lock` for the first,
-    and `lock.1`, `lock.2`... beside it for the others, the first free taken. Whoever else
-    wants one waits here, in this process or another. A turn left behind by a process that
-    has ended is taken."""
-    lock, until = Path(lock), time.monotonic() + wait
-    lock.parent.mkdir(parents=True, exist_ok=True)
-    names = [lock, *(lock.with_name(f'{lock.name}.{number}') for number in range(1, slots))]
-    taken = None
-    while taken is None:
-        for name in names:
-            try:
-                handle = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            except FileExistsError:
-                try:
-                    holder = name.read_text(encoding='utf-8').strip()
-                except OSError:
-                    continue  # let go of between the two looks
-                if holder.isdigit() and not home.alive(int(holder)):
-                    name.unlink(missing_ok=True)
-                continue
-            os.write(handle, f'{os.getpid()}'.encode())
-            os.close(handle)
-            taken = name
-            break
-        else:
-            if time.monotonic() > until:
-                raise Refusal('Another preview has been rendering for a long time, so this '
-                              'one was not taken. Try it again.')
-            time.sleep(0.05)
-    try:
-        yield
-    finally:
-        taken.unlink(missing_ok=True)
+turn = contextmanager(_turn)   # the shared generator, as a context manager
 
 
 def render(slides, compiled: Path, folder: Path, how: dict) -> dict:
@@ -716,13 +668,6 @@ def prepare(folder: Path, inputs: dict[str, str] | None = None,
     return folder
 
 
-def command(folder: Path) -> list[str]:
-    """The command that starts the tools server for one job. It runs apart from whatever
-    Python settings the agent's environment carries."""
-    return [sys.executable, '-I', str(Path(__file__).resolve()), '--job',
-            str(Path(folder).resolve())]
-
-
 def collect(folder: Path) -> dict:
     """What a job handed back and the checks let through, read from its folder.
 
@@ -807,44 +752,7 @@ class WorkerTools:
             names.append('ask_person')
         return [entry for entry in TOOLS if entry['name'] in names]
 
-    # --- inputs ---
-
-    @tool
-    def list_inputs(self):
-        """What the job was given to read."""
-        lines = []
-        for entry in self.job['inputs']:
-            count = len(parts(self._input(entry)))
-            lines.append(f"- {entry['name']}: {entry['chars']:,} characters"
-                         + (f', in {count} parts' if count > 1 else ''))
-        saved = [f"- {entry['id']}: \"{entry['title']}\", {entry['chars']:,} characters; capture: {entry['file']}; origin: {entry['url']}"
-                 + self._original_named(entry) for entry in self._index()]
-        if not lines and not saved:
-            return True, 'This job has no inputs. Everything you need is in your task.'
-        text = 'Inputs, read with read_input:\n' + '\n'.join(lines) if lines else ''
-        if saved:
-            text += ('\n\n' if text else '') + ('Saved sources, read with read_source and '
-                                               'search_source:\n' + '\n'.join(saved))
-        return True, text
-
-    @tool
-    def read_input(self, name, part=1):
-        """One input, or one part of a long one."""
-        wanted = str(name).strip()
-        entry = next((item for item in self.job['inputs'] if item['name'] == wanted), None)
-        if entry is None:
-            known = ', '.join(item['name'] for item in self.job['inputs']) or 'none'
-            raise Refusal(f'There is no input called "{wanted}". This job\'s inputs: '
-                          f'{known}.')
-        pieces, number = parts(self._input(entry)), whole(part, 'part')
-        if not 1 <= number <= len(pieces):
-            raise Refusal(f'"{wanted}" has {len(pieces)} part(s); there is no part '
-                          f'{number}.')
-        if len(pieces) == 1:
-            return True, pieces[0]
-        rest = (f'; ask for part {number + 1} for more' if number < len(pieces)
-                else '; this is the last part')
-        return True, f'[{wanted}: part {number} of {len(pieces)}{rest}]\n\n{pieces[number - 1]}'
+    # --- inputs: list_inputs and read_input are shared (TOOL_METHODS) ---
 
     # --- drafts ---
 
@@ -901,23 +809,6 @@ class WorkerTools:
         for folder in (self.folder / 'drafts', self.folder):
             text = text.replace(f'{folder.resolve()}{os.sep}', '').replace(str(folder), '.')
         return text.replace(str(Path.home()), '~')
-
-    @tool
-    def submit_review(self, text):
-        """The worker's own notes on its draft, shown at the gate as its judgment."""
-        if not self.job['artifacts']:
-            raise Refusal('This job has no draft, so there is nothing to write notes on.')
-        if not home.read_json(self.folder / 'accepted' / 'artifacts.json', {}):
-            raise Refusal('Hand the draft back first. Write your notes once it has been '
-                          'accepted.')
-        if not isinstance(text, str) or not text.strip():
-            raise Refusal('Your notes are empty.')
-        if len(text) > NOTES:
-            raise Refusal(f'Your notes are {len(text):,} characters. Keep them under '
-                          f'{NOTES:,}.')
-        _write(self.folder / 'accepted' / 'review.md', text.strip() + '\n')
-        return True, ('Your notes were kept. The person who reviews the draft will see them '
-                      'as your judgment.')
 
     # --- a deck: what it says ---
 
@@ -1468,50 +1359,6 @@ class WorkerTools:
         except ValueError:
             raise Refusal('That is not a web address.')
 
-    @tool
-    def read_source(self, source_id, offset=0, length=WINDOW, original=False):
-        """Part of a saved source, from a character offset. With `original`, part of the
-        document it was taken from, after a line that names that file."""
-        said = ''
-        if flag(original):
-            entry, text = self._original(source_id)
-            said, _, text = text.partition('\n\n')
-            said += '\n'
-        else:
-            entry, text = self._source(source_id)
-        what = entry['id'] + (' original' if said else '')
-        start = max(0, whole(offset, 'offset'))
-        size = min(max(1, whole(length, 'length')), WINDOW)
-        if start >= len(text):
-            raise Refusal(f"{what} has {len(text):,} characters; there is nothing "
-                          f'at {start:,}.')
-        end = min(len(text), start + size)
-        return True, (f"{said}[{what}: characters {start:,} to {end:,} of {len(text):,}]"
-                      f'\n\n{text[start:end]}')
-
-    @tool
-    def search_source(self, source_id, query, original=False):
-        """Where a word or phrase appears in a saved source, or with `original` in the
-        document it was taken from."""
-        if flag(original):
-            entry, text = self._original(source_id)
-            text = text.partition('\n\n')[2]
-        else:
-            entry, text = self._source(source_id)
-        wanted = ' '.join(str(query).lower().split())
-        if not wanted:
-            raise Refusal('Say what to look for.')
-        found, low, start = [], text.lower(), 0
-        while len(found) < 8:
-            at = low.find(wanted, start)
-            if at < 0:
-                break
-            found.append(f'[offset {at}] …{text[max(0, at - 250):at + 450]}…')
-            start = at + len(wanted)
-        if not found:
-            return True, f"No match in {entry['id']}. Try fewer or different words."
-        return True, '\n\n'.join(found)
-
     # --- findings ---
 
     @tool
@@ -1553,28 +1400,12 @@ class WorkerTools:
         return True, (f'Accepted: the finding for {wanted}, with {len(kept)} quoted '
                       'passage(s).')
 
-    # --- questions ---
 
-    @tool
-    def ask_person(self, question):
-        """End the job with a question for the person."""
-        if not self.job['ask']:
-            raise Refusal('Nobody can answer questions in this job. Do what you can, and '
-                          'say what is missing when you hand back.')
-        if not isinstance(question, str) or not question.strip():
-            raise Refusal('The question is empty.')
-        if len(question) > QUESTION:
-            raise Refusal(f'The question is {len(question):,} characters. Ask one thing, in '
-                          f'under {QUESTION:,}.')
-        home.write_json(self.folder / 'accepted' / 'question.json',
-                        {'question': question.strip(), 'at': home.now()})
-        home.write_json(self.folder / 'state.json', {**self._state(), 'ended': 'question'})
-        return True, ('Your question was recorded, and this job is over. Stop now and call '
-                      'no other tool. The answer will be there when the work is started '
-                      'again.')
-
-
-modules.bind(globals(), _shared, methods={'WorkerTools': _shared.METHODS['WorkerTools']})
+modules.bind(globals(), _shared,
+             methods={'WorkerTools': _shared.METHODS['WorkerTools'] + _shared.TOOL_METHODS})
+for _name in _shared.TOOL_METHODS:     # the shared tools, wrapped as this studio's own are
+    setattr(WorkerTools, _name, tool(vars(WorkerTools)[_name]))
+del _name
 
 
 # --- what an agent is told about the tools -----------------------------------------------

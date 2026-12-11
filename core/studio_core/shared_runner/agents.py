@@ -65,6 +65,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from studio_core.codex_features import CODEX_OFF  # noqa: F401  part of this module's interface
 from studio_core.modules import host_module
 from studio_core.reachability import codex_host, reachable
 
@@ -92,12 +93,6 @@ REASONS = ('timeout', 'limit', 'failed', 'unavailable', 'stopped')
 GUIDANCE_LIMIT = 60_000     # characters; an operating system limits one argument's length
 LIST_SECONDS = 30           # the longest an agent may take to list its models
 SOMEONE_ELSES = ('CLAUDE', 'ANTHROPIC')
-# Codex features a worker must not have. The last two are its shell.
-CODEX_OFF = ('apps', 'plugins', 'remote_plugin', 'plugin_sharing', 'browser_use',
-             'browser_use_external', 'browser_use_full_cdp_access', 'computer_use',
-             'in_app_browser', 'image_generation', 'multi_agent', 'hooks', 'skill_search',
-             'tool_suggest', 'skill_mcp_dependency_install', 'worktrees', 'goals',
-             'shell_tool', 'unified_exec')
 @dataclass(frozen=True)
 class Limits:
     """How long a job may run. None is no limit: it runs until it ends or is stopped."""

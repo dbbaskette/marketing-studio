@@ -269,24 +269,14 @@ def shaped(action, *args):
         raise server.Refusal(HTTPStatus.BAD_REQUEST, str(refusal))
 
 
-def described(found: dict) -> dict:
-    """The set-up as this caller is shown it (`caller.shown`). Through the network bridge it
-    also says `remote`, so the page offers no set-up change a phone would be refused
-    (GitHub issue #539); a caller on this computer gets the set-up exactly as before."""
-    shown = caller.shown(found)
-    return {**shown, 'remote': True} if caller.remote() else shown
-
-
 class RunnerPage(server.Page):
     """What the page may ask the runner."""
     reads = (*server.READS, *READS)
     writes = (*server.WRITES, *WRITES)
 
-    # Each request is answered knowing whether the network bridge carried it
-    # (`studio_core.shared_runner.caller`): a phone may not read this computer's folders.
-    def answer(self, target, headers, method='GET', body=None):
-        with caller.answering(headers):
-            return super().answer(target, headers, method, body)
+    # `answer` is shared: each request is answered knowing whether the network bridge
+    # carried it (`studio_core.shared_runner.caller`): a phone may not read this computer's
+    # folders.
 
     # --- reads ---------------------------------------------------------------------------
 

@@ -37,7 +37,7 @@ class CapabilityTests(Isolated):
         command = capabilities.codex_image_command(job, ['reference.png'])
         self.assertIn('--image', command)
         self.assertEqual(command[command.index('--enable') + 1], 'image_generation')
-        tree = ast.parse((ROOT / 'core/studio_core/shared_runner/agents.py').read_text())
+        tree = ast.parse((ROOT / 'core/studio_core/codex_features.py').read_text())
         baseline = next(ast.literal_eval(n.value) for n in tree.body
                         if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'CODEX_OFF' for t in n.targets))
         self.assertIn('image_generation', baseline)

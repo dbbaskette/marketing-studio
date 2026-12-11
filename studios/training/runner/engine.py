@@ -205,7 +205,7 @@ What a caller needs to know
 from __future__ import annotations
 
 import contextvars
-import inspect
+import inspect  # noqa: F401  read by the shared parts
 import json
 import os
 import re
@@ -234,7 +234,7 @@ import workspace
 from workspace import WorkspaceError
 from studio_core.process_lock import ProcessRLock
 from studio_core import activity_log
-from studio_core.shared_runner.write_markers import defer_share, mark_step
+from studio_core.shared_runner.write_markers import defer_share, mark_step  # noqa: F401  defer_share: read by the shared parts
 from studio_core.drafting import basis, guards
 
 from runner import agents, companion, deck, deck_edit, draft_jobs, drafts, gitstate, pipeline, settings, team, worker_tools
@@ -261,6 +261,11 @@ ACTIVITY = f'work/{activity_log.FILE}'
 AT_ONCE = 3             # research questions worked on at the same time
 LINES = activity_log.LINES   # the things a worker did that the page is shown, newest kept
 OUTSIDE = 50            # addresses refused outside your sites that a run remembers
+
+from studio_core import modules  # noqa: E402
+from studio_core.shared_runner import engine as _shared  # noqa: E402
+modules.bind(globals(), _shared, _shared.NAMES)   # FETCH_EVERY, TICK and _takes_found
+
 READY_FOR = 60          # seconds a look at an agent is reused
 MODELS_FOR = 3600       # seconds a list of an agent's models is reused
 MODELS_MISSED = 60      # seconds before a list that could not be made is asked for again
@@ -274,8 +279,6 @@ NO_PICTURE_WAIT = 'This deck is not waiting for a picture, so there is none to l
 # blueprint is drafted among them, so finishing "this level" means nothing there yet.
 WHOLE_TRAINING = ('intake', 'research-plan', 'research', 'blueprint')
 DRIVING = ('take', 'hand-over')
-FETCH_EVERY = 180       # seconds between fetches while the runner serves
-TICK = 15               # seconds between looks at whether to notify
 PAGE_OPEN = 45          # seconds since a page last asked, while one counts as open
 DESK_EVERY = 60         # seconds: what is typed on the desk is committed at most this often
 # What went wrong in the work done in the background while the runner serves, by job.
@@ -747,15 +750,6 @@ from runner import reviews as review_layout  # noqa: E402  engine helpers preced
 from runner.reviews import Reviewing  # noqa: E402
 
 
-def _takes_found(make) -> bool:
-    """Whether `make`, the brand skill's maker, takes the skills a look listed (`found=`):
-    the runner's own Brand does; a stand-in may not, and is then asked as before."""
-    try:
-        return 'found' in inspect.signature(make).parameters
-    except (TypeError, ValueError):
-        return False
-
-
 class Engine(Reviewing):
     """Drives every training in this computer's workspace."""
 
@@ -813,10 +807,6 @@ class Engine(Reviewing):
 
     # --- what is driven ------------------------------------------------------------------
 
-    @property
-    def workspace(self) -> gitstate.Workspace | None:
-        return gitstate.current()
-
     def space(self) -> gitstate.Workspace:
         found = self.workspace
         if found is None:
@@ -839,46 +829,6 @@ class Engine(Reviewing):
         if space is None:
             return []
         return [path.parent.parent for path in sorted(space.root.glob(f'*/{RECORD}'))]
-
-    def adapter(self, name: str):
-        found = self.adapters.get(name)
-        if found is None:
-            raise WorkspaceError(f'This runner has no agent called {name}.')
-        return found() if isinstance(found, type) else found
-
-    def ready(self, name: str, fresh: bool = False) -> agents.Readiness:
-        """Whether an agent can be used now. A look is reused for a minute."""
-        seen = self._ready.get(name)
-        if fresh or seen is None or time.monotonic() - seen[0] >= READY_FOR:
-            seen = self._ready[name] = (time.monotonic(), self.adapter(name).ready())
-        return seen[1]
-
-    def models(self, name: str) -> dict:
-        """What an agent offers to choose from: {'agent', 'models', 'levels', 'source',
-        'problem'}, as `agents` describes. A list is kept for MODELS_FOR seconds, and one
-        that could not be made, with the sentence that says why, for MODELS_MISSED. Each
-        agent is asked by one caller at a time, and nothing else waits for it."""
-        adapter = self.adapter(name)
-        with self._lock:
-            listing = self._listing.setdefault(name, threading.Lock())
-        with listing:
-            seen = self._models.get(name)
-            if seen is not None and time.monotonic() - seen[0] < (
-                    MODELS_FOR if seen[1]['problem'] is None else MODELS_MISSED):
-                return seen[1]
-            try:
-                if not hasattr(adapter, 'models'):
-                    raise WorkspaceError(f'{adapter.title} cannot list its models.')
-                found = {'agent': name, **adapter.models(), 'problem': None}
-            except WorkspaceError as failure:
-                found = {'agent': name, 'models': [], 'levels': [], 'source': None,
-                         'problem': str(failure)}
-            self._models[name] = (time.monotonic(), found)
-            return found
-
-    def _run(self, root: Path) -> _Run:
-        with self._lock:
-            return self._runs.setdefault(str(root), _Run())
 
     def _load(self, root: Path) -> dict:
         self.space()  # enforce the configured workspace's native runtime floor
@@ -1315,24 +1265,6 @@ class Engine(Reviewing):
                 'your claim was dropped. It can be read here. Take it over from them if '
                 'you mean to.')
 
-    def _ours_again(self, root: Path, run: _Run) -> None:
-        """A training is this computer's: forget that it was ever taken from it."""
-        run.gone = False
-        run.stop.clear()
-        self._clash.pop(root.name, None)
-        taken = team.kept('taken')
-        if taken.pop(str(root), None) is not None:
-            team.keep('taken', taken)
-
-    def _forget(self, root: Path, space: gitstate.Workspace) -> None:
-        """A claim that lost: nothing was in it to keep, and the refusal says who won."""
-        taken = team.kept('taken')
-        lost = taken.pop(str(root), None)
-        if lost is not None:
-            gitstate.forget(space, lost.get('kept'))
-            self._as_of.pop(('kept', str(root)), None)
-            team.keep('taken', taken)
-
     def _hand(self, root: Path, space: gitstate.Workspace) -> None:
         run = self._run(root)
         with self.files:
@@ -1713,24 +1645,6 @@ class Engine(Reviewing):
                     continue
                 home.remember(root, session['title'], session['levels'])
 
-    def resume(self, wait: bool = True) -> None:
-        """Pick every training up where its files say it is. First, in each training this
-        computer drove, what a step left half-made when the runner last ended in the
-        middle of it is discarded, and so is a lock harness-research was left holding. A
-        training that waits for a person, or that the runner has finished with, is left
-        exactly as it is, and so is whatever a person changed while no step was in hand.
-        Then the workspace is fetched, and a training someone else now drives, or nobody
-        does, is left as it is; the others carry on. With `wait` false the fetch and what
-        follows it happen in the background, so a page can be answered meanwhile."""
-        ours = self._tidy()
-        if wait or not self.background:
-            self._pick_up(ours)
-            return
-        space = self.workspace
-        self._checking = space is not None and space.address is not None
-        threading.Thread(target=self._pick_up, args=(ours,), daemon=True,
-                         name='resuming').start()
-
     def _tidy(self) -> list[Path]:
         """Put back what a step left half-made in each training this copy says is this
         computer's, and return those trainings. Nothing here asks the shared repository."""
@@ -1782,30 +1696,6 @@ class Engine(Reviewing):
             ours.append(root)
         return ours
 
-    def _pick_up(self, ours: list[Path]) -> None:
-        """Fetch, then wake each of `ours` that is still this computer's. Nothing that
-        goes wrong stops the rest: it is said on this computer's trainings instead."""
-        try:
-            self.fetch()
-        except (WorkspaceError, OSError):
-            pass    # what is here is still picked up
-        except Exception as failure:  # the runner keeps serving, and says so
-            self._stalled = STALLED.format(failure=failure)
-        finally:
-            self._checking = False
-        try:
-            self.adopt()
-        except Exception as failure:
-            self._stalled = STALLED.format(failure=failure)
-        for root in ours:
-            try:
-                if self.mine(root):
-                    self.wake(root)
-            except (WorkspaceError, OSError):
-                continue
-            except Exception as failure:
-                self._stalled = STALLED.format(failure=failure)
-
     def wake(self, path) -> None:
         """Have a training's run look at its files again and carry on if it can."""
         root = self.driven(path)
@@ -1825,16 +1715,6 @@ class Engine(Reviewing):
             run.thread = threading.Thread(target=self._drive, args=(root, run), daemon=True,
                                           name=f'run-{root.name}')
             run.thread.start()
-
-    def _drive(self, root: Path, run: _Run) -> None:
-        while True:
-            self._work(root, run)
-            with self._lock:
-                if run.again and not self._closing:
-                    run.again = False
-                    continue
-                run.thread = None
-                return
 
     def close(self) -> None:
         """End every worker and wait for the runs to notice. Nothing half-made is kept;
@@ -2300,14 +2180,6 @@ class Engine(Reviewing):
             self._looked = (time.monotonic(), found)
             return found
 
-    def brought_by(self, version: str | None) -> str | None:
-        """The brand skill's name when its own installer brings this very version of the
-        slides tool, else None: an installer that pins an older one keeps it here."""
-        seen = self._look()
-        if not version or not seen['brand']['found'] or seen.get('brings') != version:
-            return None
-        return seen['brand']['name']
-
     def _with_installer(self, said: str | None, seen: dict) -> str | None:
         """A sentence about a slides tool too old for a deck, saying where it came from
         when the brand skill's own installer brings it."""
@@ -2394,37 +2266,6 @@ class Engine(Reviewing):
                 'fonts': seen.get('fonts'), 'old_brand': brand.get('old'),
                 'lacks': lacks, 'update': update, 'design_lacks': designing,
                 'design_update': design_update}
-
-    def _skill(self, listed: list | None = None):
-        """The brand skill to use: the one the person named at set-up, else the first
-        that is found. `listed` is what `brand_skill.found()` listed just now: the skill is
-        then taken from it, with no folder scanned or question asked again."""
-        named = settings.load().brand_skill
-        if listed is not None and _takes_found(self.brand):
-            return self.brand(runtime=named, found=listed) if named \
-                else self.brand(found=listed)
-        return self.brand(runtime=named) if named else self.brand()
-
-    def brand_skills(self) -> list[dict]:
-        """Every brand skill found on this computer, as {'name', 'path', 'chosen'}, read
-        from `brand.found()` with the rest of a look at this computer, and reused with it.
-        `path` is where the skill is, which names it at set-up."""
-        named = settings.load().brand_skill
-        return [{'name': str(entry.get('name') or entry['runtime']),
-                 'path': str(entry['runtime']),
-                 'chosen': str(entry['runtime']) == named if named else number == 0}
-                for number, entry in enumerate(self._look()['skills'])]
-
-    def brands(self) -> list[dict] | None:
-        """The brands the brand skill on this computer has, or None with no brand skill."""
-        brand = self._look()['brand']
-        return list(brand['brands']) if brand['found'] else None
-
-    def saved(self) -> None:
-        """The person saved new settings: a run waiting its turn reads the new limit now, and
-        this computer is looked at again for what they changed about a deck."""
-        self._slots.renew()
-        self.deck_needs(fresh=True)
 
     def look_again(self) -> dict:
         """Look at this computer afresh, as the person asks, and let every training that
@@ -6921,14 +6762,6 @@ class Engine(Reviewing):
                          + (text if len(text) <= 120 else text[:119].rstrip() + '…'))
         return self.view(root)
 
-    @staticmethod
-    def _note_view(record: dict) -> dict:
-        """The note waiting for the next step, those that went with a step, and the version
-        a page sends back with the next one."""
-        return {'pending': record.get('pending_note') or None,
-                'used': list(record.get('notes_used') or []),
-                'expected': str(int(record.get('note_version') or 0))}
-
     def supply(self, path, action: str, name: str | None = None,
                data: bytes | None = None, impact=None) -> dict:
         """Add one of the person's documents, remove one, take their word that they are
@@ -7329,64 +7162,6 @@ class Engine(Reviewing):
         self.adopt()
         return {'shared': bool(report['shared']), 'notice': report['notice']}
 
-    def fetch(self) -> dict:
-        """Bring in what teammates have shared, and send nothing. A training this computer
-        drives is never changed by it. Says whether the shared repository was reached,
-        how many commits came in, and why not when it could not be done."""
-        space = self.workspace
-        if space is None or space.address is None:
-            return {'reached': None, 'received': 0, 'notice': None}
-        report = self._step(space, push=False)
-        self.adopt()
-        return {'reached': bool(report.get('reached')), 'received': report.get('received', 0),
-                'notice': report.get('notice')}
-
-    def share_soon(self) -> None:
-        """Share without making anyone wait for it."""
-        space = self.workspace
-        if space is None or space.address is None:
-            return
-        if defer_share(self):
-            return
-        if not self.background:
-            self.share()
-            return
-        with self._lock:
-            if self._sharing is not None and self._sharing.is_alive():
-                self._share_again = True
-                return
-            self._sharing = threading.Thread(target=self._share_on, daemon=True,
-                                             name='sharing')
-            self._sharing.start()
-
-    def _share_on(self) -> None:
-        while True:
-            try:
-                self.share()
-            except Exception as failure:  # sharing never ends the runner
-                self._unshared = f'The work could not be shared ({failure}). It is kept on ' \
-                                 'this computer.'
-            with self._lock:
-                if self._share_again and not self._closing:
-                    self._share_again = False
-                    continue
-                self._sharing = None
-                return
-
-    def shared(self) -> dict:
-        """Whether everything committed here has been shared, as far as can be told without
-        asking the remote, and why the last try at sharing did not share it."""
-        space = self.workspace
-        if space is None or space.address is None:
-            return {'shared': False, 'notice': None}
-        refs, seen = _refs(space.repo, space.branch), self._ahead
-        if refs is not None and seen is not None and seen[0] == refs:
-            waiting = seen[1]
-        else:
-            waiting = hub.ahead(space.repo, f'refs/remotes/origin/{space.branch}')
-            self._ahead = None if refs is None else (refs, waiting)
-        return {'shared': not waiting, 'notice': self._unshared if waiting else None}
-
     # --- what the page shows -------------------------------------------------------------
 
     def _doing(self, record: dict, found: pipeline.Survey, run: _Run | None = None) -> str:
@@ -7527,26 +7302,6 @@ class Engine(Reviewing):
                 else f'{ahead} trainings are ahead of it.')
         return 'working', self._doing(record, found, run)
 
-    def _queue(self, run: _Run) -> dict | None:
-        """For a training waiting its turn: how many are ahead of it."""
-        ahead = self._slots.ahead(run) if run.queued else None
-        return None if ahead is None else {'ahead': ahead}
-
-    def _since_fetch(self, what: str, root: Path, read):
-        """Something read from the repository that only changes when it is fetched or
-        pushed, read once for each time that happens."""
-        kept = self._as_of.get((what, str(root)))
-        if kept is None or kept[0] != self._fetched:
-            kept = self._as_of[(what, str(root))] = (self._fetched, read())
-        return kept[1]
-
-    def _set_aside(self, root: Path) -> list[str]:
-        """The names git keeps what this computer set aside of a training under."""
-        space = self.workspace
-        if space is None or space.address is None:
-            return []
-        return list(self._since_fetch('kept', root, lambda: gitstate.kept(space, root)))
-
     @staticmethod
     def _finished(record: dict, found: pipeline.Survey, state: str) -> bool:
         """Whether a training is finished: done, and on the desk with its index written,
@@ -7683,12 +7438,6 @@ class Engine(Reviewing):
             return (f'{count} question{"" if count == 1 else "s"} could not be answered. '
                     f'The last reason: {reasons[-1]}')
         return None if status == 'done' else last_error(record, step.id)
-
-    def _workers(self, run: _Run) -> list[dict]:
-        """The workers running now, each with its latest line and the lines it said so far."""
-        with self._lock:
-            live = list(run.workers.items())
-        return activity_log.live(live)
 
     def ahead(self, path) -> tuple[str, str] | None:
         """A run's state and what comes next, for the sentence shown after a decision.
@@ -8259,11 +8008,6 @@ class Engine(Reviewing):
         from runner import settings_change
         return settings_change.sources(self, path)
 
-    def copy_setup(self, path) -> dict:
-        """A training's setup and documents, for the start form to make a new one from."""
-        from runner import copy_setup
-        return copy_setup.of(self, path)
-
     def change_settings(self, path, sent: dict, preview: bool = False) -> dict:
         """Say what a change of settings does, or save it; the training then waits for Continue."""
         from runner import settings_change
@@ -8460,21 +8204,7 @@ class Engine(Reviewing):
                 'background': self.went_wrong(),
                 'upkeep': self.upkeep.report() if self.upkeep else None}
 
-    def went_wrong(self) -> dict | None:
-        """What last went wrong in the work the runner does by itself while it serves, as
-        {'at', 'says'}, until that work next goes right. None when nothing has."""
-        kept = list(self._background.values())
-        return max(kept, key=lambda found: found['at']) if kept else None
-
     # --- a notification when no page is open ---------------------------------------------
-
-    def seen(self) -> None:
-        """A page asked something, so one is open."""
-        self._asked = time.monotonic()
-
-    def page_open(self) -> bool:
-        """Whether a page is open, as far as the runner can tell: one asked recently."""
-        return self._asked is not None and time.monotonic() - self._asked < PAGE_OPEN
 
     @staticmethod
     def _needs(record: dict, found: pipeline.Survey) -> str | None:
@@ -8530,16 +8260,6 @@ class Engine(Reviewing):
                 team.keep('notified', current)
         return told
 
-    def serving(self, every: float = FETCH_EVERY, tick: float = TICK) -> None:
-        """While the runner serves: fetch the workspace every few minutes, and look every
-        few seconds at whether to notify. `close` ends it."""
-        with self._lock:
-            if self._serving is not None and self._serving.is_alive():
-                return
-            self._serving = threading.Thread(target=self._serve, args=(every, tick),
-                                             daemon=True, name='in-step')
-            self._serving.start()
-
     def _serve(self, every: float, tick: float) -> None:
         last = time.monotonic()
         while not self._ending.wait(tick):
@@ -8549,19 +8269,6 @@ class Engine(Reviewing):
                     continue
             self._kept('tell', self.tell)
             self._kept('desk', self.commit_typing)
-
-    def _kept(self, job: str, action) -> bool:
-        """Do one piece of the work done in the background. What goes wrong never ends the
-        runner, and the next look tries again; it is kept for the Status screen until the
-        same work goes right. False when it went wrong."""
-        try:
-            action()
-        except Exception as failure:  # neither ever ends the runner; the next look tries again
-            said = str(failure).strip().rstrip('.') or type(failure).__name__
-            self._background[job] = {'at': home.now(), 'says': BACKGROUND[job].format(said=said)}
-            return False
-        self._background.pop(job, None)
-        return True
 
     # --- publishing inside the workspace -------------------------------------------------
 
@@ -8734,21 +8441,6 @@ class Engine(Reviewing):
         shared = None if space.address is None else bool(report and report['shared'])
         return {'deleted': True, 'title': title, 'shared': shared,
                 'notice': None if shared in (None, True) else WAITS}
-
-    @staticmethod
-    def _ended(run: _Run) -> bool:
-        """Wait until nothing of a run is in hand: no thread, no step and no slot. False
-        when something has not ended in STOP_WAIT seconds."""
-        deadline = time.monotonic() + STOP_WAIT
-        while True:
-            thread = run.thread
-            alive = (thread is not None and thread.is_alive()
-                     and thread is not threading.current_thread())
-            if not alive and not run.busy:
-                return True
-            if time.monotonic() >= deadline:
-                return False
-            time.sleep(0.05)
 
     def _let_go(self, root: Path, keep: bool = False) -> None:
         """Forget a training that is gone: what this computer kept for it outside the
@@ -9050,6 +8742,9 @@ class Engine(Reviewing):
                 continue
             found.setdefault(ident, []).append(saved_work.needs(root, title, why))
         return saved_work.report(self.SAVED_KINDS, found, scope=scope, issues=issues)
+
+
+modules.bind(globals(), _shared, methods={'Engine': _shared.METHODS['Engine']})
 
 def _assets_said(problem: dict, recorded: dict) -> str:
     """One problem the slides tool found with a deck's assets, as the person is told it. A

@@ -640,6 +640,40 @@ class Slides:
         failed may still have made a file."""
         return self._json('drive', 'import', '--file', str(deck), '--name', name)
 
+    def cited(self, compiled: Path) -> dict:
+        """Which slides cite each name a slide lists under `sources` (a source, or an
+        objective), by number, read from the compiled scene."""
+        try:
+            scene = json.loads((Path(compiled) / 'scene.json').read_text(encoding='utf-8'))
+            found: dict = {}
+            for number, slide in enumerate(scene['slides'], 1):
+                for source in slide.get('sources') or []:
+                    if source != LEAD and number not in found.setdefault(source, []):
+                        found[source].append(number)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            raise WorkspaceError(f'{compiled} does not hold a compiled deck, so what its '
+                                 'slides cite cannot be read. Compile the deck again.')
+        return found
+
+
+    def asset_supplied(self, project: Path, file: Path, ident: str, alt: str, source: str,
+                       kind: str = 'supplied', restrictions: str | None = None) -> dict:
+        """Record a picture the person gave as the asset `ident`. A file from outside the
+        project is copied into it; one inside is recorded as it is now. The person's words
+        go joined to their option (`--alt=…`), so words that begin with "-" stay words."""
+        return self._json('assets', 'add-supplied', str(file), '--project', str(project),
+                          '--id', ident, f'--alt={alt}', f'--source={source}', '--kind', kind,
+                          *([f'--restrictions={restrictions}'] if restrictions else []),
+                          '--json')
+
+
+    def outline_draft(self, outline: Path, brand: Path, output: Path) -> Path:
+        """Write the tool's page of an outline's wording and structure, which is no design."""
+        with _new(output):
+            self._json('outline', 'draft', '--file', str(outline), '--brand', str(brand),
+                       '--output', str(output))
+        return Path(output)
+
 
 NAMES = ('VARIABLE', 'RENDERERS', 'CHANGED', 'PREVIEW_TRIES', 'PREVIEW_PAUSE', 'SCRIPT', 'TIMEOUT', 'LEAD', 'PROGRAMS', 'COUNTED',
          'NOISE', 'PREVIEWING', 'GUIDES', 'REFERENCES', 'GALLERY', 'READ_MOST', 'RELATIONS',
@@ -652,4 +686,4 @@ METHODS = {'TooOld': ('__init__',), 'Refused': ('__init__', 'codes', 'left'), 'S
            'render', 'designs', 'sections', 'has', 'capabilities', 'assets', 'design_status',
            'design_check', 'design_respond', 'asset_icon', 'images_status', 'generate_image',
            'reviews', 'review_slide', 'review_mark', 'review_assess', 'reading', 'drive_check',
-           'drive_import')}
+           'drive_import', 'cited', 'asset_supplied', 'outline_draft')}

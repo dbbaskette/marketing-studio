@@ -43,6 +43,8 @@ from pathlib import Path
 
 from studio_core import model_profiles, runtime, source_documents
 from studio_core.agent_events import ClaudeEvents, CodexEvents
+# Codex features a worker must not have, the shared runner's own.
+from studio_core.codex_features import CODEX_OFF
 
 from . import brand_skill, brand_store, state
 from .brand_files import unpacked
@@ -60,12 +62,6 @@ ASSET = ('.svg', '.png', '.jpg', '.jpeg')
 ASSET_LIMIT = 10_000_000
 GUIDANCE_LIMIT = 60_000      # bytes of guidance given as one argument, as shared_runner.agents limits it
 SOMEONE_ELSES = ('CLAUDE', 'ANTHROPIC')
-# Codex features a worker must not have: shared_runner.agents.CODEX_OFF, kept in step by a test.
-CODEX_OFF = ('apps', 'plugins', 'remote_plugin', 'plugin_sharing', 'browser_use',
-             'browser_use_external', 'browser_use_full_cdp_access', 'computer_use',
-             'in_app_browser', 'image_generation', 'multi_agent', 'hooks', 'skill_search',
-             'tool_suggest', 'skill_mcp_dependency_install', 'worktrees', 'goals',
-             'shell_tool', 'unified_exec')
 SHAPES = {
     'roles': '{"brand": <the whole brand.json>, "assets": [{"from": "sources/<file>" or '
              '"sources/<archive>.zip!<path inside>", "to": "assets/<name>"}], "quotes": [...]}',

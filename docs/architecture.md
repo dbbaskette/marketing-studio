@@ -67,7 +67,10 @@ studio, or a shared external core installation.
   and registry (`studio_home.py`) and guidance sync (`guidance_sync.py`). Each studio's
   `computer.py`, `home.py` and `sync_guidance.py` is a thin file at its old path that binds
   the shared code to the studio's product name, words and patch points. Their desks share
-  one browser script, `core/studio_core/deck_web/desk-base.js`.
+  one browser script, `core/studio_core/deck_web/desk-base.js`: plain parts under
+  `window.StudioDesk`, then the page code both desks had line for line (server calls, slide
+  pictures, set-up and agents, versions and asking again), written against the names each
+  desk's `app.js` declares, with `PRODUCT` and a few hooks for what differs.
 - **Google requests** from Blog Studio, Presentation Studio and Training Studio go through
   `studio_core.google_api`: each studio names the hosts, paths and methods it uses, and
   anything else is refused. Presentation Studio and Training
@@ -85,8 +88,12 @@ studio, or a shared external core installation.
   and its own host modules (`studio_sync/support.py`), since its `hub.py` is the Team Hub
   registry and not the module the shared code calls `hub`.
 - Large modules (`research_contract.py`, `research_session.py`, `marketing_studio`'s
-  `brand_store.py`, `launcher.py` and `bridge.py`) are thin faces over focused sibling
-  modules, so every name an importer or a test patches stays where it was.
+  `brand_store.py`, `launcher.py`, `bridge.py` and `page.py`, and the Document Library's
+  `store.py`) are thin faces over focused sibling modules, so every name an importer
+  uses stays where it was. Home's page keeps its route policy in `home_routes.py` and
+  its Library and brand routes in `home_library.py` and `home_brands.py`; the Library's
+  `Library` class is put together from mixins in `index.py`, `revisions.py`,
+  `browse.py`, `writes.py` and `adopting.py`, and its file helpers live in `disk.py`.
 
 The shared Document Library (`core/studio_core/document_library/`) is generic
 storage. It does not import any studio. `context.py` gives every studio page the

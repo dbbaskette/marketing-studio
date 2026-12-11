@@ -148,7 +148,8 @@ Kept on purpose: in Presentation Studio and Training Studio a deck's or a traini
 folder path is still its id in the studios' lists and pages, on a phone too, because the
 pages address the work by it.
 
-`marketing_studio/page.py` and `core/studio_core/onboarding.py` list, route by route,
+`marketing_studio/home_routes.py` (re-exported by `page.py`) and
+`core/studio_core/onboarding.py` list, route by route,
 where an answer holds a folder and what a phone is given in its place (`PHONE_HIDES`).
 The walk tests ask every route from a phone and fail if any answer names a folder, or if
 a list is incomplete.

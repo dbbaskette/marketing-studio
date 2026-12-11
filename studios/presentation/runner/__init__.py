@@ -32,10 +32,10 @@ studio's own:
     upkeep         whether Presentation Studio and the skills it uses are in place and
                    current
     page           the runner's server: the page, with the engine behind it
+    engine         takes each deck through its steps, and what the page shows of it
 
 This studio's own, among them:
 
-    engine         takes each deck through its steps, and what the page shows of it
     studio         the `studio` command: serve, status and saved-work
     decks          a deck's folder and its run record
     stages         the deck pipeline as data: which steps a deck has, and where it stands

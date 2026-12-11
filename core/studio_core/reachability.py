@@ -3,7 +3,9 @@ lines of an assistant's failed run say it could not connect to its service.
 
 `reachable(host)` and `blocked(host)` connect over TLS and check the service's certificate,
 within one time limit, sending no request and starting no agent. The shared runner's
-`ready()` and Blog Studio's Status → Check this computer both use them.
+`ready()` and Blog Studio's Status → Check this computer both use them. `failure(host)`
+makes the same look and gives what stopped it as it was raised, for a caller that words it
+its own way (the deck studios' computer check).
 `connection_failure(error_lines(lines))` reads what a failed run printed: it is a best
 effort, and `blocked(host)` is the real check.
 """
@@ -40,11 +42,38 @@ def blocked(host: str, seconds: float = 8) -> tuple[str, str] | None:
 
     `seconds` bounds the whole look, finding the address included; a look still going then
     is left to end by itself."""
+    found = _within(seconds, lambda: _look(host, seconds))
+    return ('unreachable', silent(seconds)) if found is _LATE else found
+
+
+def failure(host: str, seconds: float = 8) -> Exception | None:
+    """What stopped a TLS connection to `host`, as it was raised, or None when it opened:
+    the same look as `blocked`, through this computer's proxy when it has one, within the
+    same one time limit. A look with no answer within `seconds` is a TimeoutError. Never
+    raises."""
+    def look():
+        try:
+            _connect(host, seconds, ssl.create_default_context())
+        except Exception as stopped:  # noqa: BLE001  the caller says what each one means
+            return stopped
+        return None
+
+    found = _within(seconds, look)
+    return TimeoutError(silent(seconds)) if found is _LATE else found
+
+
+_LATE = object()   # what `_within` gives for work not done in time
+
+
+def _within(seconds: float, work):
+    """What `work()` returned, or _LATE when it had not returned within `seconds`. It runs
+    on a thread of its own, left to end by itself. Work that raises also gives _LATE, so callers pass work that
+    does not raise."""
     found: list = []
-    look = threading.Thread(target=lambda: found.append(_look(host, seconds)), daemon=True)
+    look = threading.Thread(target=lambda: found.append(work()), daemon=True)
     look.start()
     look.join(seconds)
-    return found[0] if found else ('unreachable', silent(seconds))
+    return found[0] if found else _LATE
 
 
 def silent(seconds: float) -> str:
@@ -52,29 +81,35 @@ def silent(seconds: float) -> str:
     return f'it did not answer within {seconds:g} second' + ('' if seconds == 1 else 's')
 
 
+def _connect(host: str, seconds: float, context) -> None:
+    """Open a TLS connection to `host`, through this computer's proxy when it has one, and
+    close it. Raises what stopped it."""
+    proxy = urllib.request.getproxies().get('https')
+    if proxy and not urllib.request.proxy_bypass(host):
+        via = urllib.parse.urlsplit(proxy if '//' in proxy else f'//{proxy}')
+        headers = {}
+        if via.username:
+            # A proxy address carries its name and password percent-encoded.
+            name, password = (urllib.parse.unquote(part or '') for part in (via.username, via.password))
+            secret = f'{name}:{password}'.encode()
+            headers['Proxy-Authorization'] = 'Basic ' + base64.b64encode(secret).decode()
+        link = http.client.HTTPSConnection(
+            via.hostname, via.port or 80, timeout=seconds, context=context
+        )
+        link.set_tunnel(host, 443, headers=headers)
+        try:
+            link.connect()
+        finally:
+            link.close()
+    else:
+        with socket.create_connection((host, 443), timeout=seconds) as plain:
+            context.wrap_socket(plain, server_hostname=host).close()
+
+
 def _look(host: str, seconds: float) -> tuple[str, str] | None:
     context = ssl.create_default_context()
     try:
-        proxy = urllib.request.getproxies().get('https')
-        if proxy and not urllib.request.proxy_bypass(host):
-            via = urllib.parse.urlsplit(proxy if '//' in proxy else f'//{proxy}')
-            headers = {}
-            if via.username:
-                # A proxy address carries its name and password percent-encoded.
-                name, password = (urllib.parse.unquote(part or '') for part in (via.username, via.password))
-                secret = f'{name}:{password}'.encode()
-                headers['Proxy-Authorization'] = 'Basic ' + base64.b64encode(secret).decode()
-            link = http.client.HTTPSConnection(
-                via.hostname, via.port or 80, timeout=seconds, context=context
-            )
-            link.set_tunnel(host, 443, headers=headers)
-            try:
-                link.connect()
-            finally:
-                link.close()
-        else:
-            with socket.create_connection((host, 443), timeout=seconds) as plain:
-                context.wrap_socket(plain, server_hostname=host).close()
+        _connect(host, seconds, context)
     except ssl.SSLCertVerificationError as failure:
         return 'intercepted', str(failure.verify_message)
     except TimeoutError:

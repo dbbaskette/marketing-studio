@@ -6,6 +6,7 @@ the stand-in in tests/brand_stand_in (Node runs a small Python script), and no r
 job is started: the job's assistant is a function, or a stand-in `claude` on PATH that only
 prints events.
 """
+import ast
 import base64
 import contextlib
 import io
@@ -524,10 +525,14 @@ class Interpret(BrandsCase):
             self.assertEqual('How a pack is built.' in ran['command'], apart)
 
     def test_codex_features_switched_off_match_the_shared_runner(self):
-        source = (ROOT / 'core/studio_core/shared_runner/agents.py').read_text()
+        source = (ROOT / 'core/studio_core/codex_features.py').read_text()
         start = source.index('CODEX_OFF = (')
-        found = eval(source[start + len('CODEX_OFF = '):source.index(')', start) + 1])
+        found = ast.literal_eval(source[start + len('CODEX_OFF = '):source.index(')', start) + 1])
         self.assertEqual(found, brand_job.CODEX_OFF)
+        self.assertIn('shell_tool', brand_job.CODEX_OFF)
+        # One list: the shared runner's workers and the brand job switch off the same.
+        from studio_core.codex_features import CODEX_OFF
+        self.assertIs(brand_job.CODEX_OFF, CODEX_OFF)
 
 
 def made_pdf(words=b'BT /F1 12 Tf 72 720 Td (Example Co brand book: titles are blue.) Tj ET'):

@@ -36,13 +36,6 @@ MOST_UPLOADS, UPLOAD_BYTES = 40, 64_000_000
 SELECT = 'Explicitly select supplied documents in the research source scope before adding them.'
 
 
-def scope_of(value):
-    if not isinstance(value, list) or not value or len(value) > 20 or any(
-            not isinstance(kind, str) or kind not in KINDS for kind in value):
-        raise WorkspaceError('Supply an explicit scope list: text, outline, research, drawing, part.')
-    return [kind for kind in KINDS if kind in value]
-
-
 def create(engine, form, uploads=None):
     if not isinstance(form, dict):
         raise WorkspaceError('Supply a JSON object for desk creation.')

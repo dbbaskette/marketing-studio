@@ -390,25 +390,15 @@ LIBRARY_AWAY = caller.LIBRARY_AWAY
 library_shown = caller.library_shown
 
 
-def described(found: dict) -> dict:
-    """The set-up as this caller is shown it (`caller.shown`). Through the network bridge it
-    also says `remote`, so the page offers no set-up change a phone would be refused
-    (GitHub issue #539); a caller on this computer gets the set-up exactly as before."""
-    shown = caller.shown(found)
-    return {**shown, 'remote': True} if caller.remote() else shown
-
-
 class RunnerPage(desk.Page):
     """What the page may ask the runner, on top of what it may ask the desk."""
     reads = (*desk.READS, *READS)
     writes = (*desk.WRITES, *WRITES)
     framed = ('/api/deck-draft',)   # a deck's wireframe draft, opened by its frame
 
-    # Each request is answered knowing whether the network bridge carried it
-    # (`studio_core.shared_runner.caller`): a phone may not read this computer's folders.
-    def answer(self, target, headers, method='GET', body=None):
-        with caller.answering(headers):
-            return super().answer(target, headers, method, body)
+    # `answer` is shared: each request is answered knowing whether the network bridge
+    # carried it (`studio_core.shared_runner.caller`): a phone may not read this computer's
+    # folders.
 
     # --- reads ---------------------------------------------------------------------------
 
