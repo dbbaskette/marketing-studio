@@ -153,7 +153,12 @@ const said = (root) => root.querySelectorAll('.activity-text').map((n) => n.text
   const elsewhere = async (id, since) => ({ lines: [{ at: lines[0].at, text: 'Elsewhere: ' + id }].slice(since), count: 1, start: 0 });
   elsewhere.scope = '/work/canary-releases';
   const other = new Node('div');
-  activity.update(other, [{ ...step(2, 2), now: { at: lines[0].at, text: 'Elsewhere' }, count: 1 }], { load: elsewhere }); await settle();
+  const elsewhereStep = { ...step(2, 2), now: { at: lines[0].at, text: 'Elsewhere' }, count: 1 };
+  activity.update(other, [elsewhereStep], { load: elsewhere }); await settle();
+  // Its Show activity is its own too: open in one training, it is not open in another (#564).
+  assert.equal(other.querySelector('details').open, false, 'not opened by the same step being open elsewhere');
+  assert.equal(other.querySelector('details').dataset.key, retry.querySelector('details').dataset.key, 'with the same data-key on the page');
+  other.querySelector('summary').click(); await settle();
   assert.deepEqual(said(other), ['Elsewhere: research-plan']);
   activity.update(retry, [step(2, 2)], { load: tried }); await settle();
   assert.deepEqual(said(retry), ['Try 2: ' + lines[1].text, 'Try 2: ' + lines[0].text], 'each training keeps its own');
@@ -242,5 +247,40 @@ const said = (root) => root.querySelectorAll('.activity-text').map((n) => n.text
   fail = false;
   keyed(broken, 'activity-log /work/broken again').dispatch('click'); await settle();
   assert.equal(broken.querySelectorAll('.activity-entry').length, 2);
+
+  // A finished job's disclosure belongs to its log (#564): job b open in one project's log is not
+  // open in another's that also has a job b, though both carry the same data-key.
+  const otherLog = activity.logCard({ ...options, key: 'activity-log /work/canary-releases' });
+  document.body.replaceChildren(otherLog);
+  otherLog.querySelector('summary').click(); await settle();
+  const otherB = otherLog.querySelectorAll('.activity-entry')[0].querySelector('details');
+  assert.equal(otherB.dataset.key, again.querySelectorAll('.activity-entry')[0].querySelector('details').dataset.key);
+  assert.equal(otherB.open, false, 'its own log decides whether it is open');
+  assert.deepEqual(readEntry, ['b'], 'and nothing of it is read');
+
+  // What this page keeps is bounded (#564): of many logs drawn, the least recently drawn is let
+  // go, with the finished jobs read from it, so drawing it again reads it again.
+  const reads = new Map(), entryReads = new Map();
+  const logOf = (n) => ({ key: 'activity-log /work/project-' + n,
+    load: async () => { reads.set(n, (reads.get(n) || 0) + 1); return answer; },
+    entry: async (id) => { entryReads.set(n, (entryReads.get(n) || 0) + 1); return { id, lines: lines.slice(0, 1), dropped: 0 }; } });
+  const openLog = async (n) => {
+    const shown = activity.logCard(logOf(n)); document.body.replaceChildren(shown);
+    if (!shown.open) shown.querySelector('summary').click();
+    await settle(); tick(); await settle();
+    const job = shown.querySelectorAll('.activity-entry')[0].querySelector('details');
+    if (!job.open) { job.querySelector('summary').click(); await settle(); }
+    return shown;
+  };
+  await openLog(0);
+  assert.equal(reads.get(0), 1); assert.equal(entryReads.get(0), 1);
+  await openLog(0);
+  assert.equal(entryReads.get(0), 1, 'drawn again while kept, a job read is not read again');
+  for (let n = 1; n <= 40; n++) await openLog(n);
+  await openLog(0);
+  assert.equal(entryReads.get(0), 2, 'a log let go is read again when it is drawn again');
+  assert.equal(reads.get(0), 2);
+  await openLog(40);
+  assert.equal(entryReads.get(40), 1, 'one drawn lately is still kept');
   console.log('activity page check passed');
 })().catch((error) => { console.error(error); process.exit(1); });

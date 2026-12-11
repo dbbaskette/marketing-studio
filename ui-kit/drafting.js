@@ -11,7 +11,7 @@
 'use strict';
 const Drafting = (() => {
   'use strict';
-  const DIFF_LIMIT = 4000, SAVE_WAIT = 1000, POLL = 3000, DIFF_WAIT = 150;
+  const DIFF_LIMIT = 4000, SAVE_WAIT = 1000, POLL = 3000, DIFF_WAIT = 150, WATCH_MOST = 30000;
   // The selection bar's actions, as studio_core.drafting.prompts.ACTIONS names them.
   const SELECTION = [['rephrase', 'Rephrase'], ['shorten', 'Shorten'], ['expand', 'Expand'], ['fix', 'Fix']];
 
@@ -927,12 +927,17 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     };
     k.watch = held => {
       if (!held.view.working || held.watching) return; held.watching = true;
+      // A failed read is tried again, each wait twice the last up to WATCH_MOST, and the
+      // first answer puts it back to the usual beat: one failure never ends the follow.
+      let failures = 0;
       const follow = async () => {
+        // A tab nobody is looking at asks nothing; shown again, it asks at once, with no
+        // second timer.
+        await shown();
         if (!a.current(held)) { held.watching = false; return; }
-        // A tab nobody is looking at asks nothing; it catches up within one beat of being shown.
-        if (typeof document !== 'undefined' && document.hidden) { setTimeout(follow, POLL); return; }
         try {
           await k.flush(held); const view = await a.api(a.routes.view + '?id=' + encodeURIComponent(held.id)); if (!a.current(held)) { held.watching = false; return; }
+          failures = 0;
           const ended = !view.working, before = held.view; held.view = view; a.hooks.refresh(held, before);
           if (ended) {
             held.watching = false; const last = (view.jobs || []).at(-1);
@@ -940,8 +945,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
             if (held.finish?.tool === 'proofread' && !/^finish-/.test(last?.kind || '')) await k.proofread(held);
             return;
           }
-        } catch (error) { if (held.status) held.status.textContent = error.message; }
-        setTimeout(follow, POLL);
+        } catch (error) { failures += 1; if (held.status) held.status.textContent = error.message; }
+        setTimeout(follow, failures ? Math.min(WATCH_MOST, POLL * 2 ** failures) : POLL);
       };
       setTimeout(follow, POLL);
     };

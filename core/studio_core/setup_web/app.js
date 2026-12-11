@@ -827,9 +827,13 @@ async function resumeWork(studio, item, button) {
     else{const link=element('a','Open saved work','button');link.href=withHome(result.link);link.target=`marketing-${studio.id}`;$('#message').replaceChildren(link);$('#message').hidden=false;link.focus();}
   }catch(error){if(tab)tab.close();problem(error);finish();}
 }
-let workOverviewStale=false;
+let workOverviewStale=false,workOverviewDrawn='';
 function renderWorkOverview(){
   const host=$('#work-overview');if(!host)return;
+  // The home page reads every 5 seconds: what it says is drawn again only when it changed (#564).
+  const drawing=JSON.stringify([workOverviewStale,snapshot.studios.map(studio=>[studio.id,studio.name]),snapshot.work_overview||null]);
+  if(drawing===workOverviewDrawn&&host.querySelector('.work-coverage'))return;
+  workOverviewDrawn=drawing;
   const active=document.activeElement, wasInside=host.contains(active), scroll=window.scrollY;
   const old=new Map([...host.querySelectorAll('.work-summary')].map(row=>[row.dataset.workKey,row]));
   const groups=new Map([...host.querySelectorAll('[data-work-group]')].map(group=>[group.dataset.workGroup,group]));
@@ -1437,14 +1441,21 @@ $('#check').addEventListener('click', () => void checkComputer());
 $('#go-check').addEventListener('click', () => void checkComputer(true));
 // The private link as a QR code, drawn on this computer from qr.js, which is loaded only here.
 let drawnLink = '';
-function codeKit() {
-  if (window.StudioQR) return Promise.resolve();
-  return new Promise((resolve, reject) => {
+// A script this page loads when first needed: each one is asked for once, and every caller
+// waits on the same load. One that failed to load may be asked for again (#564).
+const kitLoads = new Map();
+function kitScript(src, ready, failure) {
+  if (ready()) return Promise.resolve();
+  if (!kitLoads.has(src)) kitLoads.set(src, new Promise((resolve, reject) => {
     const script = document.createElement('script');
-    script.src = '/qr.js'; script.onload = () => resolve(); script.onerror = () => reject(new Error('qr.js'));
+    script.src = src;
+    script.onload = () => resolve();
+    script.onerror = () => { kitLoads.delete(src); script.remove(); reject(new Error(failure)); };
     document.head.append(script);
-  });
+  }));
+  return kitLoads.get(src);
 }
+function codeKit() { return kitScript('/qr.js', () => window.StudioQR, 'qr.js'); }
 async function drawLinkCode(link) {
   if (link === drawnLink) return;
   drawnLink = link;
@@ -1473,16 +1484,7 @@ function openNative() {
 // The Brands screen, from brands.js, which only Marketing Studio serves and loads when it is
 // opened: a front for Harness Brand's pack commands and the assistant. It is not offered over
 // the network: the sources, the assistant and the repository are on the computer.
-function brandsKit() {
-  if (window.StudioBrands) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = '/brands.js';
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error('The Brands page could not be loaded. Reload this page.'));
-    document.head.append(script);
-  });
-}
+function brandsKit() { return kitScript('/brands.js', () => window.StudioBrands, 'The Brands page could not be loaded. Reload this page.'); }
 // A file the Brands screen shows or downloads: a picture (brand-file) or a brand's document
 // template (brand-document), as a URL for this page.
 async function brandFile(body, route = 'brand-file') {
@@ -1504,16 +1506,7 @@ const runtimeName = agent => ({codex: 'Codex', claude: 'Claude Code'})[agent] ||
 // action, and Add existing work beside the lede. It selects nothing for a project; each
 // studio's Add from library does that for its own work.
 let libraryCatalog = null;
-function libraryKit() {
-  if (window.StudioLibrary) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = '/library.js';
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error('The library page could not be loaded. Reload this page.'));
-    document.head.append(script);
-  });
-}
+function libraryKit() { return kitScript('/library.js', () => window.StudioLibrary, 'The library page could not be loaded. Reload this page.'); }
 // Add existing work is a one-time step: prominent until something has been added from a
 // studio's workspace, then a quiet button.
 function libraryIntake(answer) {
