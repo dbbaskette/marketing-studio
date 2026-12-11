@@ -3329,7 +3329,11 @@ class RunnerScreenTests(ScriptedPage, PageCase):
         changed nor the list; shown again, it reads once, at once."""
         self.started()
         signal = ok({'revision': 'one', 'complete': True, 'cached': False, 'active': False})
-        answers = self.answers(**{'GET /api/trainings': [self.listed(None)],
+        # Last touched long ago: nothing about it says it is at work.
+        listed = self.listed(None)
+        for item in listed['body']['trainings']:
+            item['touched_at'] = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        answers = self.answers(**{'GET /api/trainings': [listed],
                                   'GET /api/updates': [signal]})
         result = self.run_page(answers, [
             {'snapshot': 'home'}, {'hidden': True}, {'poll': True}, {'polls': 2},
@@ -3340,6 +3344,35 @@ class RunnerScreenTests(ScriptedPage, PageCase):
         self.assertEqual(back.count('/api/trainings'), 1, back)
         # Shown again, it waits at its usual pace: one timer, not a second beside it.
         self.assertEqual(result['snapshots']['back']['pace'], 5000)
+
+    def test_a_hidden_tab_keeps_reading_while_a_training_just_touched_is_in_progress(self):
+        """Issue 564: a training in progress that was touched a moment ago counts as at work,
+        as it does for the pace of reading, even with no run said for it: a hidden tab keeps
+        reading the list."""
+        self.started()
+        listed = self.listed(None)
+        for item in listed['body']['trainings']:
+            if item['path'] == str(self.root):
+                item['state'] = 'in-progress'
+                item['touched_at'] = datetime.now(timezone.utc).isoformat()
+        answers = self.answers(**{'GET /api/trainings': [listed]})
+        result = self.run_page(answers, [
+            {'snapshot': 'home'}, {'hidden': True}, {'poll': True}, {'snapshot': 'hidden'}])
+        self.assertIn('/api/trainings', self.between(result, 'home', 'hidden'))
+
+    def test_a_window_focused_during_a_short_read_reads_in_full_after_it(self):
+        """Issue 564: the window brought to the front while the page's own short read is under
+        way reads everything once that read is done."""
+        self.started()
+        signal = ok({'revision': 'one', 'complete': True, 'cached': False, 'active': False})
+        answers = self.answers(**{'GET /api/trainings': [self.listed(None)],
+                                  'GET /api/updates': [signal]})
+        result = self.run_page(answers, [
+            {'poll': True}, {'snapshot': 'home'}, {'poll': True}, {'snapshot': 'short'},
+            {'focusDuringPoll': True}, {'snapshot': 'focused'}])
+        self.assertNotIn('/api/trainings', self.between(result, 'home', 'short'))
+        focused = self.between(result, 'short', 'focused')
+        self.assertEqual(focused.count('/api/trainings'), 1, focused)
 
     def test_a_link_that_resumes_saved_work_reads_the_list_once_as_the_page_begins(self):
         """Issue 564: the page begins with one read, whether or not its link resumes saved
@@ -5131,6 +5164,52 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
         self.assertNotIn('Checking the guide against its plan.', composing['text'])
         self.assertIn('Checking the guide against its plan.',
                       result['snapshots']['composed']['text'])
+        self.assertEqual(self.posts(result), [])
+
+    def test_a_poll_that_changes_what_the_desk_shows_beside_the_time_draws_it(self):
+        """Issue 564: any other change to the run the desk shows, such as a deck set aside or
+        Change settings offered, is drawn at once, not only a change to the time."""
+        before = self.timed(1800)
+        before['body']['settings'] = {'may': False, 'why': 'It is working.'}
+        after = self.timed(1800)
+        after['body']['deck_aside'] = True
+        after['body']['settings'] = {'may': True, 'why': None}
+        guide, guide_view = self.readable()
+        desk = a_desk(guide, levels=('101',))
+        guide_view['desk'] = desk['body']
+        result = self.open_desk(self.on_desk(desk, **{
+            'GET /api/run': [before, before, after],
+            'GET /api/drafts/card': [ok(guide_view)]}), [
+            {'snapshot': 'before'}, {'poll': True}, {'snapshot': 'after'}])
+        shots = result['snapshots']
+        self.assertNotIn('The slide deck is set aside', shots['before']['text'])
+        self.assertIn('The slide deck is set aside', shots['after']['text'])
+        self.assertIn('Bring the deck back', shots['after']['buttons'])
+        self.assertNotIn('Change settings', shots['before']['buttons'])
+        self.assertIn('Change settings', shots['after']['buttons'])
+
+    def test_a_material_being_edited_stays_as_the_training_moves_on(self):
+        """Issue 564: while a material is open for editing, a poll that moves the training on a
+        step draws the rest of the desk and leaves the editor, what is typed in it and its
+        Undo, exactly as they are."""
+        guide, guide_view = self.readable()
+        desk = a_desk(guide, levels=('101',))
+        guide_view['desk'] = desk['body']
+        moved = copy.deepcopy(desk)
+        moved['body']['progress']['line'] = 'Checking the guide against its plan.'
+        result = self.open_desk(self.on_desk(desk, **{
+            'GET /api/drafts': [desk, desk, moved],
+            'GET /api/drafts/card': [ok(guide_view)]}), [
+            {'click': 'Edit Guide'},
+            {'fill': 'Text of When capacity holds', 'value': 'Typed, not saved yet.',
+             'stay': True},
+            {'holdBox': 'Text of When capacity holds'}, {'hold': 'Done editing'},
+            {'poll': True}, {'snapshot': 'moved'}])
+        shot = result['snapshots']['moved']
+        self.assertIn('Checking the guide against its plan.', shot['text'])
+        self.assertEqual(shot['still'], ['Text of When capacity holds', 'Done editing'])
+        self.assertEqual(shot['fields']['Text of When capacity holds'], 'Typed, not saved yet.')
+        self.assertEqual(shot['focus'], 'Text of When capacity holds')
         self.assertEqual(self.posts(result), [])
 
     def test_a_slide_turned_away_from_lets_go_of_its_picture(self):

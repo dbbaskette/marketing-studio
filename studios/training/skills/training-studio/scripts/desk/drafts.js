@@ -4101,11 +4101,22 @@ function savedHistory(saved) {
 }
 
 // What the progress card is drawn from that moves while a training works: the time so far,
-// each assistant at work and how far research has come. A change to these alone draws that
-// card again where it stands and leaves the rest of the desk exactly as it is, so a poll
-// never takes away what is being typed, its Undo, or the slide or section being read.
+// each assistant at work, how far research has come and what it has cost. A change to these
+// alone draws that card again where it stands and leaves the rest of the desk exactly as it
+// is, so a poll never takes away what is being typed, its Undo, or the slide or section
+// being read.
+const DESK_TICKING = ['timing', 'workers', 'research_progress', 'spent', 'decided'];
+
 function deskTicking(run) {
-  return JSON.stringify([run.timing, run.workers, run.research_progress]);
+  return JSON.stringify(DESK_TICKING.map((name) => run[name]));
+}
+
+// Everything else the run says, so that any of it the desk shows, today's fields or a later
+// one, draws the desk again when it changes.
+function deskSettled(run) {
+  const rest = { ...run };
+  for (const name of DESK_TICKING) delete rest[name];
+  return rest;
 }
 
 // The progress card in each rail drawn, and what it was drawn from.
@@ -4173,9 +4184,8 @@ function paintDesk(fresh, fromPoll = false) {
   const selectedMaterial = selectedDeskCard(found, held);
   ensureDeskMaterial(held, selectedMaterial);
   const lead = deskLead(run, held, ours);
-  const drawn = JSON.stringify([found, run.state, run.question, run.problem, run.documents,
-    run.mine, run.driver, run.taken, run.notice, run.outline, run.training_plan, run.training_plan_pending,
-    researching(run), run.finished, view.issued, view.setup && view.setup.workspace,
+  const drawn = JSON.stringify([found, deskSettled(run),
+    researching(run), view.issued, view.setup && view.setup.workspace,
     held.level, held.sources, held.material, held.said, held.mapStage,
     held.unsent && list(held.unsent.files).map((file) => file.name), held.unsent
       && held.unsent.why, lead, narrow()]);
@@ -4267,10 +4277,22 @@ function paintDesk(fresh, fromPoll = false) {
   const readerStamp = JSON.stringify([selectedTab, options.map(one => one.id), selectedCard, readerView,
     groups[selectedCard?.kind], ours, found.execution,
     found.library?.[selectedCard?.name], narrow()]);
+  // A material being edited, with the focus in it or typing not saved yet, is kept through
+  // every redraw the person did not cause, with what is typed in it and its Undo, whatever
+  // else the training moved meanwhile. Only a change to the material itself, made elsewhere
+  // once all that was typed is saved, is drawn in it.
+  const materialHeld = held.materials[selectedCard?.name];
+  const unsaved = Boolean(materialHeld && Object.keys(materialHeld.pending || {}).length);
+  const materialStamp = JSON.stringify(readerView);
+  const editable = Boolean(materialView && deskEditing(materialHeld, selectedCard));
+  const editingReader = editable && Boolean(unsaved
+    || (held.reader?.node && active && held.reader.node.contains(active)));
   const keepReader = fromPoll && !fresh && !held.sources && selectedCard?.kind !== 'deck'
     && !finishingMaterial() && !preparingPlan && !waitingPlan && materialView
-    && !deskEditing(held.materials[selectedCard.name], selectedCard)
-    && held.reader?.stamp === readerStamp && held.reader.node.parentNode === main();
+    && held.reader?.node.parentNode === main()
+    && (editingReader ? held.reader.material === selectedCard.name && held.reader.editing
+      && (unsaved || held.reader.materialStamp === materialStamp)
+      : held.reader?.stamp === readerStamp);
   // The material in the middle: the one already on the screen where nothing it is drawn from
   // has changed, else built afresh.
   const reader = () => {
@@ -4323,7 +4345,9 @@ function paintDesk(fresh, fromPoll = false) {
       layout.setAttribute('aria-label', held.sources ? 'Research & sources'
         : options.find(one => one.id === selectedTab)?.name || 'The material');
     }
-    held.reader = {stamp: readerStamp, node: layout};
+    held.reader = keepReader && editingReader ? held.reader
+      : { stamp: readerStamp, node: layout, material: selectedCard?.name, editing: editable,
+        materialStamp };
     return layout;
   };
   const planReview = () => {

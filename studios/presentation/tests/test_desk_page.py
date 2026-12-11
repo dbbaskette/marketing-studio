@@ -1433,6 +1433,22 @@ class WorkbenchTests(DeskPageCase):
         self.assertIn('Slide 5 of 12', result['snapshots']['open']['text'].split('\n'))
         self.assertIn('number=5', asked[0].split('&'))
 
+    def test_pictures_still_coming_for_a_screen_left_hold_their_places(self):
+        """Issue 564: pictures still being fetched for a deck that was left count against the
+        four at once, so opening it again never has more than four under way."""
+        path = self.desk_deck()
+        view = long_deck(self.run_of(path), 12)
+        result = self.run_page(self.answers(**{'GET /api/run': [ok(view)],
+                                               'GET /api/slide': [{'pending': True}]}),
+                               [{'snapshot': 'open'}, {'click': 'Back'}, {'snapshot': 'left'},
+                                {'click': 'Open Rolling restarts'}, {'snapshot': 'again'}],
+                               state={'screen': 'deck', 'path': path}, unwatched=True)
+        asked = [request['address'] for request in result['requests']
+                 if request['address'].startswith('/api/slide?')]
+        self.assertIn('Open Rolling restarts', result['snapshots']['left']['buttons'])
+        self.assertIn('Slide 1 of 12', result['snapshots']['again']['text'].split('\n'))
+        self.assertEqual(len(asked), 4, asked)
+
     def test_the_slide_and_its_unsaved_words_stay_through_tabs_finishing_and_deliver(self):
         path = self.desk_deck()
         view = self.run_of(path)

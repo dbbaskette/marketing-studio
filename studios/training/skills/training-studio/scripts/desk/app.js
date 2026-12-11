@@ -899,10 +899,10 @@ function fetchPictures() {
     if (!held || held.state !== 'wanted') continue;
     held.state = 'fetching';
     view.picturing += 1;
-    const pictures = view.pictures;
     fetchPicture(key, held).finally(() => {
-      // A screen that was left meanwhile started counting afresh.
-      if (view.pictures === pictures) view.picturing -= 1;
+      // Counted down whether or not its screen was left meanwhile: a fetch still under way
+      // for a screen left behind holds its place, so never more than PICTURES_AT_ONCE run.
+      view.picturing -= 1;
       fetchPictures();
     });
   }
@@ -991,7 +991,6 @@ function letGo() {
   }
   view.pictures = new Map();
   view.wanted = [];
-  view.picturing = 0;
   if (view.watcher) view.watcher.disconnect();
 }
 
@@ -5420,13 +5419,13 @@ function savedWhere(saved) {
   return saved.where || (saved.outside ? 'outside' : 'in-workspace');
 }
 
-function paintRun(fresh) {
+function paintRun(fresh, fromPoll = false) {
   const run = view.run;
   // A training the earlier flow saved, or whose run record cannot be read, is a saved record:
   // what it is, which way on it has, its saved files, and one filled action. Every other
   // run is desk work, drawn by drafts.js: the earlier flow's run screen is gone.
   if (run.saved_record) return paintSavedRecord(run, fresh);
-  return paintDesk(fresh);
+  return paintDesk(fresh, fromPoll);
 }
 
 async function drawRun(fresh) {
@@ -5458,7 +5457,8 @@ async function drawRun(fresh) {
       return;
     }
     // Someone is in the middle of leaving the deck out. The run waits until they are done.
-    if (!view.busy && !view.sheet) paintRun(first);
+    // A read of the run is not something the person did: what they are editing stays.
+    if (!view.busy && !view.sheet) paintRun(first, true);
     // The intro is kept when nothing in it changed; the time in its now line still moves.
     tickNow(run);
     // A run just opened is read again at its own pace, not at the list's.
@@ -7403,8 +7403,7 @@ function pace() {
 // and no second timer waits meanwhile. While a training works, a hidden tab still reads now and
 // then, so what it comes to need is told.
 function resting() {
-  return document.hidden === true && !(list(view.listing).some((training) => training.run
-    && training.run.state === 'working'))
+  return document.hidden === true && !list(view.listing).some(working)
     && !(view.run && view.run.state === 'working');
 }
 
@@ -7705,10 +7704,10 @@ function begin() {
     if (view.screen === 'run' && DESK.held[view.path] && pendingDeskEdits(view.path).length
         && !keepDeskRecovery(view.path)) { event.preventDefault(); event.returnValue = ''; }
   });
-  // Coming back to the page reads once: a tab that rested reads as it is shown (rest), and
-  // a read already under way is not asked for twice.
+  // Coming back to the page reads in full: a tab that rested reads as it is shown (rest), and
+  // one that comes back during a read reads in full once that read is done (refresh).
   window.addEventListener('focus', () => {
-    if (!view.resting && !view.refreshing) refresh();
+    if (!view.resting) refresh();
   });
   window.addEventListener('online', () => refresh());
   document.addEventListener('visibilitychange', () => {

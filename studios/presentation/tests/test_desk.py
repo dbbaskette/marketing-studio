@@ -1297,6 +1297,15 @@ class ScreenTests(ScriptedPage, PageCase):
         # Shown again, it waits at its usual pace: one timer, not a second beside it.
         self.assertEqual(result['snapshots']['back']['pace'], 5000)
 
+    def test_a_window_focused_during_a_short_read_reads_in_full_after_it(self):
+        signal = ok({'revision': 'one', 'complete': True, 'cached': False, 'active': False})
+        result = self.run_page(self.answers(**{'GET /api/updates': [signal]}), [
+            {'poll': True}, {'snapshot': 'home'}, {'poll': True}, {'snapshot': 'short'},
+            {'focusDuringPoll': True}, {'snapshot': 'focused'}])
+        self.assertNotIn('/api/decks', self.between(result, 'home', 'short'))
+        focused = self.between(result, 'short', 'focused')
+        self.assertEqual(focused.count('/api/decks'), 1, focused)
+
     def test_a_link_that_resumes_saved_work_reads_the_decks_once_as_the_page_begins(self):
         result = self.run_page(self.answers(), [{'snapshot': 'begun'}],
                                hash='#token=the-test-key&resume=elsewhere')

@@ -657,10 +657,10 @@ function fetchPictures() {
     if (!held || held.state !== 'wanted') continue;
     held.state = 'fetching';
     view.picturing += 1;
-    const pictures = view.pictures;
     fetchPicture(key, held).finally(() => {
-      // A screen that was left meanwhile started counting afresh.
-      if (view.pictures === pictures) view.picturing -= 1;
+      // Counted down whether or not its screen was left meanwhile: a fetch still under way
+      // for a screen left behind holds its place, so never more than PICTURES_AT_ONCE run.
+      view.picturing -= 1;
       fetchPictures();
     });
   }
@@ -766,7 +766,6 @@ function letGo() {
   }
   view.pictures = new Map();
   view.wanted = [];
-  view.picturing = 0;
   if (view.watcher) view.watcher.disconnect();
 }
 
@@ -5743,10 +5742,10 @@ function begin() {
     view.pushed = Math.max(0, view.pushed - 1);
     open(event.state || { screen: 'home' });
   });
-  // Coming back to the page reads once: a tab that rested reads as it is shown (rest), and
-  // a read already under way is not asked for twice.
+  // Coming back to the page reads in full: a tab that rested reads as it is shown (rest), and
+  // one that comes back during a read reads in full once that read is done (refresh).
   window.addEventListener('focus', () => {
-    if (!view.resting && !view.refreshing) refresh();
+    if (!view.resting) refresh();
   });
   window.addEventListener('online', () => refresh());
   document.addEventListener('visibilitychange', () => {

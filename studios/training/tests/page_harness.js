@@ -9,7 +9,7 @@
 // box, value: what is typed}, {type: text} for the note in the sheet, {enter: the label of a
 // box} for Enter pressed in it, {poll: true} for the page's own refresh, {key: 'Escape'},
 // {notification: which one} for a click on a notification the page showed, {attach: the
-// label of a file picker, files: what is chosen in it}, {polls: how many} for the page's own
+// label of a file picker, files: what is chosen in it}, {focusDuringPoll: true} for the window focused during the page's own refresh, {polls: how many} for the page's own
 // refresh asked for that many times at once, {hidden: true or false} for the tab put behind
 // another or brought back, {back: true} for the browser's own Back, {timer: a function's name} for the last timer the page set to
 // call it, {tick: the name of a check box} for a click on that box, and {hold: the name of
@@ -1089,6 +1089,12 @@ async function app(file) {
         const tick = timers.filter((timer) => timer && (timer.name === step.timer
           || step.timer === 'save' && /k.save\(held, part\)/.test(String(timer)))).pop()();
         if (!step.background) await tick;
+      }
+      // The page's own refresh, with the window brought to the front while it is under way.
+      if (step.focusDuringPoll) {
+        const going = timers.filter((timer) => (timer.name === 'refresh' || /refresh\(true\)/.test(String(timer)))).pop()();
+        for (const listener of windowListeners.focus || []) listener({});
+        await going;
       }
       if (step.polls) {
         const refresh = timers.filter((timer) => (timer.name === 'refresh' || /refresh\(true\)/.test(String(timer)))).pop();
