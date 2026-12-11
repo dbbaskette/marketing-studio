@@ -22,11 +22,12 @@ from __future__ import annotations
 import os
 import json
 import re
-import shutil
 import subprocess
 import threading
 from pathlib import Path
 from contextlib import contextmanager, nullcontext
+
+from studio_core import git_runner
 
 
 class WorkspaceError(ValueError):
@@ -40,7 +41,7 @@ class SyncError(ValueError):
 SKILL_DIR = Path(__file__).resolve().parents[2]
 RUNTIME = SKILL_DIR  # the skill folder this copy runs from
 STATE_DIR = '.blog-studio'
-INHERITED = ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_COMMON_DIR')
+INHERITED = git_runner.INHERITED
 COPY_AS_IS = (
     '-c',
     'core.autocrlf=false',
@@ -49,8 +50,10 @@ COPY_AS_IS = (
     '-c',
     'core.hooksPath=/dev/null',
 )
-REMOTE = ('clone', 'fetch', 'push', 'ls-remote')
-BATCH_SSH = 'ssh -o BatchMode=yes'
+REMOTE = git_runner.REMOTE
+BATCH_SSH = git_runner.BATCH_SSH
+# Every git command Blog Studio runs: no hooks, and no ext:: transport.
+OWN_OPTIONS = ('-c', 'core.hooksPath=/dev/null', '-c', 'protocol.ext.allow=never')
 ATTEMPTS = 3
 TIMEOUT = 30
 ADDRESS_WITH_SECRET = re.compile(r'^https?://[^/]*@|^[a-z][a-z0-9+.-]*://[^/@]*:[^/@]*@', re.I)
@@ -194,54 +197,32 @@ class GitError(WorkspaceError):
     """git failed; the message is the line of its output that says why."""
 
 
-def subcommand(args: tuple[str, ...]) -> str | None:
-    """The git command in a list of arguments, after any `-c name=value` before it."""
-    at = 0
-    while at < len(args) and args[at] == '-c':
-        at += 2
-    return args[at] if at < len(args) else None
+subcommand = git_runner.subcommand
 
 
 def run(
     repo: Path, *args: str, input: str | None = None, timeout: float = TIMEOUT
 ) -> subprocess.CompletedProcess:
-    """Run git in `repo` without prompting, and without reaching a repository above it.
+    """Run git in `repo` without prompting, and without reaching a repository above it
+    (git_runner.run), with Blog Studio's OWN_OPTIONS. A command that cannot start or does
+    not finish in `timeout` seconds comes back as a failed one, so a slow remote is
+    handled like an unreachable one."""
+    return git_runner.run(
+        repo,
+        args,
+        input=input,
+        timeout=timeout,
+        own_ssh=own_ssh,
+        missing=_no_git,
+        options=OWN_OPTIONS,
+        quiet_status=False,
+    )
 
-    git has no terminal to ask on: it runs in a session of its own, and ssh is told not
-    to ask for a passphrase or about a host key, unless the user chose their own ssh
-    command. `input` is what git reads, when it reads anything. A command that cannot
-    start or does not finish in `timeout` seconds comes back as a failed one, so a slow
-    remote is handled like an unreachable one.
-    """
-    env = {key: value for key, value in os.environ.items() if key not in INHERITED}
-    env.update(GIT_TERMINAL_PROMPT='0', GIT_EDITOR='true', GIT_CEILING_DIRECTORIES=str(repo.parent))
-    if subcommand(args) in REMOTE and not own_ssh(repo, env):
-        env['GIT_SSH_COMMAND'] = BATCH_SSH
-    try:
-        done = subprocess.run(
-            ['git', '-c', 'core.hooksPath=/dev/null', '-c', 'protocol.ext.allow=never', *args],
-            cwd=repo,
-            env=env,
-            capture_output=True,
-            stdin=subprocess.DEVNULL if input is None else None,
-            input=input,
-            encoding='utf-8',
-            errors='replace',
-            timeout=timeout,
-            start_new_session=True,
-        )
-        done.studio_git = shutil.which('git')
-        done.studio_cwd = str(repo)
-        return done
-    except subprocess.TimeoutExpired:
-        problem = f'git {subcommand(args)} did not finish in {timeout:g} seconds'
-    except OSError as failure:
-        if shutil.which('git') is None:
-            raise WorkspaceError(
-                'A workspace needs git, which is not installed. Install it and try again.'
-            ) from failure
-        problem = str(failure)
-    return subprocess.CompletedProcess(args, 124, '', f'fatal: {problem}')
+
+def _no_git() -> WorkspaceError:
+    return WorkspaceError(
+        'A workspace needs git, which is not installed. Install it and try again.'
+    )
 
 
 def own_ssh(repo: Path, env: dict) -> bool:
@@ -253,20 +234,7 @@ def own_ssh(repo: Path, env: dict) -> bool:
 
 def reason(done: subprocess.CompletedProcess) -> str:
     """Why git failed, in its own words and the remote's: one line, with no full stop."""
-    lines = [line.strip() for line in done.stderr.splitlines() if line.strip()]
-    said = ' '.join(line[8:] for line in lines if line.startswith('remote: '))
-    for prefix in ('fatal: ', '! ', 'error: ', ''):
-        for line in lines:
-            if line.startswith(prefix) and not line.startswith('remote: '):
-                return (line[len(prefix) :] + (f': {said}' if said else '')).rstrip('.')
-    if said:
-        return said.rstrip('.')
-    from studio_core.git_diagnostics import silent_failure
-
-    arguments = list(done.args) if not isinstance(done.args, str) else []
-    if arguments and Path(arguments[0]).name == 'git':
-        arguments = arguments[1:]
-    return silent_failure(done, subcommand(tuple(arguments)), 'blog')
+    return git_runner.reason(done, 'blog')
 
 
 def git(repo: Path, *args: str) -> str:

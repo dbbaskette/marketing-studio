@@ -186,7 +186,7 @@ class DeliberateChangeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as place:
             with (
                 mock.patch.object(support.subprocess, 'run', side_effect=OSError('no git')),
-                mock.patch.object(support.shutil, 'which', return_value=None),
+                mock.patch.object(support.git_runner.shutil, 'which', return_value=None),
                 mock.patch.object(support, 'own_ssh', return_value=True),
             ):
                 with self.assertRaises(support.WorkspaceError) as refused:

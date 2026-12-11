@@ -4,7 +4,8 @@ at every gate for a decision on the page, the slide deck included.
 Training Studio's own modules:
 
     studio         the command line: `studio serve`, `studio status` and `studio saved-work`
-    engine         walks each training's pipeline, hands jobs to workers, stops at gates
+    engine         walks each training's pipeline, hands jobs to workers, stops at gates;
+                   the methods it shares with Presentation Studio are bound in (see below)
     pipeline       the training and research pipelines, and where a training is in them
     reviews        the combined reviews of a new run, and the gates an older run keeps
     briefs         what a worker is told for each kind of job
@@ -31,6 +32,8 @@ A module whose common part lives there, and whose parts that differ live here, b
 this module with studio_core.modules.bind:
 
     page           the runner's server: the desk's page, with the runner behind it
+    engine         the common methods of Engine: agents, the brand skill, fetching and
+                   sharing the workspace, the background work while the runner serves
     settings       what this computer remembers: the default agent and the limits
     setup          this computer's set-up: the workspace, the agent and the limits
     slides         the slides tool's command line, called from Python

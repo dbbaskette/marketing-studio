@@ -93,16 +93,16 @@ from __future__ import annotations
 
 import os  # noqa: F401  read by the shared parts
 import re  # noqa: F401  read by the shared parts
-import secrets
-import shutil
+import secrets  # noqa: F401  read by the shared parts
+import shutil  # noqa: F401  read by the shared parts
 from dataclasses import replace
-from pathlib import Path
+from pathlib import Path  # noqa: F401  read by the shared parts
 
 import runner  # noqa: F401  puts the core on the import path
 from studio_core import research_sites, review_policy
 from studio_core.workspace_setup import same_address
 import home
-import hub
+import hub  # noqa: F401  read by the shared parts
 import workspace  # noqa: F401  read by the shared parts
 from workspace import WorkspaceError
 
@@ -279,79 +279,7 @@ def _moving(found: dict, kept: dict, share: str | None, record) -> tuple[dict, l
 # --- what was sent -----------------------------------------------------------------------
 
 
-def _anywhere() -> Path:
-    """A folder to run git in when no repository is involved yet."""
-    base = gitstate.clones()
-    base.mkdir(parents=True, exist_ok=True)
-    return base
-
-
 # --- looking before anything is written --------------------------------------------------
-
-
-def _marked(repo: Path, folder: str | None, branch: str | None, name: str,
-            on: str) -> tuple[dict, str | None]:
-    """What a repository's folder for trainings holds, and why it cannot be used if it
-    cannot."""
-    found = {'name': name, 'folder': folder or gitstate.FOLDER, 'branch': branch or on,
-             'existing': False}
-    try:
-        where = gitstate.find_folder(repo, folder)
-        marker = gitstate.marker(repo, where)
-        gitstate.check_name(name, 'A workspace name')
-    except WorkspaceError as refusal:
-        return found, str(refusal)
-    found['folder'] = where
-    if marker is None:
-        slot = repo / where
-        if slot.is_symlink() or (slot.exists() and not slot.is_dir()):
-            return found, (f'{where} in this repository is not a plain folder, so it cannot '
-                           'hold trainings. Name a different folder.')
-        return found, None
-    found.update(name=marker['name'], branch=marker['branch'], existing=True)
-    if branch is not None and branch != marker['branch']:
-        return found, (f"{where}/{gitstate.MARKER} says this workspace's work is on the "
-                       f"branch {marker['branch']}, not {branch}. Leave the branch out to "
-                       'use it.')
-    return found, None
-
-
-def _remote(address: str, folder: str | None, branch: str | None) -> tuple[dict, list]:
-    """Look at a repository by its address, through a shallow copy that is then removed."""
-    name = hub.name_from(address)
-    found = {'name': name, 'folder': folder or gitstate.FOLDER, 'branch': branch or 'main',
-             'existing': False}
-    reach, write, slot = 'The repository can be reached', 'The repository can be written to', \
-        'The folder for trainings can be used'
-    later = 'This is looked at once the repository can be reached.'
-    if hub.ADDRESS_WITH_SECRET.match(address):
-        return found, [_check(reach, 'That address carries a password or token. Give the '
-                              'address without it; git signs in with your own credentials.'),
-                       _check(write, later), _check(slot, later)]
-    base = _anywhere()
-    listed = hub.run(base, 'ls-remote', '--symref', '--', address, 'HEAD', 'refs/heads/*')
-    if listed.returncode != 0:
-        return found, [_check(reach, f'The repository could not be reached '
-                              f'({hub.reason(listed)}). Check the address, and that git can '
-                              'sign in to it without asking.'),
-                       _check(write, later), _check(slot, later)]
-    heads = {line.split('\t')[1].removeprefix('refs/heads/')
-             for line in listed.stdout.splitlines()
-             if '\t' in line and line.split('\t')[1].startswith('refs/heads/')}
-    probe = base / f'.checking-{secrets.token_hex(4)}'
-    try:
-        wanted = ['--branch', branch] if branch in heads else []
-        cloned = hub.run(base, 'clone', '--quiet', '--depth', '1', '--no-tags', *wanted,
-                         *hub.COPY_AS_IS, '--', address, str(probe))
-        if cloned.returncode != 0:
-            return found, [_check(reach, f'The repository could not be read '
-                                  f'({hub.reason(cloned)}).'),
-                           _check(write, later), _check(slot, later)]
-        found, unusable = _marked(probe, folder, branch, name, gitstate.on_branch(probe))
-        return found, [_check(reach, None), _check(write, _unwritable(probe, address)),
-                       _check(slot, unusable)]
-    finally:
-        shutil.rmtree(probe, ignore_errors=True)
 
 
 # --- setting it up -----------------------------------------------------------------------

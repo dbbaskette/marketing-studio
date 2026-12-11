@@ -19,6 +19,28 @@ const { byId, main, make, add, count, list, series, ago, when, megabytes, pathIn
   releasesLine, linkToken, forgetLibraryLink, libraryFromLink } = window.StudioDesk;
 
 const TOKEN_HEADER = 'X-Training-Studio-Token';
+// What the page parts both deck desks share (the second half of deck_web/desk-base.js) take
+// from this page: its name, what more a refusal for size says (Training Studio's own limit
+// is said with what to do too), noticeOf below, and these few differences.
+const PRODUCT = 'Training Studio';
+const TOO_LARGE_SAYS = 'Send something smaller, or split the text into shorter parts, and try again.';
+// The slide picture asked for, in the training open now.
+function pictureAsked(where) {
+  return { path: view.path, ...where };
+}
+// Nothing is told of a picture once it is shown.
+function pictureLoaded() {}
+// The set-up as read (only with the runner), a change to it as sent (whole, see
+// setupAsItIs), and what is done with the answer.
+function setupHere() {
+  return view.runner ? view.setup : null;
+}
+function setupWith(change) {
+  return { ...setupAsItIs(), ...change };
+}
+function setupSaved(found) {
+  view.setup = found;
+}
 // The shell kit saves the appearance through this page's own key.
 if (typeof StudioShell !== 'undefined') StudioShell.connect({ header: TOKEN_HEADER, token: () => view.token });
 // Search and jump finds each training this page lists by its name and opens it as its card
@@ -396,33 +418,6 @@ function levelsText(levels) {
   return (held.length === 1 ? 'Level ' : 'Levels ') + held.join(', ');
 }
 
-function icon(name) {
-  const node = document.createElementNS(DRAWING, 'svg');
-  node.setAttribute('class', 'icon');
-  node.setAttribute('viewBox', '0 0 24 24');
-  node.setAttribute('aria-hidden', 'true');
-  node.setAttribute('focusable', 'false');
-  for (const line of ICONS[name]) {
-    const path = document.createElementNS(DRAWING, 'path');
-    path.setAttribute('d', line);
-    node.append(path);
-  }
-  return node;
-}
-
-// A bead that says a state by its shape. The words beside it say the same thing.
-function bead(kind) {
-  const node = make('span', 'bead');
-  node.dataset.state = kind;
-  node.setAttribute('aria-hidden', 'true');
-  if (BEAD_ICONS[kind]) node.append(icon(BEAD_ICONS[kind]));
-  return node;
-}
-
-function state(kind, text) {
-  return add(make('span', 'state'), bead(kind), make('span', '', text));
-}
-
 // The row of stages, the same everywhere: beads on a thread, filling as the training goes.
 // Where the shell kit is loaded they are its progress track: one line, the stage in hand
 // larger, the one waiting for the person in amber. In a list only that stage is named.
@@ -522,48 +517,6 @@ function field(id, label, held, name, about) {
   return add(make('div', 'field'), title, input, hint, problem);
 }
 
-// Refuse what is in a field, beside it, before anything is sent. Returns the field.
-function refuse(id, text) {
-  const input = byId(id);
-  say(byId(id + '-problem'), text);
-  if (text) input.setAttribute('aria-invalid', 'true');
-  else input.removeAttribute('aria-invalid');
-  return input;
-}
-
-// One choice among two or three, with its name above it and what it means below.
-function choice(label, options, at, choose, key, hint) {
-  const control = segmented(label, options, at, (index, node) => {
-    slide(node, index);
-    choose(index);
-  }, key);
-  return add(make('div', 'field'), make('p', 'field-label', label), control,
-    hint ? make('p', 'quiet field-hint', hint) : null);
-}
-
-// A choice with what each of its answers means spelled out under it. The one that is chosen
-// is marked there too.
-function explained(label, options, says, at, choose, key) {
-  const meanings = make('ul', 'reasons meanings');
-  const mark = (chosen) => Array.from(meanings.children).forEach((item, index) => {
-    if (index === chosen) item.dataset.chosen = 'true';
-    else delete item.dataset.chosen;
-  });
-  for (const text of says) meanings.append(make('li', '', text));
-  mark(at);
-  return [choice(label, options, at, (index) => {
-    choose(index);
-    mark(index);
-  }, key), meanings];
-}
-
-// Where the shared settings are changed: Marketing Studio's own page, with the key kept in
-// the fragment.
-function settingsAddress() {
-  return '/onboarding/#token=' + view.token;
-}
-
-
 // What it is doing now, in one line: the step, how long it has taken and what it has cost
 // so far. Each is left out where it is not known.
 // While nothing else changes, the time in the now line still moves.
@@ -602,11 +555,6 @@ function measuredTime(run) {
   return make('p', 'quiet measured-time', parts.join(' · '));
 }
 
-// Whether the research panel is on the screen, with the workers it shows.
-function researchNoteHooks(path) {
-  return {notesScope:path,notes:(id,sent)=>sent.action==='read'?ask('research-note',{path,id}):send('research-note',{path,id,...sent})};
-}
-
 function researching(run) {
   return Boolean(run.research_progress && !['complete', 'ready-for-review', 'creator-approved'].includes(run.research_progress.phase)
     && typeof StudioResearch !== 'undefined');
@@ -643,67 +591,6 @@ function researchActivity(run, controls = null) {
 
 // --- talking to the server ---------------------------------------------------------
 
-class PageError extends Error {
-  constructor(kind, message, status) {
-    super(message);
-    this.kind = kind;
-    this.status = status || 0;
-  }
-}
-
-// One request to the server. With no answer at all, the page has lost touch with it.
-async function reach(endpoint, options) {
-  try {
-    return await fetch('/api/' + endpoint, options);
-  } catch (failure) {
-    throw new PageError('stopped', noticeOf('stopped'));
-  }
-}
-
-// The refusal an answer that says no makes. What an answer says is read by saidBy.
-function refusal(response, body) {
-  let said = body && body.error ? String(body.error)
-    : 'Training Studio gave no answer this page can read.';
-  // Too large: the private network link says what to do; Training Studio's own limit is
-  // said with what to do too.
-  if (response.status === 413 && !/Send something smaller/.test(said)) {
-    said += (/[.!?]$/.test(said) ? ' ' : '. ') + 'Send something smaller, or split the text '
-      + 'into shorter parts, and try again.';
-  }
-  return new PageError(response.status === 403 ? 'refused' : 'failed', said, response.status);
-}
-
-async function call(endpoint, options) {
-  const response = await reach(endpoint, options);
-  const body = await saidBy(response);
-  if (response.ok && body) return body;
-  throw refusal(response, body);
-}
-
-function ask(endpoint, params) {
-  const query = params ? '?' + new URLSearchParams(params).toString() : '';
-  return call(endpoint + query, { headers: { [TOKEN_HEADER]: view.token }, cache: 'no-store' });
-}
-
-// One slide's picture, as its bytes. It is asked for like everything else that is read, with
-// the key, which an address written into the page could not send.
-async function picture(params) {
-  const response = await reach('slide?' + new URLSearchParams(params).toString(),
-    { headers: { [TOKEN_HEADER]: view.token }, cache: 'no-store' });
-  if (!response.ok) throw refusal(response, await saidBy(response));
-  let held = null;
-  try {
-    held = await response.blob();
-  } catch (failure) {
-    held = null;
-  }
-  if (!held) throw new PageError('failed', 'It did not arrive whole.');
-  if (!/^image\/png\b/.test(held.type)) {
-    throw new PageError('failed', 'What came back is not a picture.');
-  }
-  return held;
-}
-
 // The file's name as the runner sends it, in Content-Disposition's filename="…", else
 // the name the caller passed, which always has its extension.
 function sentName(response, fallback) {
@@ -735,21 +622,6 @@ async function downloadFile(path, params, fallback, pressed) {
   } finally {
     pressed.disabled = false;
   }
-}
-
-function send(endpoint, body, options = {}) {
-  return call(endpoint, {
-    method: 'POST',
-    headers: { [TOKEN_HEADER]: view.token, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    cache: 'no-store',
-    ...options,
-  });
-}
-
-function calm() {
-  return Boolean(window.matchMedia
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 }
 
 // A short message that slides in at the bottom right, is read out, and leaves by itself.
@@ -798,163 +670,10 @@ function toast(text, action) {
   return go;
 }
 
-// --- copying ----------------------------------------------------------------------
-
-function copyButton(label, done, text, key) {
-  return capsule(label, '', async () => {
-    toast(await copy(text) ? done : 'Not copied. Select the text instead.');
-  }, key);
-}
-
 // --- pictures of slides ------------------------------------------------------------------
 // Each picture is fetched as bytes, kept in memory, and shown from there under an address
 // that only this page holds. A few are fetched at once: the one being looked at first, and
 // each of the others when its place comes into view. Leaving the screen lets go of all.
-
-// What says when a picture's place comes into view.
-function watcher() {
-  if (!view.watcher) {
-    view.watcher = new IntersectionObserver((seen) => {
-      for (const found of seen) {
-        if (!found.isIntersecting) continue;
-        view.watcher.unobserve(found.target);
-        wantPicture(PLACES.get(found.target), false);
-      }
-    }, { rootMargin: '200px' });
-  }
-  return view.watcher;
-}
-
-// Put a picture in line to be fetched. `first` puts it at the head of the line.
-function wantPicture(place, first) {
-  let held = view.pictures.get(place.key);
-  if (!held) {
-    held = { state: 'wanted', where: place.where, url: '', says: '' };
-    view.pictures.set(place.key, held);
-  }
-  if (held.state !== 'wanted') return;
-  const at = view.wanted.indexOf(place.key);
-  if (at >= 0 && !first) return;
-  if (at >= 0) view.wanted.splice(at, 1);
-  if (first) view.wanted.unshift(place.key);
-  else view.wanted.push(place.key);
-  fetchSoon();
-}
-
-// The line is begun once the screen being drawn has asked for all it shows, so the one being
-// looked at goes first even where the others were asked for before it.
-function fetchSoon() {
-  if (view.picturesSoon) return;
-  view.picturesSoon = true;
-  Promise.resolve().then(() => {
-    view.picturesSoon = false;
-    fetchPictures();
-  });
-}
-
-// Up to PICTURES_AT_ONCE are fetched at once, the head of the line first, so the one being
-// looked at comes first and a deck's strip of slides does not wait on each in turn.
-function fetchPictures() {
-  while (view.picturing < PICTURES_AT_ONCE && view.wanted.length) {
-    const key = view.wanted.shift();
-    const held = view.pictures.get(key);
-    if (!held || held.state !== 'wanted') continue;
-    held.state = 'fetching';
-    view.picturing += 1;
-    fetchPicture(key, held).finally(() => {
-      // Counted down whether or not its screen was left meanwhile: a fetch still under way
-      // for a screen left behind holds its place, so never more than PICTURES_AT_ONCE run.
-      view.picturing -= 1;
-      fetchPictures();
-    });
-  }
-}
-
-async function fetchPicture(key, held) {
-  let found = null;
-  try {
-    found = await picture({ path: view.path, ...held.where });
-  } catch (failure) {
-    held.says = failure.message;
-  }
-  // The screen was left meanwhile, or this picture is no longer on it: it is not kept.
-  if (view.pictures.get(key) !== held) return;
-  held.state = found ? 'here' : 'failed';
-  if (found) held.url = URL.createObjectURL(found);
-  for (const node of document.querySelectorAll('.frame')) {
-    if (PLACES.get(node).key === key) fillFrame(node);
-  }
-}
-
-// What a picture's place shows: the picture once it is here, and words until then. A picture
-// that cannot be had says so in its place, and never leaves a gap.
-function fillFrame(node) {
-  const place = PLACES.get(node);
-  const held = view.pictures.get(place.key);
-  const says = (className, text) => add(make('span', 'frame-says ' + className),
-    make('span', 'offscreen', place.alt + '. '), text);
-  if (held && held.state === 'here') {
-    const image = make('img', 'picture');
-    image.alt = place.alt;
-    image.src = held.url;
-    image.addEventListener('error', () => {
-      node.replaceChildren(says('problem', 'What was fetched cannot be shown as a picture.'));
-    });
-    node.replaceChildren(image);
-  } else if (held && held.state === 'failed') {
-    const again = place.again ? button('Try this picture again', 'link', () => {
-      view.pictures.delete(place.key);
-      wantPicture(place, true);
-      fillFrame(node);
-      node.focus({ preventScroll: true });
-    }, 'picture-again') : null;
-    node.replaceChildren();
-    add(node, says('problem', 'Its picture could not be fetched. ' + held.says
-      + (again ? ' The deck itself is as it was.' : '')), again);
-  } else {
-    node.replaceChildren(says('quiet', 'Its picture is on its way.'));
-  }
-}
-
-// The place a picture goes. `where` is what it is of, `alt` says so in words, and `mark`
-// changes when a newer picture of the same thing is made. `about.first` is for the one being
-// looked at, and `about.again` offers another try where one could not be fetched.
-function pictureAt(where, alt, mark, about) {
-  const spec = about || {};
-  const node = make('span', 'frame');
-  const place = { key: JSON.stringify([where, mark || '']), where, alt,
-    again: Boolean(spec.again) };
-  PLACES.set(node, place);
-  if (place.again) node.tabIndex = -1;
-  fillFrame(node);
-  // A browser that cannot say when a place comes into view is asked for each in turn.
-  if (spec.first || typeof IntersectionObserver === 'undefined') wantPicture(place, spec.first);
-  else if (!view.pictures.has(place.key)) watcher().observe(node);
-  return node;
-}
-
-// A picture that nothing on the screen shows any more, such as a section's earlier preview,
-// is let go.
-function tidyPictures() {
-  const shown = new Set(Array.from(document.querySelectorAll('.frame'))
-    .map((node) => PLACES.get(node).key));
-  for (const [key, held] of Array.from(view.pictures)) {
-    if (shown.has(key)) continue;
-    if (held.url) URL.revokeObjectURL(held.url);
-    view.pictures.delete(key);
-  }
-  view.wanted = view.wanted.filter((key) => shown.has(key));
-}
-
-// Leaving a screen lets go of every picture it held, and stops waiting for the rest.
-function letGo() {
-  for (const held of view.pictures.values()) {
-    if (held.url) URL.revokeObjectURL(held.url);
-  }
-  view.pictures = new Map();
-  view.wanted = [];
-  if (view.watcher) view.watcher.disconnect();
-}
 
 // --- the window: sidebar, toolbar, sheet ------------------------------------------------
 
@@ -980,22 +699,6 @@ function back() {
   const up = { gate: homeOf(view.path), index: homeOf(view.path), outline: 'run', new: 'home',
     setup: 'settings' };
   show(up[view.screen] || 'trainings', { path: view.path }, true);
-}
-
-// Change screens with the browser's own transition where it has one, and a fade where not.
-function swap(update) {
-  if (document.startViewTransition && !calm()) {
-    const moving = document.startViewTransition(update);
-    // A transition that is overtaken by the next one is dropped; the screen is drawn anyway.
-    moving.ready.catch(() => {});
-    moving.finished.catch(() => {});
-    return moving.updateCallbackDone;
-  }
-  const done = update();
-  const holder = main();
-  holder.classList.remove('arrive');
-  holder.classList.add('arrive');
-  return done;
 }
 
 function open(next) {
@@ -1404,14 +1107,6 @@ function drawSheet() {
   if (view.sheet === 'new') paintAgents();
 }
 
-function greeting() {
-  const hour = new Date().getHours();
-  const hello = hour < 12 ? 'Good morning.' : hour < 18 ? 'Good afternoon.' : 'Good evening.';
-  const things = view.needs < COUNTED.length ? COUNTED[view.needs]
-    : view.needs + ' things need';
-  return hello + ' ' + things + ' you' + (view.needs ? '.' : ' right now.');
-}
-
 // A training that runs on its own opens on its run; any other opens on its own view.
 function openTraining(training) {
   return () => show(watched(training) ? 'run' : 'training', { path: training.path });
@@ -1563,21 +1258,6 @@ function invitation() {
     make('p', 'sentence', ASK_SENTENCE),
     make('p', 'quiet', 'It appears here as soon as it exists, and this page tells you each '
       + 'time it needs you.'));
-}
-
-function computerLine() {
-  const node = make('p', 'foot-line');
-  const result = view.computer;
-  if (!result) {
-    add(node, make('span', '', 'This computer has not been checked yet.'));
-  } else if (result.ready) {
-    add(node, state('done', 'This computer is ready.'));
-  } else {
-    add(node, state('late', count(list(result.wrong).length, 'thing needs', 'things need')
-      + ' putting right on this computer.'));
-  }
-  return add(node, button(result ? 'See the details' : 'Check it on the status screen',
-    'link', () => show('status'), 'computer'));
 }
 
 // The trainings in one state. One a teammate runs is theirs to decide, so it is never among
@@ -1902,14 +1582,6 @@ function trainingsTable() {
         [training, unclaimed(training), found], () => statusRow(training, found)]));
     }
   }];
-}
-
-function fact(found, optional) {
-  const shape = found.state === 'ok' ? 'done'
-    : found.state === 'problem' && !optional ? 'late' : 'none';
-  const words = found.label + (found.detail ? ': ' + found.detail : '')
-    + (found.state === 'ok' && !found.detail ? ': yes' : '');
-  return add(make('li', 'fact'), bead(shape), make('span', '', words));
 }
 
 function computerItem(item) {
@@ -2306,18 +1978,6 @@ function coveragePart(found) {
   return add(node, add(table, add(make('thead'), head), body));
 }
 
-// A screen that could not be read says why, and the way back, where it was being opened. One
-// already on the screen stays as it is. Where the page has lost touch, the notice says so too.
-function unopened(failure, shown, fresh, about) {
-  const spec = about || {};
-  if (failure.kind === 'stopped') notify(failure.message);
-  if (shown) return;
-  place({ title: spec.title || 'This cannot be opened', back: true },
-    [make('p', 'problem', failure.message), spec.said ? make('p', 'quiet', spec.said) : null,
-      capsule(spec.back || 'Back to home', 'filled', spec.to || (() => show('home')), 'home')],
-    fresh);
-}
-
 function copyState(kind, value) {
   return make('span', 'copy-state', kind + ': ' + (COPY_WORDS[value] || value));
 }
@@ -2599,13 +2259,6 @@ function unset() {
   return Boolean(view.runner && view.setup && !view.setup.configured);
 }
 
-function frame() {
-  const alone = unset();
-  byId('sidebar').hidden = alone;
-  if (alone) document.body.classList.add('alone');
-  else document.body.classList.remove('alone');
-}
-
 // The run that is driving a training, or nothing where no run is.
 function runOf(path) {
   const found = list(view.listing).find((training) => training.path === path);
@@ -2668,29 +2321,6 @@ function newButton(kind, key) {
 // The new-training sheet, over the screen it was asked from. What was filled in before is
 // still there: a draft is kept for the session until the training starts.
 let privateIntake = null;
-function intakeStore() {
-  if (!privateIntake) privateIntake = new Drafting.Intake(sent => sent.action === 'read' ? ask('intake-draft') : send('intake-draft', sent));
-  return privateIntake;
-}
-async function restoreIntake() {
-  const saved = await intakeStore().load();
-  if (!view.draft && saved) view.draft = Object.assign(newDraft(), saved, {starting:false, reading:false});
-  return saved;
-}
-
-async function askedBeside(control, ask) {
-  const row = control && control.closest ? control.closest('li.row') : null;
-  const holder = row ? make('li', '') : null;
-  if (holder) row.after(holder);
-  try {
-    return await ask(holder || askedFrom(control));
-  } finally {
-    if (holder) holder.remove();
-    // The row a question sat under was held as it was (fit): draw it as it is now.
-    if (holder && row.isConnected) draw(false);
-  }
-}
-
 async function openNew(opener, resume=false, control=null) {
   await restoreIntake();
   if(!resume&&intakeStore().saved){if(!await askedBeside(control, (place) => intakeStore().startFresh(control, place)))return;view.draft=null;}
@@ -2872,29 +2502,6 @@ async function fetchNow() {
   refresh();
 }
 
-async function shareNow() {
-  if (view.sharing) return;
-  view.sharing = true;
-  draw(false);
-  let found;
-  try {
-    found = await send('share', {});
-    toast(found.shared ? 'Shared. Your team can see it now.'
-      : 'It is not shared yet. The work is still kept on this computer.');
-  } catch (failure) {
-    found = { shared: false, notice: failure.message };
-    toast('It could not be shared. The work is still kept on this computer.');
-  }
-  // The set-up may have been read again meanwhile; the answer goes on the one that is held now.
-  if (view.setup && view.setup.workspace) {
-    view.setup.workspace.shared = Boolean(found.shared);
-    view.setup.workspace.notice = found.notice || null;
-  }
-  view.sharing = false;
-  draw(false);
-  if (!focusKey('share')) byId('title').focus({ preventScroll: true });
-}
-
 function limitsSays(limits) {
   const says = [];
   says.push('Assistant work is never stopped for how long it takes.');
@@ -2939,24 +2546,6 @@ function workspaceCard() {
     held.remote ? make('p', 'quiet', SETUP_ELSEWHERE)
       : add(make('div', 'bar'), capsule('Change the set-up', '', () => show('setup'), 'setup')));
   return node;
-}
-
-// How previews are made, as it can be on this computer now: the way that was chosen, or
-// else the first way there is, or nothing where there is none. Drive is not asked about
-// while LibreOffice makes them, and a way not asked about is still offered.
-function previewsNow(found) {
-  const can = PREVIEWS.filter((how) => found[how] || found[how] === null);
-  return can.includes(found.how) ? found.how : can[0] || null;
-}
-
-// How previews are made as it is set now, in a few words for Settings.
-function previewsSays(found) {
-  if (found.how) {
-    return PREVIEW_WORDS[found.how] + (found[found.how] ? ''
-      : ', which this computer cannot do now');
-  }
-  return found.drive || found.local ? 'not chosen yet: choose how in the set-up'
-    : 'cannot be made on this computer yet';
 }
 
 // The preview files Training Studio made in the person's Drive. It never deletes one, so
@@ -3043,33 +2632,6 @@ function checkItem(found) {
   return item;
 }
 
-function paintChecks() {
-  const form = view.form;
-  const holder = byId('setup-checks');
-  if (!form || !holder) return;
-  const nodes = [];
-  if (form.checking) {
-    nodes.push(make('p', 'quiet', 'Checking…'));
-  } else if (form.unchecked) {
-    nodes.push(make('p', 'problem', 'This could not be checked. ' + form.unchecked),
-      make('p', 'quiet', 'Nothing was changed. Try “Check again”.'));
-  } else if (form.check) {
-    const checks = list(form.check.checks);
-    const wrong = checks.filter((found) => !found.ok).length;
-    const items = make('ul', 'plain check-items');
-    for (const found of checks) items.append(checkItem(found));
-    nodes.push(items, form.check.ok
-      ? state('done', 'This is ready to use.')
-      : state('late', (wrong ? count(wrong, 'thing needs', 'things need') : 'Something needs')
-        + ' putting right before this can be saved. Then choose “Check again”.'));
-  } else {
-    nodes.push(make('p', 'quiet', form.where
-      ? 'It is checked as soon as you say which folder.'
-      : 'It is checked as soon as you give the address.'));
-  }
-  holder.replaceChildren(...nodes);
-}
-
 // What the check found is filled in. Where the team has already set Training Studio up in
 // the repository, its folder, branch and name are theirs, and are not asked for again.
 function fillFound(found) {
@@ -3101,37 +2663,6 @@ function sharedBranch(form) {
     && form.repository.trim() === form.team.repository);
 }
 
-async function checkSetup() {
-  const form = view.form;
-  const asked = placeAsked(form);
-  form.turn += 1;
-  const turn = form.turn;
-  form.unchecked = '';
-  if (!asked.repository && !asked.path) {
-    form.check = null;
-    form.checking = false;
-    fillFound({});
-    paintChecks();
-    return false;
-  }
-  form.checking = true;
-  paintChecks();
-  try {
-    const found = await send('setup/check', asked);
-    if (view.form !== form || turn !== form.turn) return false;
-    form.check = found;
-    fillFound(found.found || {});
-  } catch (failure) {
-    if (view.form !== form || turn !== form.turn) return false;
-    form.check = null;
-    form.unchecked = failure.message;
-  }
-  form.checked = JSON.stringify(placeAsked(form));
-  form.checking = false;
-  paintChecks();
-  return Boolean(form.check && form.check.ok);
-}
-
 // An agent, as the runner found it: installed, signed in, reachable from this network.
 function agentItem(found) {
   const yes = (value, unknown) => (value === true ? ['ok', ''] : value === false
@@ -3149,210 +2680,6 @@ function agentItem(found) {
   return computerItem({ name: AGENT_NAMES[found.agent] || found.agent,
     state: usable ? 'ok' : found.installed ? 'problem' : 'missing', facts,
     fix: found.problem || '' });
-}
-
-function paintAgents() {
-  const holder = byId('agents');
-  if (!holder) return;
-  const nodes = [];
-  if (view.looking && !view.agents) {
-    nodes.push(make('p', 'quiet', 'Looking for the agents on this computer…'));
-  } else if (view.unlooked) {
-    nodes.push(make('p', 'problem', 'The agents could not be looked for. ' + view.unlooked),
-      make('p', 'quiet', 'Nothing was changed. Try “Look again”.'));
-  } else if (view.agents) {
-    const items = make('ul', 'computer-items');
-    for (const found of view.agents) items.append(agentItem(found));
-    nodes.push(items);
-    if (!view.agents.length) {
-      nodes.push(make('p', 'problem', 'No agent was found on this computer. Install Claude '
-        + 'Code or Codex, sign in to it, then choose “Look again”.'));
-    }
-  }
-  holder.replaceChildren(...nodes);
-}
-
-async function readAgents() {
-  if (view.looking) return;
-  view.looking = true;
-  paintAgents();
-  try {
-    view.agents = list((await ask('agents')).agents);
-    view.unlooked = '';
-  } catch (failure) {
-    view.unlooked = failure.message;
-  }
-  view.looking = false;
-  paintAgents();
-}
-
-// A reasoning level as a person would say it.
-function levelName(level) {
-  return LEVEL_NAMES[level] || spoken(level);
-}
-
-// The model and the reasoning level, in words that follow an agent's name. With `own`, a
-// model left to the agent is said so.
-function draftModelWords(draft) {
-  const held = view.setup?.agent || {};
-  return view.setup?.shared?.models?.mode === 'by_task' && draft.agent === held.default
-    && draft.model.trim() === (held.model || '') && draft.effort === (held.effort || '')
-    ? ', using the models chosen for each kind of work'
-    : modelWords(draft.model.trim(), draft.effort, true);
-}
-
-function modelWords(model, effort, own) {
-  const level = effort ? 'reasoning set to ' + lower(levelName(effort)) : '';
-  if (model || own) {
-    return ', with the model ' + (model || 'it chooses itself') + (level ? ' and ' + level : '');
-  }
-  return level ? ', with ' + level : '';
-}
-
-// What the runner listed for an agent: its models, and the levels a model it does not list
-// may be given. Nothing while it is being asked, or where it could not be listed.
-function listedFor(agent) {
-  const found = view.models[agent];
-  return found && found.models ? found : null;
-}
-
-// The levels the chosen model takes, or null while that is not known.
-function levelsFor(held) {
-  const found = listedFor(held.agent);
-  if (!found) return null;
-  const model = held.other ? null : found.models.find((one) => one.name === held.model);
-  return list(model ? model.levels : found.levels);
-}
-
-// Hold a choice to what the agent listed: a model it does not list is typed in as another,
-// and a level the model does not take is left to the agent again.
-function settlePick(held) {
-  const found = listedFor(held.agent);
-  if (!found) return;
-  if (held.model && !found.models.some((one) => one.name === held.model)) held.other = true;
-  if (held.effort && !levelsFor(held).includes(held.effort)) held.effort = '';
-}
-
-// Ask the runner which models an agent has. It is asked apart from the page's refresh and
-// holds nothing up: the choice is drawn again when the list comes. A list is asked for once,
-// and one that could not be made again a minute later, or at once with `again`.
-async function readModels(agent, again) {
-  const known = view.models[agent];
-  if (known && (known.asking || known.models
-    || (!again && Date.now() - known.at < MODELS_AGAIN))) return;
-  view.models[agent] = { asking: true };
-  paintPick();
-  let found;
-  try {
-    found = await ask('models', { agent });
-  } catch (failure) {
-    found = { problem: failure.message };
-  }
-  view.models[agent] = found.problem ? { problem: String(found.problem), at: Date.now() }
-    : { models: list(found.models).filter((one) => one && typeof one.name === 'string'),
-      levels: list(found.levels), source: found.source || '' };
-  paintPick();
-}
-
-function paintPick() {
-  if (!view.picking) return;
-  settlePick(view.picking.held);
-  view.picking.fill();
-}
-
-// The model, from the agent's own list, and how hard it reasons, from the levels that model
-// takes. Models of one family are a group, and what the agent says of a model follows its
-// name. "Another model…" is for a name the list does not have, and stays where the list
-// could not be made. A model that takes no level is offered none.
-function modelFields(held, prefix, fill, told) {
-  const name = AGENT_NAMES[held.agent] || held.agent;
-  const known = view.models[held.agent] || { asking: true };
-  const found = listedFor(held.agent);
-  const listed = found ? found.models : [];
-  const model = held.other ? null : listed.find((one) => one.name === held.model);
-  const options = [['', OWN_CHOICE], ...listed.map((one) => [one.name,
-    (one.label || one.name) + (one.about ? ': ' + one.about : ''), one.family || ''])];
-  // Until the list comes, a model already chosen is offered as it is.
-  if (!found && held.model && !held.other) options.push([held.model, held.model]);
-  options.push([OTHER_MODEL, 'Another model…']);
-  const pick = { model: held.other ? OTHER_MODEL : held.model };
-  const nodes = [field(prefix + '-model', 'Its model', pick, 'model', { options,
-    changed: () => {
-      if (pick.model === OTHER_MODEL) {
-        if (!held.other && found) held.model = '';
-        held.other = true;
-      } else {
-        held.other = false;
-        held.model = pick.model;
-      }
-      settlePick(held);
-      fill();
-    },
-    hint: 'As ' + (found && found.source ? 'the ' + found.source + ',' : name) + ' lists '
-      + 'them. Its own choice is the model it uses when none is named.' })];
-  if (known.asking) {
-    nodes.push(make('p', 'quiet', 'Asking ' + name + ' which models it has…'));
-  } else if (!found) {
-    const problem = make('p', 'problem', name + '’s models could not be listed. '
-      + known.problem);
-    problem.setAttribute('role', 'status');
-    nodes.push(problem, make('p', 'quiet', 'Choose “Another model…” to give one by its name, '
-      + 'or try “Look again”.'));
-  }
-  if (held.other) {
-    nodes.push(field(prefix + '-model-name', 'The model’s name', held, 'model', { typed: told,
-      hint: 'As ' + name + ' knows it, with no spaces.' }));
-  }
-  const levels = levelsFor(held);
-  if (model && !list(model.levels).length) {
-    nodes.push(make('p', 'quiet', (model.label || model.name) + ' takes no reasoning level.'));
-    return nodes;
-  }
-  const usual = model && model.default_level
-    ? ' (' + lower(levelName(model.default_level)) + ')' : '';
-  const choices = [['', OWN_CHOICE + usual], ...list(levels).map((level) => [level,
-    levelName(level)])];
-  if (!levels && held.effort) choices.push([held.effort, levelName(held.effort)]);
-  nodes.push(field(prefix + '-effort', 'Its reasoning level', held, 'effort', {
-    options: choices, changed: told,
-    hint: 'How much it thinks before it answers: more is slower, and costs more. Only the '
-      + 'levels this model takes are offered.' }));
-  return nodes;
-}
-
-// Which agent, which of its models, and how hard it reasons. The same questions are asked at
-// set-up, for the default, and at the last step of a new training, for that training.
-// `told` is called whenever the answer changes.
-function agentFields(held, prefix, label, told) {
-  const found = make('div', 'agents');
-  found.id = 'agents';
-  found.setAttribute('role', 'status');
-  const picks = make('div', 'fields');
-  settlePick(held);
-  const fill = () => {
-    const active = document.activeElement;
-    const focused = active && active.dataset && picks.contains(active) ? active.dataset.key : '';
-    picks.replaceChildren(...modelFields(held, prefix, fill, told));
-    if (focused) focusKey(focused);
-    if (told) told();
-  };
-  view.picking = { held, fill };
-  fill();
-  return [found,
-    add(make('div', 'bar'), capsule('Look again', 'quiet', () => {
-      readAgents();
-      readModels(held.agent, true);
-    }, 'agents-again')),
-    choice(label, AGENTS.map((name) => AGENT_NAMES[name]), AGENTS.indexOf(held.agent),
-      (index) => {
-        held.agent = AGENTS[index];
-        held.model = '';
-        held.other = false;
-        settlePick(held);
-        fill();
-        readModels(held.agent);
-      }, prefix + '-agent'),
-    picks];
 }
 
 function placeCard(form) {
@@ -3449,12 +2776,6 @@ function studiosMark() {
     held.shared_notice];
 }
 
-// Set-up, filled in with the team repository every studio now shares.
-function joinShared() {
-  view.joining = true;
-  show('setup');
-}
-
 async function sharedSeen() {
   try {
     view.setup = await send('shared', { seen: true });
@@ -3465,23 +2786,11 @@ async function sharedSeen() {
   draw(false);
 }
 
-function shareCard(form) {
-  return add(card('When your team sees the work'), ...explained('Share',
-    ['After each decision', 'Only when I ask'], SHARE_SAYS, form.share, (index) => {
-      form.share = index;
-    }, 'share-when'));
-}
-
 function limitsCard(form) {
   const node = card('Limits');
   return add(node, make('p', '', 'Assistant work is never stopped for how long it takes or what it costs. Stop it yourself from the training whenever you want.'),
   field('setup-parallel', 'How many trainings may run at once', form, 'parallel',
     { short: true, mode: 'numeric' }));
-}
-
-// The brand skills found on this computer, each as the runner names it and where it is.
-function brandSkills() {
-  return list(((view.setup || {}).brand || {}).skills).filter((skill) => skill && skill.path);
 }
 
 // Which brand skill decks are made with. It is a choice only where more than one was found.
@@ -3576,26 +2885,6 @@ function paintSetupElsewhere(fresh) {
     above: first ? [] : [make('span', '', 'Settings')], back: !first },
   [add(card(first ? 'Set up on the computer' : 'Set-up'),
     make('p', '', first ? FIRST_ELSEWHERE : SETUP_ELSEWHERE))], fresh);
-}
-
-function drawSetup(fresh) {
-  if (view.setup.remote) return paintSetupElsewhere(fresh);
-  if (!fresh && view.drawn === 'setup') return;
-  if (!view.form) view.form = setupForm();
-  paintSetup(true);
-  checkSetup();
-  readAgents();
-  readModels(view.form.agent);
-}
-
-// A limit as a number, or nothing when what was typed is not one that can be used.
-function limit(id, text, whole) {
-  const value = Number(String(text).trim());
-  const fine = String(text).trim() !== '' && Number.isFinite(value) && value > 0
-    && (!whole || Number.isInteger(value));
-  refuse(id, fine ? '' : whole ? 'Give a whole number, 1 or more.'
-    : 'Give a number greater than 0.');
-  return fine ? value : null;
 }
 
 async function saveSetup(pressed) {
@@ -3888,13 +3177,6 @@ function researchFields(draft, changed, held) {
   return node;
 }
 
-// The brands a deck can be made in, as the brand skill on this computer lists them. A deck
-// is always made in one, so with none there is no deck to choose.
-function brandsFound() {
-  const found = (view.setup && view.setup.brand) || {};
-  return found.found ? list(found.brands) : [];
-}
-
 // Hold a draft to what this computer can do now: a brand the brand skill has, one of that
 // brand's variants, and no deck where no brand is to be had.
 function settleDeck(draft) {
@@ -3940,14 +3222,6 @@ function topicStep(draft) {
     choice('What it is for', PURPOSES, draft.purpose, (index) => {
       draft.purpose = index;
     }, 'purpose')];
-}
-
-// One thing chosen from several, in the browser's own list. Where there is only one, there
-// is nothing to choose, and it is said in a line.
-function oneOf(id, label, options, held, name, changed) {
-  if (options.length > 1) return field(id, label, held, name, { options, changed });
-  return add(make('div', 'field'), make('p', 'field-label', label),
-    make('p', '', options.length ? options[0][1] : 'None'));
 }
 
 // The brand a deck is made in, and which of its variants: both as the brand skill on this
@@ -4172,8 +3446,6 @@ function copiesOption(draft) {
       'Optional. Original files are kept locally. Google copies require Google access.'));
 }
 
-
-
 // The new-training sheet: the desk's start, in drafts.js's three numbered steps, then Start
 // and Cancel together. Every new training is started on the desk.
 function newSheet() {
@@ -4347,14 +3619,6 @@ function researchAgain(research) {
     : 'Try again runs the research again, up to ' + count(most, 'round', 'rounds'))
     + ' of writing and checking'
     + (took.length ? '; ' + rounds + ' took ' + took.join(' and ') : '') + '.';
-}
-
-// What "Give it more time and try again" does, after a step ran out of the time it may take.
-function moreTime(found, thing) {
-  if (!found.seconds) return '';
-  return 'Give it more time and try again lets each step of this ' + thing + ' take up to '
-    + lasted(2 * found.seconds) + ', and runs this step again from the start. Raising the '
-    + 'limit in Settings, under Limits, is the other way on, for every ' + thing + '.';
 }
 
 // --- one run: a note for the next step -----------------------------------------------------
@@ -4537,14 +3801,6 @@ function alsoPart(found, unasked) {
 function questionPart(run, title) {
   const node = card('Needs you', 'card-needs');
   return add(node, questionBox(view.path, title, run.question, 'filled', 'answer-run'));
-}
-
-// The training's Activity log: each assistant job that ended, newest first, with what it did.
-// It is read when the person opens it, while the run works and after it ends.
-function activityLogCard(path) {
-  if (typeof StudioActivity === 'undefined' || !path) return null;
-  return StudioActivity.logCard({ key: 'activity-log ' + path, load: () => ask('activity', { path }),
-    entry: (entry) => ask('activity', { path, entry }) });
 }
 
 // How a running job's lines are read while its Show activity is open: from the `since`th on.
@@ -5795,15 +5051,6 @@ function reads(path) {
   return elsewhere(found) || Boolean(found && found.mine === false);
 }
 
-// Who runs a training and since when, in a sentence.
-function whoSays(driver, className) {
-  const node = make('p', className);
-  const who = driver.here ? 'This computer runs it'
-    : nameOf(driver) + ' runs it from another computer';
-  if (Number.isNaN(Date.parse(driver.since))) return add(node, who + '.');
-  return add(node, who + ', and took it ', when(driver.since), '.');
-}
-
 function whoLine(training) {
   if (unclaimed(training)) {
     return make('p', 'quiet who', 'Nobody is running it. Anyone on your team may take it.');
@@ -5825,19 +5072,6 @@ function lastOr(training, className) {
 // that it was changed on two computers at once.
 function noticeLine(training) {
   return training && training.notice ? make('p', 'fix', training.notice) : null;
-}
-
-// Where what this computer set aside is kept, for someone who brings it back with git. The
-// sentence beside it has already said, in plain words, that it is kept and can come back.
-function keptLine(names) {
-  const kept = list(names).filter(Boolean);
-  if (!kept.length) return null;
-  const space = view.setup && view.setup.workspace;
-  const node = make('p', 'quiet', 'A detail for whoever brings it back: it is in this '
-    + 'computer’s copy of the workspace' + (space && space.path ? ' (' + space.path + ')' : '')
-    + ', where git keeps it under the name' + (kept.length > 1 ? 's ' : ' '));
-  kept.forEach((name, index) => add(node, index ? ', ' : '', pathInto(make('code'), name)));
-  return add(node, '. It is on this computer only, and is never sent to your team.');
 }
 
 function teamRow(training) {
@@ -6456,16 +5690,6 @@ function statusWords(found) {
   return RUN_WORDS[found.state] || STATES[found.state] || RUN_WORDS.working;
 }
 
-// What last went wrong in what the runner does by itself in the background, in its own
-// words, and when. It is said until that work goes right again.
-function backgroundLine() {
-  const wrong = view.status && view.status.background;
-  if (!wrong || !wrong.says) return null;
-  const node = add(make('p', 'fix'), String(wrong.says));
-  if (!Number.isNaN(Date.parse(wrong.at))) add(node, ' This was ', when(wrong.at), '.');
-  return node;
-}
-
 // The trainings teammates run, apart from this computer's own.
 function teammatesCard() {
   if (!view.runner) return null;
@@ -6511,92 +5735,9 @@ function setupAsItIs() {
   return body;
 }
 
-async function setNotify(index, node) {
-  if (view.notifying) return;
-  view.notifying = true;
-  view.unnotified = '';
-  slide(node, index);
-  try {
-    view.setup = await send('setup', { ...setupAsItIs(), notify: Boolean(index) });
-    toast(index ? 'On. This computer tells you when no page is open.'
-      : 'Off. This computer says nothing when no page is open.');
-  } catch (failure) {
-    // The thumb slides home again: the card is not built again when it says what it said.
-    slide(node, index ? 0 : 1);
-    view.unnotified = failure.message + ' Nothing was changed.';
-  }
-  view.notifying = false;
-  if (view.screen === 'settings') draw(false);
-}
-
-// Settings, with the runner: the notification for when no page is open. It is the
-// computer's own, and is kept apart from the browser's, which is the card above.
-function notifyCard() {
-  const found = view.runner && view.setup ? view.setup.notify : null;
-  if (!found) return null;
-  const node = add(card('When this page is closed'), make('p', '', NOTIFY_SAYS));
-  if (found.can) {
-    add(node, add(make('div', 'setting'),
-      make('p', 'row-title', 'Tell me when no page is open'),
-      segmented('Tell me when no page is open', ['Off', 'On'], found.on ? 1 : 0, setNotify,
-        'notify')));
-    if (found.problem) add(node, make('p', 'fix', found.problem));
-  } else {
-    add(node, state('off', found.on ? 'Turned on, but this computer cannot do it now.'
-      : 'This computer cannot do this.'),
-    make('p', 'fix', found.problem || 'It has no way to show a notification of its own.'));
-  }
-  const problem = alertLine('notify-problem');
-  say(problem, view.unnotified);
-  return add(node, problem, make('p', 'quiet', NOTIFY_DIFFERS));
-}
-
-// --- Training Studio and its skills --------------------------------------------------------
-// What the runner found when it last looked at its links, the companion skills and where
-// each main branch is. It puts back by itself only what the installer placed. A companion is
-// brought only once the person says yes in the sheet, and a newer one is only ever said.
-
-function upkeepOf() {
-  return view.runner && view.setup ? view.setup.upkeep || null : null;
-}
-
-// What the update in hand is doing, or how the last one went. None before there was one.
-function updateLine(found) {
-  const update = (found && found.update) || {};
-  if (!update.state) return null;
-  const node = add(make('p', ''), state(update.state === 'running' ? 'current'
-    : update.state === 'done' ? 'done' : 'late', update.says || ''));
-  if (update.state === 'running' && !Number.isNaN(Date.parse(update.since))) {
-    add(node, ' Started ', when(update.since), '.');
-  }
-  return node;
-}
-
-// The way to the sheet that asks before the companions are brought.
-function updateBar(found) {
-  if (!found || !found.update || !found.update.offered) return null;
-  return add(make('div', 'bar'), capsule('Update the skills', '', openSheet('companions',
-    'update-skills'), 'update-skills'));
-}
-
 // --- versions: what is installed, the newest, and upgrading Training Studio -----------------
 // The runner works out every row; the page only says it. Training Studio is upgraded only
 // once the person says yes in the sheet, and restarted only when they press Restart.
-
-function versionsOf() {
-  const found = upkeepOf();
-  return found && found.versions ? found.versions : null;
-}
-
-// Whether Home tells of the versions: an upgrade or a brand install in hand or how it went,
-// an upgrade waiting for a restart, or something newer or missing, until it is dismissed.
-function versionsNotice() {
-  const found = versionsOf();
-  if (!found) return false;
-  if (['running', 'restart', 'restarting', 'failed'].includes(upgradeOf(found).state)) return true;
-  if (['running', 'failed', 'changed'].includes(brandOf(found).state)) return true;
-  return Boolean(found.key && !found.dismissed);
-}
 
 // The companions among what is wanted: what comes with a newer Training Studio.
 function wantedCompanionRows(found) {
@@ -6610,446 +5751,13 @@ function versionStep(row) {
   return row.name + ' ' + row.installed + ' → ' + row.target;
 }
 
-// What the upgrade in hand is doing, or how it went, with Restart once it is installed.
-function upgradeParts(found) {
-  const upgrade = upgradeOf(found);
-  if (!upgrade.state) return [];
-  const shape = { running: 'current', restart: 'done', restarting: 'current' }[upgrade.state]
-    || 'late';
-  const parts = [add(make('p', ''), state(shape, upgrade.says || ''))];
-  if (upgrade.state === 'restart' && upgrade.restart) {
-    const go = capsule('Restart', 'quiet', () => restartNow(go), 'restart');
-    parts.push(add(make('div', 'bar'), go));
-  }
-  return parts;
-}
-
-// What the brand skill's install in hand is doing, or how it went.
-function brandParts(found) {
-  const brand = brandOf(found);
-  if (!brand.state) return [];
-  const shape = { running: 'current', done: 'done' }[brand.state] || 'late';
-  const node = add(make('p', ''), state(shape, brand.says || ''));
-  if (brand.state === 'running' && !Number.isNaN(Date.parse(brand.since))) {
-    add(node, ' Started ', when(brand.since), '.');
-  }
-  return [node];
-}
-
-// The ways on from the versions: upgrade, the companions' own update, or the command a
-// checkout is upgraded with.
-function versionsBar(found, dismiss) {
-  const upkeep = upkeepOf();
-  const upgrade = upgradeOf(found);
-  const buttons = [];
-  if (upgrade.offered) {
-    const companions = wantedCompanionRows(found).length > 0;
-    buttons.push(capsule(companions ? 'Upgrade everything' : 'Upgrade', '',
-      openSheet('upgrade', 'upgrade'), 'upgrade'));
-  } else if (!upgrade.state && upkeep && upkeep.update && upkeep.update.offered) {
-    buttons.push(capsule('Update the skills', '', openSheet('companions', 'update-skills'),
-      'update-skills'));
-  }
-  const brand = brandOf(found);
-  if (brand.offered && brand.state !== 'running') {
-    buttons.push(capsule(brand.action + ' the brand skill', '', openSheet('brand', 'brand'),
-      'brand'));
-  }
-  if (dismiss && found.key && !upgrade.state) {
-    buttons.push(capsule('Dismiss', 'quiet', () => dismissVersions(found.key), 'dismiss'));
-  }
-  const parts = buttons.length ? [add(make('div', 'bar'), ...buttons)] : [];
-  if (found.checkout && found.command && wantedRows(found).length) {
-    parts.unshift(make('p', 'sentence', found.command));
-    parts.push(add(make('div', 'bar'), copyButton('Copy the command', 'Command copied',
-      found.command, 'copy-update')));
-  }
-  return parts;
-}
-
 // Home: said only when something is newer or missing, or an upgrade is in hand.
 // A studio Marketing Studio installed is updated by it, and by nothing here.
 const SUITE_SAYS = 'Marketing Studio installs and updates this studio. To update it, unpack a '
   + 'newer Marketing Studio release and run marketing-studio update --from <the unpacked '
   + 'folder> --yes.';
 
-function suiteLine() {
-  const [before, rest] = SUITE_SAYS.split('marketing-studio update');
-  return add(make('p', ''), before,
-    make('code', '', 'marketing-studio update' + rest.replace(/\.$/, '')), '.');
-}
-
-function updatesCard() {
-  const upkeep = upkeepOf();
-  if (!upkeep) return null;
-  const found = versionsOf();
-  if (!versionsNotice() && !updating(upkeep)) return null;
-  const node = card('Updates');
-  if (found && versionsNotice()) {
-    const wanted = wantedRows(found);
-    if (found.suite === 'marketing-studio') {
-      add(node, suiteLine());
-      for (const row of wanted) add(node, add(make('p', ''), state('review', row.says)));
-    } else if (wanted.length && !['restart', 'restarting'].includes(upgradeOf(found).state)) {
-      add(node, make('p', '', 'Newer versions are ready for this computer:'),
-        bullets(wanted.map(versionStep)));
-      for (const row of wanted) add(node, add(make('p', ''), state('review', row.says)));
-    }
-    add(node, ...upgradeParts(found), ...brandParts(found));
-  }
-  if (updating(upkeep)) add(node, updateLine(upkeep));
-  else if (found && versionsNotice()) add(node, ...versionsBar(found, true));
-  return node;
-}
-
-// Status: a row for each of the three, with everything that was said of it.
-function versionsCard() {
-  const found = versionsOf();
-  if (!found) return null;
-  const node = card('Versions');
-  node.id = 'versions';
-  const table = make('table', 'table');
-  const head = make('tr');
-  for (const title of ['Skill', 'Installed', 'Newest', 'Pinned to', 'State']) {
-    const top = make('th', '', title);
-    top.scope = 'col';
-    head.append(top);
-  }
-  const body = make('tbody');
-  for (const row of list(found.rows)) {
-    const name = make('th', '', row.name);
-    name.scope = 'row';
-    const [shape, words] = VERSION_STATES[row.state] || VERSION_STATES.unknown;
-    const pinned = row.pinned ? row.pinned + (row.next && row.next !== row.pinned
-      ? ', ' + row.next + ' with the newest Training Studio' : '') : '—';
-    body.append(add(make('tr'), name, cell('Installed', row.installed || 'not installed'),
-      cell('Newest', row.newest || 'not known'), cell('Pinned to', pinned),
-      cell('State', state(shape, words))));
-  }
-  add(node, add(table, add(make('thead'), head), body));
-  const facts = make('ul', 'facts');
-  for (const row of list(found.rows)) {
-    for (const said of [row.says, row.beyond, row.reports]) {
-      if (said) facts.append(add(make('li', 'fact'), bead(said === row.says
-        ? (VERSION_STATES[row.state] || VERSION_STATES.unknown)[0] : 'none'),
-      make('span', '', said)));
-    }
-  }
-  add(node, facts, found.suite === 'marketing-studio' ? suiteLine() : null,
-    ...upgradeParts(found), ...brandParts(found), ...versionsBar(found, false));
-  const releases = (upkeepOf() || {}).releases || {};
-  const known = (list(found.rows)[0] || {}).known_at;
-  add(node, releasesLine(upkeepOf()));
-  if (releases.problem && known && !Number.isNaN(Date.parse(known))) {
-    add(node, add(make('p', 'quiet'), 'What is shown was last known ', when(known), '.'));
-  }
-  return node;
-}
-
-// The sheet that asks before Training Studio is upgraded: what, from where, and what next.
-function upgradeSheet() {
-  const found = versionsOf();
-  const upgrade = upgradeOf(found);
-  const cancel = capsule('Cancel', 'quiet', closeSheet, 'cancel');
-  if (!upgrade.offered) {
-    return [sheetTitle('Upgrade Training Studio?'), make('p', '', upgrade.says
-      || 'There is nothing to upgrade now.'), add(make('div', 'bar'), cancel)];
-  }
-  const own = list(found.rows)[0] || {};
-  const companions = wantedCompanionRows(found);
-  const problem = problemLine();
-  const confirm = capsule('Upgrade now', 'filled', () => settleUpgrade(problem, confirm),
-    'send');
-  const parts = [sheetTitle('Upgrade Training Studio to ' + upgrade.version + '?'),
-    make('h3', 'sheet-part', 'What happens'),
-    bullets(['Training Studio ' + upgrade.version + ' is fetched from ' + (upgrade.from || 'main')
-      + (upgrade.commit ? ', at revision ' + upgrade.commit + ',' : '')
-      + ' in Training Studio’s own repository, and its own installer checks it.',
-    'It is installed beside ' + (own.installed || 'this version') + '. ' + UPGRADE_KEEPS,
-    'Then you restart Training Studio to use it. This page comes back by itself.'])];
-  if (companions.length) {
-    parts.push(make('h3', 'sheet-part', 'Then the skills'),
-      make('p', '', 'After the restart, Home offers the companion skills Training Studio '
-        + upgrade.version + ' is made with, to bring with one more yes:'),
-      bullets(companions.map(versionStep)));
-  }
-  return [...parts, make('p', 'quiet', UPGRADE_WAITS), problem,
-    add(make('div', 'bar'), confirm, cancel)];
-}
-
-async function settleUpgrade(problem, pressed) {
-  if (view.busy) return;
-  const turn = view.turn;
-  view.busy = true;
-  pressed.disabled = true;
-  let answered;
-  try {
-    answered = await send('upgrade', { version: upgradeOf(versionsOf()).version });
-  } catch (failure) {
-    view.busy = false;
-    if (turn !== view.turn) return;
-    say(problem, failure.message + ' Nothing was changed.');
-    pressed.disabled = false;
-    pressed.focus();
-    return;
-  }
-  view.busy = false;
-  if (turn !== view.turn) return;
-  if (view.setup && answered) view.setup = { ...view.setup, upkeep: answered.upkeep };
-  closeSheet();
-  toast('Upgrading Training Studio. Home and the Status screen say how it goes.');
-  draw(false);
-}
-
-// The sheet that asks before the brand skill is installed: the repository, its main branch
-// and its revision, and what happens. Nothing is fetched or run before the yes.
-function brandSheet() {
-  const brand = brandOf(versionsOf());
-  const cancel = capsule('Cancel', 'quiet', closeSheet, 'cancel');
-  // A phone does not start an install or an upgrade (#552): it is told where one is done.
-  if (view.setup && view.setup.remote) {
-    return [sheetTitle('Install the brand skill?'), make('p', '', BRAND_ELSEWHERE),
-      add(make('div', 'bar'), cancel)];
-  }
-  if (!brand.offered) {
-    return [sheetTitle('Install the brand skill?'), make('p', '', brand.says
-      || 'There is nothing to install now.'), add(make('div', 'bar'), cancel)];
-  }
-  const problem = problemLine();
-  const confirm = capsule(brand.action + ' it now', 'filled', () => settleBrand(problem,
-    confirm), 'send');
-  // The brand skill is installed from its repository's main branch, at the commit shown.
-  return [sheetTitle(brand.action === 'Upgrade'
-    ? 'Upgrade the brand skill from ' + brand.installed + ' to its main branch?'
-    : 'Install the brand skill from its main branch?'),
-  make('h3', 'sheet-part', 'What is installed'),
-  bullets(['Its main branch, at revision ' + brand.commit + '.',
-    'From ' + brand.repository + '.']),
-  make('h3', 'sheet-part', 'What happens'), bullets(BRAND_STEPS),
-  make('p', '', BRAND_TRUST), make('p', 'quiet', BRAND_WAITS), problem,
-  add(make('div', 'bar'), confirm, cancel)];
-}
-
-async function settleBrand(problem, pressed) {
-  if (view.busy) return;
-  const turn = view.turn;
-  view.busy = true;
-  pressed.disabled = true;
-  let answered;
-  try {
-    answered = await send('brand/install', { commit: brandOf(versionsOf()).commit });
-  } catch (failure) {
-    view.busy = false;
-    if (turn !== view.turn) return;
-    say(problem, failure.message + ' Nothing was changed.');
-    pressed.disabled = false;
-    pressed.focus();
-    return;
-  }
-  view.busy = false;
-  if (turn !== view.turn) return;
-  if (view.setup && answered) view.setup = { ...view.setup, upkeep: answered.upkeep };
-  closeSheet();
-  toast('Installing the brand skill. Home and the Status screen say how it goes.');
-  draw(false);
-}
-
-async function dismissVersions(key) {
-  try {
-    const answered = await send('versions', { dismiss: key });
-    if (view.setup && answered) view.setup = { ...view.setup, upkeep: answered.upkeep };
-  } catch (failure) {
-    toast(failure.message);
-    return;
-  }
-  toast('Dismissed. Home says so again when a newer version is out.');
-  setTitle();
-  draw(false);
-}
-
-// Restart: the runner stops and opens its newer version, on the same address and with the
-// same key, so this page waits for it and then loads the newer page.
-async function restartNow(pressed) {
-  if (view.restarting) return;
-  const { version, installs } = upgradeOf(versionsOf());
-  pressed.disabled = true;
-  let answered;
-  try {
-    answered = await send('restart', {});
-  } catch (failure) {
-    pressed.disabled = false;
-    toast(failure.message);
-    return;
-  }
-  if (view.setup && answered) view.setup = { ...view.setup, upkeep: answered.upkeep };
-  view.restarting = true;
-  view.comingBack = { version, installs, tries: 0 };
-  toast('Restarting Training Studio. This page comes back by itself.');
-  draw(false);
-  window.setTimeout(comeBack, 1000);
-}
-
-// Asked once a second: whether the newer version answers yet. Once it does, its page is
-// loaded. If it never does, the person is told to open it again.
-async function comeBack() {
-  const waiting = view.comingBack;
-  if (!waiting) return;
-  try {
-    const found = await ask('capabilities');
-    // The copy it was installed as, when the runner said it: main's version may not change.
-    if (found && (waiting.installs ? found.install === waiting.installs
-      : found.version === waiting.version)) {
-      window.location.reload();
-      return;
-    }
-  } catch (failure) {
-    // Not there yet, while it stops and starts again.
-  }
-  waiting.tries += 1;
-  if (waiting.tries < COME_BACK_TRIES) {
-    window.setTimeout(comeBack, 1000);
-    return;
-  }
-  view.restarting = false;
-  view.comingBack = null;
-  notify('Training Studio did not come back by itself. Open it again with its command or '
-    + 'its launcher.');
-}
-
-// What set-up says, and a browser notification once for each newer version Home tells of.
-function tookSetup(found) {
-  view.setup = found;
-  view.setupAt = Date.now();
-  const versions = versionsOf();
-  const key = versions && versions.key && !versions.dismissed ? versions.key : null;
-  const before = view.versionsTold;
-  view.versionsTold = key;
-  if (before === undefined || !key || key === before || alerts() !== 'granted') return;
-  try {
-    const note = new Notification('Training Studio can be upgraded',
-      { body: wantedRows(versions).map(versionStep).join('; '), tag: 'versions' });
-    note.onclick = () => {
-      window.focus();
-      note.close();
-      show('home');
-    };
-  } catch (failure) {
-    // A browser that will not show one still has the count in the tab title.
-  }
-}
-
-function linkWords(link) {
-  if (link.state === 'ok') return ['done', link.assistant + ': Training Studio is linked.'];
-  if (link.state === 'repaired') return ['done', link.says];
-  return [link.state === 'missing' ? 'late' : 'none', link.says];
-}
-
 const COMPANION_BEADS = { ok: 'done', missing: 'late', older: 'late', unread: 'none' };
-
-// Status: everything that was found, what was put back, and the update.
-function skillsCard() {
-  const found = upkeepOf();
-  if (!found) return null;
-  const node = card('Training Studio and its skills');
-  add(node, make('p', '', 'Training Studio ' + found.version + '.'
-    + (found.guidance && found.guidance.says ? ' ' + found.guidance.says : '')));
-  if (found.checking) {
-    return add(node, make('p', 'quiet', 'Looking at the skills on this computer.'));
-  }
-  if (found.problem) add(node, make('p', 'fix', found.problem));
-  const facts = make('ul', 'facts');
-  for (const link of list(found.links)) {
-    const [shape, words] = linkWords(link);
-    facts.append(add(make('li', 'fact'), bead(shape), make('span', '', words)));
-  }
-  for (const one of list(found.companions)) {
-    facts.append(add(make('li', 'fact'), bead(COMPANION_BEADS[one.state] || 'none'),
-      make('span', '', one.says)));
-  }
-  add(node, facts);
-  for (const said of list(found.repaired)) {
-    if (!list(found.links).some((link) => link.says === said)) {
-      add(node, add(make('p', ''), state('done', said)));
-    }
-  }
-  return add(node, updateLine(found), updating(found) ? null : updateBar(found));
-}
-
-// The sheet that asks before the companions are brought: what, from where, and how.
-function updateSheet() {
-  const wanted = wantedCompanions(upkeepOf());
-  const head = sheetTitle('Update the companion skills?');
-  const cancel = capsule('Cancel', 'quiet', closeSheet, 'cancel');
-  if (!wanted.length) {
-    return [head, make('p', '', 'Every companion skill is already as new as this Training '
-      + 'Studio was made with.'), add(make('div', 'bar'), cancel)];
-  }
-  const problem = problemLine();
-  const confirm = capsule('Update them now', 'filled', () => settleUpdate(problem, confirm),
-    'send');
-  return [head, make('h3', 'sheet-part', 'What is brought'),
-    bullets(wanted.map((one) => one.name + ' ' + one.wanted + ' or newer: the main branch of '
-      + one.repository + ', as it is now.')),
-    make('p', '', UPDATE_SAYS),
-    ...wanted.filter((one) => one.note).map((one) => make('p', '', one.note)),
-    make('p', 'quiet', UPDATE_WAITS), problem,
-    add(make('div', 'bar'), confirm, cancel)];
-}
-
-async function settleUpdate(problem, pressed) {
-  if (view.busy) return;
-  const turn = view.turn;
-  view.busy = true;
-  pressed.disabled = true;
-  let answered;
-  try {
-    answered = await send('companions', {});
-  } catch (failure) {
-    view.busy = false;
-    if (turn !== view.turn) return;
-    say(problem, failure.message + ' Nothing was changed.');
-    pressed.disabled = false;
-    pressed.focus();
-    return;
-  }
-  view.busy = false;
-  if (turn !== view.turn) return;
-  if (view.setup && answered) view.setup = { ...view.setup, upkeep: answered.upkeep };
-  closeSheet();
-  toast('Updating the skills. The Status screen says how it goes.');
-  draw(false);
-}
-
-async function setLook(index, node) {
-  if (view.turningLook) return;
-  view.turningLook = true;
-  view.lookRefused = '';
-  slide(node, index);
-  try {
-    view.setup = await send('setup', { ...setupAsItIs(), look_for_updates: Boolean(index) });
-    toast(index ? 'On. Training Studio looks for updates once a day.'
-      : 'Off. Training Studio no longer looks online for updates.');
-  } catch (failure) {
-    slide(node, index ? 0 : 1);
-    view.lookRefused = failure.message + ' Nothing was changed.';
-  }
-  view.turningLook = false;
-  if (view.screen === 'settings') draw(false);
-}
-
-// Settings, with the runner: whether it looks online for updates.
-function lookCard() {
-  const found = view.runner && view.setup ? view.setup.updates : null;
-  if (!found) return null;
-  const node = add(card('Updates'), make('p', '', LOOK_SAYS),
-    add(make('div', 'setting'), make('p', 'row-title', 'Look for updates once a day'),
-      segmented('Look for updates once a day', ['Off', 'On'], found.look ? 1 : 0, setLook,
-        'look')));
-  const problem = alertLine('look-problem');
-  say(problem, view.lookRefused);
-  return add(node, problem, add(make('div', 'bar'),
-    capsule('See the versions', 'quiet', () => show('status'), 'see-versions')));
-}
 
 // Settings, with the runner: where the brand skill is installed from. What is typed is kept
 // while the screen is drawn again, and is checked by the runner before it is saved.
@@ -7344,55 +6052,6 @@ function resting() {
     && !(view.run && view.run.state === 'working');
 }
 
-function rest() {
-  window.clearTimeout(view.timer);
-  if (view.resting) return;
-  view.resting = true;
-  Drafting.shown().then(() => {
-    view.resting = false;
-    refresh();
-  });
-}
-
-function later() {
-  window.clearTimeout(view.timer);
-  if (resting()) {
-    rest();
-    return;
-  }
-  view.timer = window.setTimeout(() => refresh(true), pace());
-}
-
-// One refresh at a time, so an older answer never lands after a newer one. One asked for
-// while another is in hand is done once that one is, and once however often it was asked.
-async function refresh(compact = false) {
-  window.clearTimeout(view.timer);
-  // The timer's own read waits while the tab rests (resting).
-  if (compact && resting()) {
-    rest();
-    return undefined;
-  }
-  if (view.refreshing) {
-    view.again = true;
-    if (!compact) view.forceRefresh = true;
-    return view.refreshing;
-  }
-  view.refreshing = (async () => {
-    do {
-      view.again = false;
-      const onlySignal = compact && !view.forceRefresh;view.forceRefresh = false;
-      await catchUp(onlySignal);
-    } while (view.again);
-  })();
-  try {
-    await view.refreshing;
-  } finally {
-    view.refreshing = null;
-  }
-  later();
-  return undefined;
-}
-
 // Read what has changed and draw it. A tab nobody is looking at reads only the list, for the
 // count in its title and what to tell; the rest is read when it is looked at again.
 async function catchUp(compact = false) {
@@ -7495,26 +6154,6 @@ async function openFromLibrary(pick) {
   }
   show('home');
   await openNew(undefined, true);
-}
-
-// Continue in another studio, for work this studio kept in the Document Library: the link
-// to Marketing Studio's Library on that document, with the studios to continue in. Only
-// when Marketing Studio opened this page (StudioShell.continueLink gives null otherwise); it
-// opens where the way back to Marketing Studio does.
-function continueAction(doc, name) {
-  const link = typeof StudioShell !== 'undefined' && StudioShell.continueLink
-    ? StudioShell.continueLink(doc) : null;
-  if (!link) return null;
-  const node = make('a', 'button button-quiet', 'Continue in another studio');
-  node.href = link;
-  const suite = byId('go-suite');
-  if (suite && suite.getAttribute('target')) {
-    node.target = suite.getAttribute('target');
-    node.rel = 'noopener';
-  }
-  if (name) node.setAttribute('aria-label', 'Continue in another studio: ' + name);
-  node.dataset.key = 'continue ' + (doc.id || doc.document);
-  return node;
 }
 
 // What the New training sheet says first when it was opened from the Document Library.

@@ -73,6 +73,13 @@ def migrate(engine, path, expected):
     return apply(engine, path, expected)
 
 
+def scope_of(value):
+    if not isinstance(value, list) or not value or len(value) > 20 \
+            or any(not isinstance(kind, str) or kind not in KINDS for kind in value):
+        raise WorkspaceError('Supply an explicit scope list: text, outline, research, drawing, part.')
+    return [kind for kind in KINDS if kind in value]
+
+
 NAMES = ('KINDS', '_digest', '_preview_png', 'context', 'save', 'prepare_migration',
-         'migration_preview', 'migrate')
+         'migration_preview', 'migrate', 'scope_of')
 METHODS = {}

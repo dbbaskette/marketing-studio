@@ -5,6 +5,7 @@ jobs, installers or update actions are exposed by this page.
 """
 import json
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -269,6 +270,71 @@ class for_phone:
         return self.config.update(changes, guard=checked)
 
 
+# The settings routes a studio's setup page (/onboarding/api/<name>) and Marketing Studio Home
+# (/api/<name>) answer alike. Each only looks something up: nothing is saved, and no lock is
+# held for one.
+SETTINGS_ROUTES = ('research-site', 'brands-repository', 'brands', 'graphics', 'models')
+BRAND_SKILL_FOLDER = 'Choose an absolute installed brand skill folder, or leave it blank.'
+
+
+@contextmanager
+def _said_as(refusal):
+    """A ValueError from what is inside said as `refusal`, the page's own refusal; one that
+    already is one, and every ValueError when `refusal` is ValueError, goes on as it is."""
+    try:
+        yield
+    except ValueError as error:
+        if isinstance(error, refusal):
+            raise
+        raise refusal(str(error)) from error
+
+
+def settings_answer(name, sent, *, read, models, remote, refusal=ValueError) -> dict:
+    """The answer to the settings route `name` (SETTINGS_ROUTES), sent `sent`. `read` reads
+    the shared settings as (values, problem); `models` is the page's model Catalog; `remote`
+    says the network bridge carried the request. A refusal of the route's own, and a failure
+    of the check, the fetch, the graphics or the models it asks for, is raised as `refusal`;
+    a failure of the brand lookups goes on as it is."""
+    if name == 'research-site':
+        # One site checked as a save would check it; nothing is saved.
+        with _said_as(refusal):
+            return {'site': research_sites.site(sent.get('site'))}
+    if name == 'brands-repository':
+        # Only the saved setting is fetched, so a form never fetches an address it did not save.
+        values, problem = read()
+        if problem:
+            raise refusal(problem)
+        with _said_as(refusal):
+            # A phone is told what was got, without the folders on this computer.
+            return brand_data.got((values.get('brand') or {}).get('brands'), remote=remote)
+    if name == 'brands':
+        skill = sent.get('skill')
+        # A phone's skill folder is refused unread by the lookup below, whatever it says.
+        if not remote and skill is not None and (not isinstance(skill, str) or len(skill) > 2000
+                                                 or not Path(skill).expanduser().is_absolute()):
+            raise refusal(BRAND_SKILL_FOLDER)
+        # The installed brands, and what the saved brands folder holds: the Brand card in
+        # Shared settings asks for both when it is shown and after a save. A failure of
+        # either lookup leaves the other standing. A phone, through the network bridge, is
+        # told names, states and counts, not this computer's folders.
+        values, problem = read()
+        brand = {} if problem else (values.get('brand') or {})
+        store = brand_data.lookup(brand.get('brands'), remote=remote)
+        # A phone may look up the saved installed skill folder, exactly as saved or as the
+        # placeholder it was shown for it.
+        if remote:
+            skill = skill_from_phone(skill, brand.get('skill'))
+        return {**brand_catalog.listed(skill, remote=remote, saved=brand.get('skill')), 'store': store}
+    if name == 'graphics':
+        # A key is taken only on the computer itself (graphics.act).
+        with _said_as(refusal):
+            return graphics.act(sent, remote=remote)
+    if name == 'models':
+        with _said_as(refusal):
+            return models.get(sent.get('agent'), refresh=True)
+    raise refusal('That is not one of the settings routes.')
+
+
 def config(product):
     return config_for(__name__ + '.' + product.replace(' ', '_'), product, ValueError,
                       preferences.repository, strict_groups=True)
@@ -297,38 +363,11 @@ class Controller:
 
             def write(self, path, sent):
                 remote = owner.remote()
-                if path.endswith('/research-site'):
-                    # One site checked as a save would check it; nothing is saved.
-                    return protocol.as_json(200, {'site': research_sites.site(sent.get('site'))})
-                if path.endswith('/brands-repository'):
-                    # Only the saved setting is fetched, so a form never fetches an address it did not save.
-                    values, problem = owner.store.read()
-                    if problem:
-                        raise ValueError(problem)
-                    return protocol.as_json(200, brand_data.got((values.get('brand') or {}).get('brands'),
-                                                                remote=remote))
-                if path.endswith('/brands'):
-                    skill = sent.get('skill')
-                    # A phone's skill folder is refused unread by the lookup below, whatever it says.
-                    if not remote and skill is not None and (not isinstance(skill, str) or len(skill) > 2000
-                                                             or not Path(skill).expanduser().is_absolute()):
-                        raise ValueError('Choose an absolute installed brand skill folder, or leave it blank.')
-                    # A failure of either lookup leaves the other standing.
-                    values, problem = owner.store.read()
-                    brand = {} if problem else (values.get('brand') or {})
-                    store = brand_data.lookup(brand.get('brands'), remote=remote)
-                    # A phone may look up the saved installed skill folder, exactly as saved
-                    # or as the placeholder it was shown for it.
-                    if remote:
-                        skill = skill_from_phone(skill, brand.get('skill'))
-                    return protocol.as_json(200, {**brand_catalog.listed(skill, remote=remote,
-                                                                         saved=brand.get('skill')),
-                                                  'store': store})
-                if path.endswith('/graphics'):
-                    # A key is taken only on the computer itself, as Marketing Studio's page does.
-                    return protocol.as_json(200, graphics.act(sent, remote=remote))
-                if path.endswith('/models'):
-                    return protocol.as_json(200, owner.models.get(sent.get('agent'), refresh=True))
+                name = path.rpartition('/')[2]
+                if name in SETTINGS_ROUTES:
+                    # Answered as Marketing Studio Home answers them; a refusal is a ValueError.
+                    return protocol.as_json(200, settings_answer(name, sent, read=owner.store.read,
+                                                                 models=owner.models, remote=remote))
                 with owner.lock:
                     if path.endswith('/shared'):
                         before = owner.store.read()[0]

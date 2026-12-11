@@ -48,6 +48,11 @@ class PageFileTests(unittest.TestCase):
     def read(self, name: str) -> str:
         return (PAGE / name).read_text(encoding='utf-8')
 
+    def script(self) -> str:
+        # app.js and the page half of the shared desk base it is written with.
+        return self.read('app.js') + (helpers.REPO.parents[1] / 'core' / 'studio_core'
+                                      / 'deck_web' / 'desk-base.js').read_text(encoding='utf-8')
+
     def test_the_vendored_files_are_as_they_were_taken(self):
         vendor = json.loads((helpers.REPO / 'vendor.json').read_text(encoding='utf-8'))
         taken = {entry['path']: entry for entry in vendor['files']}
@@ -103,7 +108,7 @@ class PageFileTests(unittest.TestCase):
             self.assertRegex(script, rf'\n  {icon}: \[')
 
     def test_only_the_shell_and_a_toast_are_glass_and_motion_can_be_calmed(self):
-        script, page = self.read('app.js'), self.read('index.html')
+        script, page = self.script(), self.read('index.html')
         self.assertEqual(len(re.findall(r'class="[^"]*\bglass\b', page)), 3)
         self.assertEqual(re.findall(r"'([\w -]*\bglass\b[\w -]*)'", script), ['toast glass'])
         self.assertIn('if (document.startViewTransition && !calm())', script)

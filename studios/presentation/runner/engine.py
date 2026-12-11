@@ -115,7 +115,7 @@ from studio_core import research_sections
 import contextvars
 import json
 import hashlib
-import inspect
+import inspect  # noqa: F401  read by the shared parts
 import sys
 import os
 import re
@@ -136,7 +136,7 @@ from workspace import WorkspaceError, write_atomic
 from studio_core.process_lock import ProcessRLock
 from studio_core.document_library import LibraryError
 from studio_core.document_library import context as library_context
-from studio_core.shared_runner.write_markers import defer_share, mark_step
+from studio_core.shared_runner.write_markers import defer_share, mark_step  # noqa: F401  defer_share: read by the shared parts
 
 from runner import agents, companion, decks, desk, documents, gitstate, marks, settings, stages
 from runner import build_progress, library_keep, team, worker_tools
@@ -158,6 +158,11 @@ from runner.steps import outline as outlines
 AT_ONCE = 3             # research questions, or sections, worked on at the same time
 SOFT_TRIES = 2          # tries at a job the deck does not wait on: after them it carries on
 FIX_JOB = 'build-repair:words'   # the job that corrects the wording a review found
+
+from studio_core import modules  # noqa: E402
+from studio_core.shared_runner import engine as _shared  # noqa: E402
+modules.bind(globals(), _shared, _shared.NAMES)   # FETCH_EVERY, TICK and _takes_found
+
 READY_FOR = 60          # seconds a look at an agent is reused
 MODELS_FOR = 3600       # seconds a list of an agent's models is reused
 MODELS_MISSED = 60      # seconds before a list that could not be made is asked for again
@@ -166,8 +171,6 @@ NOTE = 4000             # characters in a person's note at a gate
 ACTIONS = ('pause', 'resume', 'stop', 'retry', 'undo', stops.MORE_TIME)
 DECISIONS = ('approve', 'changes')
 DRIVING = ('take', 'hand-over')
-FETCH_EVERY = 180       # seconds between fetches while the runner serves
-TICK = 15               # seconds between looks at whether to notify
 PAGE_OPEN = 45          # seconds since a page last asked, while one counts as open
 STOP_WAIT = 30          # seconds a run that is being deleted may take to end
 IN_HAND = 'work/step.lock'      # written when a step starts, removed when it ends
@@ -401,15 +404,6 @@ class Elsewhere(WorkspaceError):
     """This computer may not change a deck: someone else drives it, or nobody does."""
 
 
-def _takes_found(make) -> bool:
-    """Whether `make`, the brand skill's maker, takes the skills a look listed (`found=`):
-    the runner's own Brand does; a stand-in may not, and is then asked as before."""
-    try:
-        return 'found' in inspect.signature(make).parameters
-    except (TypeError, ValueError):
-        return False
-
-
 class Engine(Jobs, Researching, DeskActions):
     """Drives every deck in this computer's workspace."""
 
@@ -465,10 +459,6 @@ class Engine(Jobs, Researching, DeskActions):
 
     # --- what is driven ----------------------------------------------------------------------
 
-    @property
-    def workspace(self) -> gitstate.Workspace | None:
-        return gitstate.current()
-
     def space(self) -> gitstate.Workspace:
         found = self.workspace
         if found is None:
@@ -495,43 +485,6 @@ class Engine(Jobs, Researching, DeskActions):
             return []
         return [path.parent for path in sorted(space.root.glob(f'*/{decks.RUN}'))
                 if self.driven(path.parent) is not None]
-
-    def adapter(self, name: str):
-        found = self.adapters.get(name)
-        if found is None:
-            raise WorkspaceError(f'This runner has no agent called {name}.')
-        return found() if isinstance(found, type) else found
-
-    def ready(self, name: str, fresh: bool = False) -> agents.Readiness:
-        """Whether an agent can be used now. A look is reused for a minute."""
-        seen = self._ready.get(name)
-        if fresh or seen is None or time.monotonic() - seen[0] >= READY_FOR:
-            seen = self._ready[name] = (time.monotonic(), self.adapter(name).ready())
-        return seen[1]
-
-    def models(self, name: str) -> dict:
-        """What an agent offers to choose from, as `agents` describes, with `problem`."""
-        adapter = self.adapter(name)
-        with self._lock:
-            listing = self._listing.setdefault(name, threading.Lock())
-        with listing:
-            seen = self._models.get(name)
-            if seen is not None and time.monotonic() - seen[0] < (
-                    MODELS_FOR if seen[1]['problem'] is None else MODELS_MISSED):
-                return seen[1]
-            try:
-                if not hasattr(adapter, 'models'):
-                    raise WorkspaceError(f'{adapter.title} cannot list its models.')
-                found = {'agent': name, **adapter.models(), 'problem': None}
-            except WorkspaceError as failure:
-                found = {'agent': name, 'models': [], 'levels': [], 'source': None,
-                         'problem': str(failure)}
-            self._models[name] = (time.monotonic(), found)
-            return found
-
-    def _run(self, root: Path) -> _Run:
-        with self._lock:
-            return self._runs.setdefault(str(root), _Run())
 
     def _load(self, root: Path) -> dict:
         try:
@@ -680,22 +633,6 @@ class Engine(Jobs, Researching, DeskActions):
         return (f"{who['name']} took this deck first, on {team.day(who['since'])}, so your "
                 'claim was dropped. It can be read here. Take it over from them if you mean '
                 'to.')
-
-    def _ours_again(self, root: Path, run: _Run) -> None:
-        run.gone = False
-        run.stop.clear()
-        self._clash.pop(root.name, None)
-        taken = team.kept('taken')
-        if taken.pop(str(root), None) is not None:
-            team.keep('taken', taken)
-
-    def _forget(self, root: Path, space: gitstate.Workspace) -> None:
-        taken = team.kept('taken')
-        lost = taken.pop(str(root), None)
-        if lost is not None:
-            gitstate.forget(space, lost.get('kept'))
-            self._as_of.pop(('kept', str(root)), None)
-            team.keep('taken', taken)
 
     def _take_only_to_open(self, root: Path) -> None:
         """A deck the earlier step-by-step flow saved is taken only to open it on the desk
@@ -1019,11 +956,6 @@ class Engine(Jobs, Researching, DeskActions):
         self.wake(root)
         return result
 
-    def copy_setup(self, path) -> dict:
-        """A deck's setup and material, for the start form to make a new one from."""
-        from runner import copy_setup
-        return copy_setup.of(self, path)
-
     @staticmethod
     def _start_library(form, picks) -> list:
         """The library's revisions chosen at the start, by their shape alone: each by its
@@ -1116,21 +1048,6 @@ class Engine(Jobs, Researching, DeskActions):
                 except (OSError, ValueError):
                     continue
 
-    def resume(self, wait: bool = True) -> None:
-        """Pick every deck up where its record says it is. First, in each deck this computer
-        drove, what a step left half-made when the runner last ended in the middle of it is
-        put back. Then the workspace is fetched, and the decks that are still this
-        computer's carry on. With `wait` false the fetch and what follows it happen in the
-        background."""
-        ours = self._tidy()
-        if wait or not self.background:
-            self._pick_up(ours)
-            return
-        space = self.workspace
-        self._checking = space is not None and space.address is not None
-        threading.Thread(target=self._pick_up, args=(ours,), daemon=True,
-                         name='resuming').start()
-
     def _tidy(self) -> list[Path]:
         ours = []
         space = self.workspace
@@ -1212,28 +1129,6 @@ class Engine(Jobs, Researching, DeskActions):
         if lock.is_file():
             lock.unlink(missing_ok=True)
 
-    def _pick_up(self, ours: list[Path]) -> None:
-        try:
-            self.fetch()
-        except (WorkspaceError, OSError):
-            pass
-        except Exception as failure:  # the runner keeps serving, and says so
-            self._stalled = STALLED.format(failure=failure)
-        finally:
-            self._checking = False
-        try:
-            self.adopt()
-        except Exception as failure:
-            self._stalled = STALLED.format(failure=failure)
-        for root in ours:
-            try:
-                if self.mine(root):
-                    self.wake(root)
-            except (WorkspaceError, OSError):
-                continue
-            except Exception as failure:
-                self._stalled = STALLED.format(failure=failure)
-
     def wake(self, path) -> None:
         """Have a deck's run look at its record again and carry on if it can."""
         root = self.driven(path)
@@ -1253,16 +1148,6 @@ class Engine(Jobs, Researching, DeskActions):
             run.thread = threading.Thread(target=self._drive, args=(root, run), daemon=True,
                                           name=f'run-{root.name}')
             run.thread.start()
-
-    def _drive(self, root: Path, run: _Run) -> None:
-        while True:
-            self._work(root, run)
-            with self._lock:
-                if run.again and not self._closing:
-                    run.again = False
-                    continue
-                run.thread = None
-                return
 
     def close(self) -> None:
         """End every worker and wait for the runs to notice. Nothing half-made is kept."""
@@ -1596,15 +1481,6 @@ class Engine(Jobs, Researching, DeskActions):
             self._looked = (time.monotonic(), found)
             return found
 
-    def brought_by(self, version: str | None) -> str | None:
-        """The brand skill's name, as it reports it, when its own installer brings this
-        very version of the slides tool, else None: an installer that pins an older one
-        keeps it here."""
-        seen = self._look()
-        if not version or not seen['brand']['found'] or seen.get('brings') != version:
-            return None
-        return seen['brand']['name']
-
     def _with_installer(self, said: str | None, seen: dict) -> str | None:
         """A sentence about a slides tool too old for a deck, saying where it came from
         when the brand skill's own installer brings it."""
@@ -1684,33 +1560,6 @@ class Engine(Jobs, Researching, DeskActions):
         def parts(text: str) -> tuple:
             return tuple(int(part) for part in re.findall(r'\d+', text)[:3])
         return parts(version) < parts(needed)
-
-    def _skill(self, listed: list | None = None):
-        """The brand skill to use: the one the person named at set-up, else the first.
-        `listed` is what `brand_skill.found()` listed just now: the skill is then taken from
-        it, with no folder scanned or question asked again."""
-        named = settings.load().brand_skill
-        if listed is not None and _takes_found(self.brand):
-            return self.brand(runtime=named, found=listed) if named \
-                else self.brand(found=listed)
-        return self.brand(runtime=named) if named else self.brand()
-
-    def brand_skills(self) -> list[dict]:
-        named = settings.load().brand_skill
-        return [{'name': str(entry.get('name') or entry['runtime']),
-                 'path': str(entry['runtime']),
-                 'chosen': str(entry['runtime']) == named if named else number == 0}
-                for number, entry in enumerate(self._look()['skills'])]
-
-    def brands(self) -> list[dict] | None:
-        """The brands the brand skill on this computer has, or None with no brand skill."""
-        brand = self._look()['brand']
-        return list(brand['brands']) if brand['found'] else None
-
-    def saved(self) -> None:
-        """The person saved new settings."""
-        self._slots.renew()
-        self.deck_needs(fresh=True)
 
     def look_again(self) -> dict:
         """Look at this computer afresh, and wake every deck."""
@@ -2652,14 +2501,6 @@ class Engine(Jobs, Researching, DeskActions):
         self.wake(root)
         return self.view(root)
 
-    @staticmethod
-    def _note_view(record: dict) -> dict:
-        """The note waiting for the next step, those that went with a step, and the version
-        a page sends back with the next one."""
-        return {'pending': record.get('pending_note') or None,
-                'used': list(record.get('notes_used') or []),
-                'expected': str(int(record.get('note_version') or 0))}
-
     # --- pictures and the deck itself --------------------------------------------------------
 
     @staticmethod
@@ -2808,62 +2649,6 @@ class Engine(Jobs, Researching, DeskActions):
         self.adopt()
         return {'shared': bool(report['shared']), 'notice': report['notice']}
 
-    def fetch(self) -> dict:
-        """Bring in what teammates have shared, and send nothing."""
-        space = self.workspace
-        if space is None or space.address is None:
-            return {'reached': None, 'received': 0, 'notice': None}
-        report = self._step(space, push=False)
-        self.adopt()
-        return {'reached': bool(report.get('reached')), 'received': report.get('received', 0),
-                'notice': report.get('notice')}
-
-    def share_soon(self) -> None:
-        """Share without making anyone wait for it."""
-        space = self.workspace
-        if space is None or space.address is None:
-            return
-        if defer_share(self):
-            return
-        if not self.background:
-            self.share()
-            return
-        with self._lock:
-            if self._sharing is not None and self._sharing.is_alive():
-                self._share_again = True
-                return
-            self._sharing = threading.Thread(target=self._share_on, daemon=True,
-                                             name='sharing')
-            self._sharing.start()
-
-    def _share_on(self) -> None:
-        while True:
-            try:
-                self.share()
-            except Exception as failure:  # sharing never ends the runner
-                self._unshared = f'The work could not be shared ({failure}). It is kept on ' \
-                                 'this computer.'
-            with self._lock:
-                if self._share_again and not self._closing:
-                    self._share_again = False
-                    continue
-                self._sharing = None
-                return
-
-    def shared(self) -> dict:
-        """Whether everything committed here has been shared, as far as can be told without
-        asking the remote, and why the last try at sharing did not share it."""
-        space = self.workspace
-        if space is None or space.address is None:
-            return {'shared': False, 'notice': None}
-        refs, seen = _refs(space.repo, space.branch), self._ahead
-        if refs is not None and seen is not None and seen[0] == refs:
-            waiting = seen[1]
-        else:
-            waiting = hub.ahead(space.repo, f'refs/remotes/origin/{space.branch}')
-            self._ahead = None if refs is None else (refs, waiting)
-        return {'shared': not waiting, 'notice': self._unshared if waiting else None}
-
     # --- what the page shows -----------------------------------------------------------------
 
     def _state(self, root: Path, record: dict, run: _Run) -> tuple[str, str]:
@@ -2926,22 +2711,6 @@ class Engine(Jobs, Researching, DeskActions):
                 return DESK_WAITING[step.name]
         return f'{step.doing}.'
 
-    def _queue(self, run: _Run) -> dict | None:
-        ahead = self._slots.ahead(run) if run.queued else None
-        return None if ahead is None else {'ahead': ahead}
-
-    def _since_fetch(self, what: str, root: Path, read):
-        kept = self._as_of.get((what, str(root)))
-        if kept is None or kept[0] != self._fetched:
-            kept = self._as_of[(what, str(root))] = (self._fetched, read())
-        return kept[1]
-
-    def _set_aside(self, root: Path) -> list[str]:
-        space = self.workspace
-        if space is None or space.address is None:
-            return []
-        return list(self._since_fetch('kept', root, lambda: gitstate.kept(space, root)))
-
     def _then(self, root: Path, record: dict) -> str:
         """Where a deck stood when it was last shared, said of the past."""
         halted, nxt = record.get('halted'), first(record)
@@ -2988,11 +2757,6 @@ class Engine(Jobs, Researching, DeskActions):
         when = f", on {team.day(last['at'])}" if last['at'] else ''
         return mine, who, 'elsewhere', (THEIRS.format(name=who['name']) + LAST.format(
             when=when, then=last['says'])), last
-
-    def _workers(self, run: _Run) -> list[dict]:
-        with self._lock:
-            live = list(run.workers.items())
-        return activity_log.live(live)
 
     @staticmethod
     def _drafted(root: Path | None) -> bool:
@@ -3853,18 +3617,7 @@ class Engine(Jobs, Researching, DeskActions):
                 'background': self.went_wrong(),
                 'upkeep': self.upkeep.report() if self.upkeep else None}
 
-    def went_wrong(self) -> dict | None:
-        kept = list(self._background.values())
-        return max(kept, key=lambda found: found['at']) if kept else None
-
     # --- a notification when no page is open -------------------------------------------------
-
-    def seen(self) -> None:
-        """A page asked something, so one is open."""
-        self._asked = time.monotonic()
-
-    def page_open(self) -> bool:
-        return self._asked is not None and time.monotonic() - self._asked < PAGE_OPEN
 
     @staticmethod
     def _needs(record: dict) -> str | None:
@@ -3911,15 +3664,6 @@ class Engine(Jobs, Researching, DeskActions):
                 team.keep('notified', current)
         return told
 
-    def serving(self, every: float = FETCH_EVERY, tick: float = TICK) -> None:
-        """While the runner serves: fetch every few minutes, and notify. `close` ends it."""
-        with self._lock:
-            if self._serving is not None and self._serving.is_alive():
-                return
-            self._serving = threading.Thread(target=self._serve, args=(every, tick),
-                                             daemon=True, name='in-step')
-            self._serving.start()
-
     def _serve(self, every: float, tick: float) -> None:
         last = time.monotonic()
         while not self._ending.wait(tick):
@@ -3928,17 +3672,6 @@ class Engine(Jobs, Researching, DeskActions):
                 if not self._kept('fetch', self.fetch):
                     continue
             self._kept('tell', self.tell)
-
-    def _kept(self, job: str, action) -> bool:
-        try:
-            action()
-        except Exception as failure:  # neither ever ends the runner; the next look tries again
-            said = str(failure).strip().rstrip('.') or type(failure).__name__
-            self._background[job] = {'at': home.now(),
-                                     'says': BACKGROUND[job].format(said=said)}
-            return False
-        self._background.pop(job, None)
-        return True
 
     # --- publishing inside the workspace -----------------------------------------------------
 
@@ -4135,19 +3868,6 @@ class Engine(Jobs, Researching, DeskActions):
         return {'deleted': True, 'title': title, 'shared': shared,
                 'notice': None if shared in (None, True) else WAITS}
 
-    @staticmethod
-    def _ended(run: _Run) -> bool:
-        deadline = time.monotonic() + STOP_WAIT
-        while True:
-            thread = run.thread
-            alive = (thread is not None and thread.is_alive()
-                     and thread is not threading.current_thread())
-            if not alive and not run.busy:
-                return True
-            if time.monotonic() >= deadline:
-                return False
-            time.sleep(0.05)
-
     def _let_go(self, root: Path, keep: bool = False) -> None:
         """Forget a deck that is gone. Call it holding `files`."""
         run = self._run(root)
@@ -4280,6 +4000,9 @@ class Engine(Jobs, Researching, DeskActions):
             found.setdefault('cover-sample', []).append(saved_work.needs(root, title, why))
         return saved_work.report(('research-queue', 'cover-sample', 'old-harness-slides', 'gated-flow'),
                                  found, scope=scope, issues=issues)
+
+
+modules.bind(globals(), _shared, methods={'Engine': _shared.METHODS['Engine']})
 
 
 # Which step's worker spoke last before each gate, for what the gate shows it said.

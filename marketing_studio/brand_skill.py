@@ -37,14 +37,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from studio_core import brand_skills
-from studio_core.packaging import stable_place
 
 from .errors import WorkspaceError
 
 VARIABLE = 'BRAND_SKILL_RUNTIME'
 SKILL = 'Harness Brand'
 WHERE = 'https://github.com/dbbaskette/harness-brand-skill'
-NAMED = re.compile(r'^[\w.-]{1,80}$')
 NUMBER = re.compile(r'^\d+\.\d+\.\d+$')
 ASK_SECONDS = 20
 OUTPUT_LIMIT = 4_000_000
@@ -214,23 +212,9 @@ def locations(home=None):
 
 
 def companion(folder: Path, *names):
-    """The skill's command: the script named for it that mentions brands, or None."""
-    try:
-        if not (folder / 'SKILL.md').is_file():
-            return None
-        package = json.loads((folder / 'package.json').read_text(encoding='utf-8')).get('name')
-    except (OSError, ValueError, AttributeError):
-        package = None
-    for name in (package, folder.name, *names):
-        if not isinstance(name, str) or not NAMED.match(name):
-            continue
-        script = folder / 'scripts' / f'{name}.mjs'
-        try:
-            with open(script, encoding='utf-8', errors='replace') as stream:
-                return script if 'brands' in stream.read(200_000) else None
-        except OSError:
-            continue
-    return None
+    """The skill's command: the script named for it that mentions brands, or None
+    (studio_core.brand_skills.companion)."""
+    return brand_skills.companion(folder, *names)
 
 
 def _named(node, script, otherwise):
@@ -245,8 +229,8 @@ def _named(node, script, otherwise):
 
 def _lists(node, script, env):
     try:
-        code, out, _ = run([node, str(script), 'brands', '--json'], env=env, seconds=ASK_SECONDS)
-        listed = json.loads(out) if code == 0 else None
+        listed = brand_skills.ask_brands(
+            lambda argv: run(argv, env=env, seconds=ASK_SECONDS), node, script)
     except (WorkspaceError, ValueError):
         return False
     return isinstance(listed, list) and bool(listed)
@@ -324,13 +308,9 @@ def find(chosen=None, data=None, home=None, which=shutil.which):
 def _find(chosen, data, node, places):
     """Look for the brand skill in use in `places`, the folders that are there."""
     env = environment(data)
-    candidates, seen = [], set()
-    for place in places:
-        folder = stable_place(place)
-        if folder in seen:
-            continue
-        seen.add(folder)
-        hints = [name for name in (place.name, place.parent.name) if name != 'current'] or ['brand']
+    candidates = []
+    for place, folder in brand_skills.candidates(places):
+        hints = brand_skills.hints(place)
         script = companion(folder, *hints)
         if script is not None:
             candidates.append((folder, script, hints[0]))

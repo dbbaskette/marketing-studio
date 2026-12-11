@@ -101,7 +101,8 @@ class LinkTests(unittest.TestCase):
         self.assertEqual(read('app.js').count(SVG), 1)
 
     def test_a_link_out_is_only_a_web_address_the_server_returned(self):
-        script = read('app.js')
+        # app.js and the page half of the shared desk base it is written with.
+        script = read('app.js') + DESK_BASE.read_text(encoding='utf-8')
         # Navigation also opens the fixed local setup page, keeping its token in the
         # fragment, and the Marketing Studio tab that opened this page. That address passes
         # the shell kit's StudioShell.suite, which takes only this host on another port.

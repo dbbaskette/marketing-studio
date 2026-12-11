@@ -31,6 +31,12 @@ class RunnerPage:
                  'reachable': ready.reachable, 'version': ready.version,
                  'problem': ready.problem} for name, ready in zip(names, found)]
 
+    # Each request is answered knowing whether the network bridge carried it
+    # (`studio_core.shared_runner.caller`): a phone may not read this computer's folders.
+    def answer(self, target, headers, method='GET', body=None):
+        with caller.answering(headers):
+            return super(RunnerPage, self).answer(target, headers, method, body)
+
 
 class Studio:
     """The shared methods of the studio's Studio."""
@@ -58,6 +64,14 @@ class Studio:
         self.engine.close()
 
 
-NAMES = ('PNG',)
-METHODS = {'RunnerPage': ('__init__', 'agents'), 'Studio': ('__init__', 'serve', 'leave', 'start',
+def described(found: dict) -> dict:
+    """The set-up as this caller is shown it (`caller.shown`). Through the network bridge it
+    also says `remote`, so the page offers no set-up change a phone would be refused
+    (GitHub issue #539); a caller on this computer gets the set-up exactly as before."""
+    shown = caller.shown(found)
+    return {**shown, 'remote': True} if caller.remote() else shown
+
+
+NAMES = ('PNG', 'described')
+METHODS = {'RunnerPage': ('__init__', 'agents', 'answer'), 'Studio': ('__init__', 'serve', 'leave', 'start',
            'stop')}

@@ -9,7 +9,6 @@ modification time. Installing, removing, updating or relinking a brand skill cha
 these, so it shows at once; anything else shows within KEPT_FOR seconds.
 """
 import copy
-import json
 import os
 import re
 import shutil
@@ -18,10 +17,10 @@ import threading
 import time
 
 from studio_core import brand_skills
-from studio_core.packaging import stable_place
 
 KEPT_FOR = 15     # seconds a listing is used again while nothing it was read from changed
 MOST = 100        # skill folders looked at
+NAMED = re.compile(r'[\w.-]+\Z')   # a name its command may have, of any length
 _KEPT: dict = {}  # what a listing was read from -> (when, the listing)
 _HELD = threading.Lock()
 NO_NODE = 'Node.js is needed to list installed brands. You can keep the saved IDs or leave them blank.'
@@ -92,36 +91,25 @@ def choices(skill=None, home=None, run=subprocess.run, which=shutil.which):
 
 
 def _scan(roots, env, node, run):
-    """Ask each brand skill in `roots` for its brands."""
-    seen, found, problems = set(), [], []
-    for folder in roots[:MOST]:
-        try:
-            seen_as = folder.resolve(strict=True)
-        except (OSError, RuntimeError):
-            continue
-        folder = stable_place(folder)
-        if seen_as in seen or not (folder / 'SKILL.md').is_file():
-            continue
-        seen.add(seen_as)
-        try:
-            package = json.loads((folder / 'package.json').read_text()).get('name')
-        except (OSError, ValueError, AttributeError):
-            package = None
-        for name in dict.fromkeys((package, folder.name)):
-            if not isinstance(name, str) or not re.fullmatch(r'[\w.-]+', name):
-                continue
+    """Ask each brand skill in `roots` for its brands. Each skill is asked once, by the
+    folder it resolves to; a script that is not there, or says nothing of brands, gives way
+    to the next name, and so does one that fails, with what went wrong kept."""
+    def ask(command):
+        done = run(command, capture_output=True, text=True, timeout=10, env=env)
+        if len(done.stdout) > 1_000_000:
+            raise ValueError(brand_skills.UNREADABLE)
+        return done.returncode, done.stdout
+
+    found, problems = [], []
+    for _, folder in brand_skills.candidates(roots[:MOST], by='real',
+                                             wanted=lambda one: (one / 'SKILL.md').is_file()):
+        package = brand_skills.package_name(folder, encoding=None)
+        for name in brand_skills.script_names(package, folder.name, named=NAMED):
             script = folder / 'scripts' / (name + '.mjs')
             try:
-                if not script.is_file():
+                if not script.is_file() or not brand_skills.mentions_brands(script, encoding=None):
                     continue
-                with script.open(errors='replace') as source:
-                    if 'brands' not in source.read(200_000):
-                        continue
-                done = run([node, str(script), 'brands', '--json'], capture_output=True,
-                           text=True, timeout=10, env=env)
-                if done.returncode or len(done.stdout) > 1_000_000:
-                    raise ValueError('The brand command did not return a readable list.')
-                data = json.loads(done.stdout)
+                data = brand_skills.ask_brands(ask, node, script)
                 brands = data.get('brands') if isinstance(data, dict) else data
                 if not isinstance(brands, list):
                     raise ValueError('The brand command did not return a list.')

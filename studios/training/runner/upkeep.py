@@ -133,6 +133,7 @@ COMMANDS = {'command': 'The command that opens Training Studio',
             'helper': "The command the skill runs its helper with"}
 NO_INSTALLER = ('This copy of the runner has no installer beside it, so the skills cannot be '
                 'checked or updated from here. Run the installer again.')
+NO_BRAND_SKILL = 'No brand skill is installed, so no deck is offered.'
 WORKING = ('A training on this computer is working now, and a step in hand keeps using the '
            'skill it started with. Pause it, or wait until it stops for you, then update.')
 NOTHING = 'Every companion skill is already as new as this Training Studio was made with.'
@@ -387,60 +388,6 @@ class Upkeep:
                          'installing the brand skill')
         return self.report()
 
-    def _bring_brand(self, repository: str, target: dict, before: dict | None) -> None:
-        """Fetch main, check it leaves the companions alone, run its own installer,
-        then look again."""
-        tag, commit, version = target['tag'], target['commit'], target['version']
-        holder = Path(tempfile.mkdtemp(prefix='training-studio-brand-'))
-        state, says = 'failed', None
-        try:
-            now = brand_source.head(repository, holder)
-            if now != commit:
-                raise WorkspaceError(f"main now points at {now[:12]}, not the {commit[:12]} you "
-                                     'were shown. Look at it again before you install')
-            folder, _ = brand_source.fetch(repository, commit, holder, self._stop)
-            version = brand_source.version_of(folder)
-            target = {**target, 'version': version}
-            changes = self._would_change(folder)
-            if changes:
-                raise WorkspaceError(f'{changes} Nothing was run')
-            kept = self._companion_links()
-            code, late, said = brand_source.install(folder, self.home, BRAND_SECONDS,
-                                                    self._stop)
-            moved = self._moved(kept, self._companion_links())
-            if late:
-                says = (f'The brand skill {tag} was not installed: its installer did not '
-                        f'finish in {BRAND_SECONDS // 60} minutes, so it was ended.')
-            elif code != 0:
-                says = f'The brand skill {tag} was not installed: {said}.'
-            else:
-                state, says = self._brand_installed(repository, target, before)
-                if state == 'done':
-                    self._remember_brand_install(repository, commit)
-            if moved:
-                state = 'changed'
-                says = (f"{says} Its installer also changed {'; '.join(moved)}. Training "
-                        "Studio's pins are the ones to use: Update the skills puts back any "
-                        'that is now older.')
-        except companion.Stopped:
-            says = BRAND_STOPPED
-        except (WorkspaceError, OSError) as refusal:
-            says = f'The brand skill {tag} was not installed: {str(refusal).rstrip(".")}.'
-        except Exception as failure:  # said on the page; the runner keeps serving
-            says = (f'The brand skill could not be installed ({type(failure).__name__}: '
-                    f'{failure}).')
-        finally:
-            shutil.rmtree(holder, ignore_errors=True)
-        with self._lock:
-            self._brand = {**(self._brand or {}), 'state': state, 'says': says,
-                           'ended': _now(), 'commit': commit[:12], 'version': version}
-        self.check(repair=False)
-        if self.after is not None:
-            try:
-                self.after()
-            except Exception:  # a look that fails is the next look's to say
-                pass
-
     def _would_change(self, folder: Path) -> str | None:
         """What main's installer would change of the companions, said in a sentence;
         None when it would leave them alone. It brings its own copy of each it records,
@@ -486,55 +433,6 @@ class Upkeep:
                     version = None
                 found[str(place)] = (name, os.path.realpath(place), version)
         return found
-
-    def _brand_row(self, found: dict | None, online: dict) -> dict:
-        """The brand skill's row, with what an install would do. It is installed from its
-        repository's main branch: an update is due when main is at another commit than the
-        one installed from here."""
-        repository, target = self._brand_target(online)
-        skill = self._the_brand((found or {}).get('brands') or [])
-        installed = skill and skill.get('version')
-        known = online if online.get('repository') == repository else {}
-        row = {'name': BRAND, 'kind': 'brand', 'installed': installed, 'newest': None,
-               'pinned': None, 'next': None, 'target': None, 'beyond': None,
-               'reports': (f"The brand skill in use is {skill['name']}, at {skill['runtime']}."
-                           if skill else None),
-               'known_at': known.get('known_at'), 'repository': repository,
-               'commit': target and target['commit'][:12]}
-        named = skill['name'] if skill else 'The brand skill'
-        having = f'{named} {installed}' if installed else named
-        if not repository:
-            first = ('No brand skill is installed, so no deck is offered.' if not skill else f'{having} is installed.')
-            return {**row, 'state': 'unknown', 'says': f'{first} Name its repository in '
-                    'Settings to install and update it from here.'}
-        if target is None:
-            return {**row, 'state': 'unknown', 'says': (
-                f'Where the main branch of {repository} is, is not known yet. It is looked '
-                'for once a day, and when the repository is saved in Settings.')}
-        at = target['commit'][:12]
-        if skill is None:
-            return {**row, 'state': 'missing', 'target': 'main', 'says': (
-                'No brand skill is installed, so no deck is offered.' + f' Its main branch, at {at}, can be installed from {repository}.')}
-        here = self._installed_brand_commit(repository)
-        if here == target['commit']:
-            return {**row, 'state': 'current', 'says': f'{having} is installed from main, as it is now.'}
-        if here is not None:
-            return {**row, 'state': 'update', 'target': 'main', 'says': (
-                f'The main branch of {named} has moved on, to {at}, since it was installed '
-                'here.')}
-        return {**row, 'state': 'current', 'target': 'main', 'says': (
-            f'{having} is installed. Its main branch, at {at}, can be installed from here.')}
-
-
-    def _brand_offer(self, row: dict, busy: bool, brand: dict | None) -> dict:
-        """What installing the brand skill would do, for the page's sheet."""
-        return {'offered': bool(row['target'] and row['repository'] and not busy),
-                'action': 'Upgrade' if row['installed'] else 'Install',
-                'repository': row['repository'],
-                'version': row['target'], 'commit': row['commit'],
-                'installed': row['installed'],
-                'state': brand and brand['state'], 'since': brand and brand['since'],
-                'says': brand and brand['says']}
 
     # --- what is said ----------------------------------------------------------------------
 

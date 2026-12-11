@@ -16,7 +16,7 @@ from unittest import mock
 
 import marketing_studio  # noqa: F401  puts the core on the import path
 from studio_core import document_library as library
-from studio_core.document_library import context, store
+from studio_core.document_library import context, disk, store
 
 ROOT = Path(__file__).resolve().parents[1]
 OPERATION = 'a' * 32
@@ -131,7 +131,7 @@ class RecordTests(LibraryCase):
         expected = made.catalog()
         cache = made._state() / 'catalog.json'
         self.assertGreater(cache.stat().st_size, store.RECORD_LIMIT)
-        with mock.patch.object(store, '_atomic', wraps=store._atomic) as write:
+        with mock.patch.object(disk, '_atomic', wraps=disk._atomic) as write:
             self.assertEqual(made.catalog(), expected)
             write.assert_not_called()
             cache.write_bytes(b'broken')
@@ -798,14 +798,14 @@ class DoingEachJobOnceTests(LibraryCase):
     """Counted, never timed: index builds, catalog.json reads, record reads and tidying."""
 
     def catalog_reads(self):
-        real = store._json
+        real = disk._json
         reads = []
 
         def counted(path, *args, **kwargs):
             if Path(path).name == 'catalog.json':
                 reads.append(path)
             return real(path, *args, **kwargs)
-        return mock.patch.object(store, '_json', counted), reads
+        return mock.patch.object(disk, '_json', counted), reads
 
     def test_a_marketing_studio_library_request_indexes_once(self):
         made = self.made()
@@ -951,7 +951,7 @@ class Counted:
 
     def __enter__(self):
         self.listed, self.read, self.written, self.built = [], [], [], []
-        scandir, read, write, entry = os.scandir, store._json, store._atomic, store.Library._entry
+        scandir, read, write, entry = os.scandir, disk._json, disk._atomic, store.Library._entry
 
         def listing(path='.'):
             self.listed.append(Path(path).name)
@@ -969,8 +969,8 @@ class Counted:
             self.built.append(ident)
             return entry(found, ident)
         self.patches = [mock.patch.object(store.os, 'scandir', listing),
-                        mock.patch.object(store, '_json', reading),
-                        mock.patch.object(store, '_atomic', writing),
+                        mock.patch.object(disk, '_json', reading),
+                        mock.patch.object(disk, '_atomic', writing),
                         mock.patch.object(store.Library, '_entry', building)]
         for patch in self.patches:
             patch.start()
@@ -1120,7 +1120,7 @@ class UnchangedLibraryTests(LibraryCase):
     def test_a_change_straight_after_a_reading_that_keeps_size_and_time_is_seen(self):
         # A disk that records a time only every other second, and nothing finer: it could
         # not tell this change from no change, so nothing read of a file this young is kept.
-        real = store._mark
+        real = disk._mark
 
         def coarse(path):
             mark = real(path)
@@ -1128,7 +1128,7 @@ class UnchangedLibraryTests(LibraryCase):
         record = self.folder(self.rows[1]['id']) / 'document.json'
         record.write_text(json.dumps({'schema': 1, 'id': self.rows[1]['id'], 'hidden': False}))
         seen = record.stat()
-        with mock.patch.object(store, '_mark', coarse):
+        with mock.patch.object(disk, '_mark', coarse):
             self.assertEqual(self.everything()['hidden'], 1)
             with open(record, 'r+') as stream:      # in place, and one space longer to be as long
                 stream.write(json.dumps({'schema': 1, 'id': self.rows[1]['id'], 'hidden': True}) + ' ')

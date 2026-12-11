@@ -1,101 +1,32 @@
 """The home API: shared settings, first-run setup, inventory, launch, and the Document
 Library screen (browsing, preview, download, upload, Add existing work to library, and
-Remove from library or Restore; it selects nothing for a project)."""
-import base64
-import binascii
+Remove from library or Restore; it selects nothing for a project).
+
+`Home` is made of parts: the Document Library screen (home_library.py) and the Brands
+section (home_brands.py). The routes and what a phone may do with each are in
+home_routes.py, and every name given here before is still given here."""
 import json
 import threading
 import shutil
 import time
 from contextlib import contextmanager, nullcontext
-from pathlib import Path
 
 from studio_core import preferences as shared_preferences
-from studio_core import brand_catalog, brand_data, graphics, onboarding, research_sites, runtime
+from studio_core import brand_data, graphics, onboarding, runtime
 from studio_core.model_catalog import Catalog
-from studio_core import document_library
-from studio_core.document_library import adopt as library_adopt
 from studio_core.document_library import context as library_context
 
-from . import brand_job, brand_rebrand, brand_skill, brand_store, catalog, server, shared, state, validation, workspaces, work_overview
+from . import catalog, server, shared, state, validation, workspaces, work_overview
 from .errors import WorkspaceError
+from .home_brands import BrandRoutes
+from .home_library import LibraryRoutes
+from .home_routes import (BRAND_ROUTES, CONNECTED_HIDES, FOLDER, FOUND, HIDDEN, KEPT,  # noqa: F401
+                          PHONE, PHONE_HIDES, PREPARED_HIDES, REMOTE_BRANDS, REMOTE_PATHS, SET,
+                          SNAPSHOT_HIDES)
 from .launcher import library_item, with_library
 from .network import VIA_HEADER
 
 
-# The Brands section's routes, each /api/brand-<name>.
-BRAND_ROUTES = ('list', 'start', 'work', 'source', 'keep', 'extract', 'interpret', 'stop', 'part',
-                'save', 'push', 'discard', 'file', 'documents', 'document', 'rebrand', 'rebrand-check',
-                'rebrand-start', 'rebrand-stop', 'rebrand-clear')
-REMOTE_BRANDS = ('Brands are made on the computer Marketing Studio runs on, where the sources, '
-                 'your assistant and Git are. Open Marketing Studio there.')
-REMOTE_PATHS = ('Studio installation folders are folders on the computer Marketing Studio runs on, '
-                'so they are set only on that computer. Put them back as they were to save your '
-                'other changes here.')
-# What a phone on the private link may do with each route (GitHub issue #539): it cannot set
-# or ask about a folder on this computer, and may give a repository web address. A route added
-# without a decision here fails tests/test_home_phone.py.
-HIDDEN = onboarding.HIDDEN
-PHONE = {
-    '/api/home': 'Allowed: the home snapshot (the private link itself left out).' + HIDDEN,
-    '/api/computer': 'Allowed: a look at this computer’s tools; it takes no folder.' + HIDDEN,
-    '/api/models': 'Allowed: an assistant’s models, read or looked up again; no folder.',
-    '/api/shared': 'Allowed, except a change to a setting holding a folder (onboarding.for_phone).' + HIDDEN,
-    '/api/setup': 'Allowed: finishes setup with the saved settings; it takes no folder.' + HIDDEN,
-    '/api/open': 'Allowed: opens a studio, and gives a phone its bridge link.',
-    '/api/connect': 'Allowed: joins a studio to the saved storage; it takes only a studio.' + HIDDEN,
-    '/api/paths': 'Refused when an installation folder changes; the saved folders sent again pass.' + HIDDEN,
-    '/api/graphics': 'Allowed: models listed; a key is refused (graphics.act).',
-    '/api/brands': 'Names and states only; a skill folder is refused unread (brand_catalog.listed).',
-    '/api/brands-repository': 'Allowed: the saved setting is got, answered without folders (brand_data.got).',
-    '/api/research-site': 'Allowed: a web address is checked; no folder.',
-    **{route: 'Allowed: the Document Library’s documents; the caller names and sets no folder.'
-       + (HIDDEN if route in ('/api/library', '/api/library-upload', '/api/library-existing',
-                              '/api/library-adopt') else '')
-       for route in (*library_context.ROUTES, '/api/library-upload', '/api/library-download',
-                     '/api/library-existing', '/api/library-adopt', '/api/library-hide')},
-    **{f'/api/brand-{name}': 'Refused: Brands is used on the computer (REMOTE_BRANDS).'
-       for name in BRAND_ROUTES},
-}
-# Where each route's answer holds a folder on this computer (a list's items as [], any one
-# studio as *), and what a phone is given in its place (onboarding.phone_answer). A phone is
-# shown none of them (GitHub issue #552, the owner's decision); a caller on this computer is
-# answered as before. tests/test_home_phone.py walks every route, in each state that can name
-# a folder, and keeps this list complete and true: a folder anywhere else in an answer to a
-# phone fails there. A repository is hidden when the computer saved it as a folder, or as an
-# address of this computer; an https or ssh address of another computer stays shown.
-SET, FOLDER = onboarding.SET_THERE, onboarding.FOLDER_THERE
-FOUND = 'Found on the computer'      # where Git or another tool was found
-KEPT = 'its folder'                  # the page says: Kept in … on this computer.
-SNAPSHOT_HIDES = {
-    **onboarding.SHARED_FOLDERS,                    # the saved settings, as the form fills them
-    'setup.paths.*': SET,                           # the studio installation folders saved here
-    'studios[].path': FOLDER, 'studios[].configured_path': SET,   # each one, found and saved
-    'studios[].workspace.workspace.root': FOLDER, 'studios[].workspace.workspace.repository': FOLDER,
-    'studios[].workspace.to.root': FOLDER, 'studios[].workspace.to.repository': FOLDER,   # where it would join
-    'studios[].workspace.summary': FOLDER, 'studios[].workspace.detail': FOLDER,   # the sentences that name them
-    'computer.items[].detail': FOUND}
-# Preparing the studios (a storage change, or setup with prepare), each studio's report.
-PREPARED_HIDES = {
-    'prepared.*.workspace.root': FOLDER, 'prepared.*.workspace.repository': FOLDER,
-    'prepared.*.connect.from.root': FOLDER, 'prepared.*.connect.from.repository': FOLDER,
-    'prepared.*.connect.to.root': FOLDER, 'prepared.*.connect.to.repository': FOLDER}
-# Connecting a studio, its report: where its work was, and where it is now.
-CONNECTED_HIDES = {
-    'connected.workspace.root': FOLDER, 'connected.workspace.repository': FOLDER,
-    'connected.from.root': FOLDER, 'connected.from.repository': FOLDER,
-    'connected.to.root': FOLDER, 'connected.to.repository': FOLDER}
-PHONE_HIDES = {
-    '/api/home': SNAPSHOT_HIDES, '/api/paths': SNAPSHOT_HIDES,
-    '/api/shared': {**SNAPSHOT_HIDES, **PREPARED_HIDES}, '/api/setup': {**SNAPSHOT_HIDES, **PREPARED_HIDES},
-    '/api/connect': {**SNAPSHOT_HIDES, **CONNECTED_HIDES},
-    '/api/computer': {'computer.items[].detail': FOUND},
-    '/api/library': {'location': KEPT},              # the Document Library's folder
-    '/api/library-upload': {'location': KEPT},
-    '/api/library-adopt': {'location': KEPT},
-    # Each studio's remembered workspace, and the sentence saying one is not there now.
-    '/api/library-existing': {'workspaces[].shown': FOLDER, 'workspaces[].summary': FOLDER},
-}
 CHANGED_WHILE_PREPARING = ('The settings changed while the studios were being prepared, so that '
                            'result was not kept. Review the settings shown now and save again.')
 
@@ -110,7 +41,7 @@ def released(lock):
         lock.acquire()
 
 
-class Home(server.Page):
+class Home(LibraryRoutes, BrandRoutes, server.Page):
     reads = ('/api/home', '/api/computer', '/api/models')
     writes = ('/api/shared', '/api/setup', '/api/open', '/api/connect', '/api/computer', '/api/paths', '/api/models', '/api/graphics', '/api/brands', '/api/brands-repository', '/api/research-site',
               *library_context.ROUTES, '/api/library-upload', '/api/library-download',
@@ -276,156 +207,6 @@ class Home(server.Page):
             return self.BRAND_UPLOAD_LIMIT
         return super().body_limit(target, headers)
 
-    def library(self, path, sent):
-        """The Document Library screen: what every studio page answers, and here also an
-        upload, a download, and Remove from library or Restore. Nothing selects context for
-        a project, and no studio's workspace is read or changed by a removal."""
-        try:
-            if path in library_context.ROUTES:
-                return library_context.answer(path, sent, 'marketing')
-            if path in self.EXISTING:
-                # Only the workspace each studio remembers in its own records is read: no
-                # folder is searched, and no studio is started or set up.
-                known = {identifier: workspaces.remembered(identifier)
-                         for identifier in catalog.STUDIOS}
-                if path == '/api/library-existing':
-                    return library_adopt.preview(known)
-                # One at a time, with the other changes made here: the preview is checked
-                # again, and the library made the first time, under no lock of the library's.
-                with self.changes:
-                    return library_adopt.confirm(known, sent.get('signature'))
-            if path == self.HIDE:
-                # Hides the document from browsing and Add from library, or shows it again.
-                # No revision is deleted; projects that pinned it keep their own copies.
-                found = document_library.opened()
-                if found is None:
-                    raise document_library.LibraryError(library_context.NOT_MADE)
-                # The library takes its own lock for the whole change, so Home is not held up.
-                return {'document': found.hide(sent.get('id'), sent.get('hidden'))}
-            if path == '/api/library-download':
-                found = document_library.opened()
-                if found is None:
-                    raise document_library.LibraryError(library_context.NOT_MADE)
-                revision = sent.get('revision')
-                name, media, data = found.download(sent.get('id'), revision, sent.get('format'))
-                return {'name': name, 'media': media, 'content': base64.b64encode(data).decode('ascii')}
-            content = sent.get('content')
-            try:
-                if not isinstance(content, str) or not content:
-                    raise ValueError
-                data = base64.b64decode(content, validate=True)
-            except (binascii.Error, ValueError):
-                raise WorkspaceError('The file did not arrive whole. Choose it again.')
-            # Making the library the first time (its folder, and its place in the shared
-            # settings) is under no lock of the library's own, so it stays one at a time here.
-            # Keeping the file is under the library's lock, and Home answers meanwhile.
-            with self.changes:
-                made = document_library.opened(create=True)   # an upload is an explicit use
-            row = made.add_upload(sent.get('name'), data, title=sent.get('title') or None,
-                                  operation=sent.get('operation'), studio='marketing')
-            return {'document': row, 'location': document_library.location()['shown']}
-        except document_library.LibraryError as error:
-            raise WorkspaceError(str(error)) from error
-
-    def brands(self, path, sent):
-        """The Brands section: a front for Harness Brand's pack commands and the person's
-        assistant, on working copies kept outside the brands folder until Save."""
-        if getattr(self.caller, 'remote', False):
-            raise WorkspaceError(REMOTE_BRANDS)
-        name = path.removeprefix('/api/brand-')
-        key = sent.get('key')
-        if name == 'work':
-            return server.as_json(200, brand_store.view(key))
-        if name == 'file':
-            media, data = brand_store.file(key, sent.get('path'))
-            return 200, media, data
-        if name == 'stop':
-            brand_store.stop(key)
-            return server.as_json(200, brand_store.view(key))
-        if name == 'discard':
-            brand_store.discard(key)
-            return server.as_json(200, {'discarded': key})
-        if name == 'source':
-            added = brand_store.add_source(key, sent.get('name'),
-                                           brand_store.decode(sent.get('content')))
-            return server.as_json(200, {**added, 'work': brand_store.view(key)})
-        if name == 'keep':
-            kept = brand_store.keep_source(key, sent.get('name'), sent.get('which'))
-            return server.as_json(200, {**kept, 'work': brand_store.view(key)})
-        if name == 'part':
-            if sent.get('action') == 'accept':
-                brand_store.accept(key, sent.get('part'))
-            elif sent.get('action') == 'edit':
-                brand_store.edit(key, sent.get('part'), sent.get('content'))
-            else:
-                raise WorkspaceError('Accept the part, or save your edit of it.')
-            return server.as_json(200, brand_store.view(key))
-        # Rebrand a Google file: one job at a time, read again by a reloaded page.
-        if name == 'rebrand-stop':
-            brand_rebrand.stop()
-            return server.as_json(200, brand_rebrand.view())
-        if name == 'rebrand-clear':
-            brand_rebrand.clear()
-            return server.as_json(200, brand_rebrand.view())
-        values, problem = shared.read()
-        if problem:
-            raise WorkspaceError(problem)
-        try:
-            place = brand_store.storage(values)
-        except WorkspaceError as failure:
-            if name == 'list':
-                return server.as_json(200, {'unavailable': str(failure), 'where': 'Shared settings, Brand'})
-            raise
-        if name == 'rebrand':
-            return server.as_json(200, brand_rebrand.view(place))
-        if name == 'push':
-            if sent.get('confirm') is not True:
-                raise WorkspaceError('Say yes to the push first.')
-            return server.as_json(200, brand_store.push(place, sent.get('expected')))
-        brand = values.get('brand') if isinstance(values.get('brand'), dict) else {}
-        chosen = brand.get('skill') if isinstance(brand.get('skill'), str) and brand.get('skill') else None
-        try:
-            found = brand_skill.find(chosen, place.folder)
-        except WorkspaceError as failure:
-            if name == 'list':
-                return server.as_json(200, {'unavailable': str(failure), 'where': place.where})
-            raise
-        if name == 'list':
-            return server.as_json(200, {**brand_store.listing(found, place), 'rebrand': brand_rebrand.view(place)})
-        if name == 'rebrand-check':
-            return server.as_json(200, brand_rebrand.check(found, place, sent.get('source'), sent.get('brand')))
-        if name == 'rebrand-start':
-            if sent.get('confirm') is not True:
-                raise WorkspaceError('Say yes to making the copy first.')
-            return server.as_json(200, brand_rebrand.start(found, place, sent.get('source'), sent.get('brand'),
-                                                           sent.get('review') is True, brand_job.choice(values)[0]))
-        if name == 'documents':
-            return server.as_json(200, brand_store.documents(found, place, sent.get('id')))
-        if name == 'document':
-            _, media, data = brand_store.document_file(found, place, sent.get('id'), sent.get('template'))
-            return 200, media, data
-        if name == 'start':
-            work = brand_store.start(place, sent.get('kind'), sent.get('id'), sent.get('name'),
-                                     sent.get('libraryKind'), sent.get('update') is True)
-            return server.as_json(200, brand_store.view(work['key']))
-        if name == 'extract':
-            work = brand_store.record(key)
-            if work['kind'] == 'library':
-                job = brand_store.extract_library(found, key)
-            else:
-                templates, icons = sent.get('templates') or [], sent.get('icons') or []
-                if not isinstance(templates, list) or not isinstance(icons, list):
-                    raise WorkspaceError('Choose the templates and icon libraries from this page.')
-                job = brand_store.extract_brand(found, key, sent.get('tokens'), templates, icons)
-            brand_store.begin(key, 'extract', job)
-            return server.as_json(200, brand_store.view(key))
-        if name == 'interpret':
-            job = brand_job.interpret(found, key, values, sent.get('part'), sent.get('note'))
-            brand_store.begin(key, 'interpret', job, sent.get('part'))
-            return server.as_json(200, brand_store.view(key))
-        if name == 'save':
-            return server.as_json(200, brand_store.save(found, place, key))
-        raise WorkspaceError('That is not something Brands does.')
 
     def write(self, path, sent):
         if path.startswith('/api/brand-'):
@@ -433,54 +214,12 @@ class Home(server.Page):
         if path in library_context.ROUTES or path in (self.UPLOAD, self.HIDE, '/api/library-download',
                                                       *self.EXISTING):
             return server.as_json(200, self.library(path, sent))
-        if path == '/api/research-site':
-            # One site checked as a save would check it; nothing is saved.
-            try:
-                return server.as_json(200, {'site': research_sites.site(sent.get('site'))})
-            except ValueError as error:
-                raise WorkspaceError(str(error)) from error
-        if path == '/api/brands-repository':
-            # Only the saved setting is fetched, so a form never fetches an address it did not save.
-            values, problem = shared.read()
-            if problem:
-                raise WorkspaceError(problem)
-            try:
-                # A phone is told what was got, without the folders on this computer.
-                return server.as_json(200, brand_data.got((values.get('brand') or {}).get('brands'),
-                                                          remote=getattr(self.caller, 'remote', False)))
-            except ValueError as error:
-                raise WorkspaceError(str(error)) from error
-        if path == '/api/brands':
-            remote = getattr(self.caller, 'remote', False)
-            skill = sent.get('skill')
-            # A phone's skill folder is refused unread by the lookup below, whatever it says.
-            if not remote and skill is not None and (not isinstance(skill, str) or len(skill) > 2000
-                                                     or not Path(skill).expanduser().is_absolute()):
-                raise WorkspaceError('Choose an absolute installed brand skill folder, or leave it blank.')
-            # The installed brands, and what the saved brands folder holds: the Brand card
-            # in Shared settings asks for both when it is shown and after a save.
-            # A failure of either lookup leaves the other standing. A phone, through the
-            # network bridge, is told names, states and counts, not this computer's folders.
-            values, problem = shared.read()
-            brand = {} if problem else (values.get('brand') or {})
-            store = brand_data.lookup(brand.get('brands'), remote=remote)
-            # A phone may look up the saved installed skill folder, exactly as saved or as
-            # the placeholder it was shown for it.
-            if remote:
-                skill = onboarding.skill_from_phone(skill, brand.get('skill'))
-            return server.as_json(200, {**brand_catalog.listed(skill, remote=remote, saved=brand.get('skill')),
-                                        'store': store})
-        if path == '/api/graphics':
-            try:
-                return server.as_json(200, graphics.act(
-                    sent, remote=getattr(self.caller, 'remote', False)))
-            except ValueError as error:
-                raise WorkspaceError(str(error)) from error
-        if path == '/api/models':
-            try:
-                return server.as_json(200, self.models.get(sent.get('agent'), refresh=True))
-            except ValueError as error:
-                raise WorkspaceError(str(error)) from error
+        if path.removeprefix('/api/') in onboarding.SETTINGS_ROUTES:
+            # Answered as a studio's setup page answers them (onboarding.settings_answer), with
+            # this page's refusal. The shared settings are read through `shared`, as elsewhere here.
+            return server.as_json(200, onboarding.settings_answer(
+                path.removeprefix('/api/'), sent, read=shared.read, models=self.models,
+                remote=getattr(self.caller, 'remote', False), refusal=WorkspaceError))
         if path == '/api/computer':
             # Check computer, pressed by the person: looked at now, not answered from the last look.
             return server.as_json(200, {'computer': self.computer(True, fresh=True)})

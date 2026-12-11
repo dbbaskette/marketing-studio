@@ -41,7 +41,7 @@ imports the shared file plainly first.
 
 WHOLE = ('brand_source', 'companion', 'research', 'agents', 'brand', 'team', 'gitstate',
          'documents')
-PARTS = ('page', 'settings', 'setup', 'slides', 'upkeep', 'worker_tools', 'studio',
+PARTS = ('page', 'settings', 'setup', 'slides', 'upkeep', 'worker_tools', 'studio', 'engine',
          'desk_chat', 'desk_migration')
 
 

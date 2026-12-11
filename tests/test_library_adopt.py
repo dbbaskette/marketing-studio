@@ -15,7 +15,7 @@ from unittest import mock
 
 import marketing_studio  # noqa: F401  puts the core on the import path
 from studio_core import document_library as library
-from studio_core.document_library import adopt, store
+from studio_core.document_library import adopt, disk, store
 
 
 def sha(data):
@@ -307,7 +307,7 @@ class ConfirmTests(AdoptCase):
             found = adopt.preview(self.known)
         self.assertEqual((index.call_count, found['adding']), (1, 17))
         written, built = [], []
-        write, entry = store._atomic, store.Library._entry
+        write, entry = disk._atomic, store.Library._entry
 
         def writing(path, data):
             written.append(Path(path).name)
@@ -316,7 +316,7 @@ class ConfirmTests(AdoptCase):
         def building(held, ident):
             built.append(ident)
             return entry(held, ident)
-        with mock.patch.object(store, '_atomic', writing), \
+        with mock.patch.object(disk, '_atomic', writing), \
                 mock.patch.object(store.Library, '_entry', building):
             done = adopt.confirm(self.known, found['signature'])
             self.assertEqual((done['added'], done['revised'], done['unchanged'], done['failed']),

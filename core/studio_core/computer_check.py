@@ -14,13 +14,13 @@ place, so `computer` is the one module object every caller and every test patch 
 from __future__ import annotations
 
 import re
-import socket
 import ssl
 import subprocess
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 
+from studio_core import reachability
 from studio_core.modules import fresh_module
 
 TIMEOUT = 8  # seconds any one command or connection may take
@@ -66,19 +66,19 @@ def reach(host: str) -> str | None:
     """Open a TLS connection to a service and close it. None if it opened, else why not.
 
     Nothing is sent: the handshake alone shows whether this network lets the service through,
-    and whether something on the way is answering in its place.
+    and whether something on the way is answering in its place. It goes through this
+    computer's proxy when it has one, and the whole look keeps to TIMEOUT seconds
+    (studio_core.reachability.failure).
     """
-    try:
-        with socket.create_connection((host, 443), timeout=TIMEOUT) as plain:
-            with ssl.create_default_context().wrap_socket(plain, server_hostname=host):
-                return None
-    except ssl.SSLCertVerificationError:
+    failure = reachability.failure(host, TIMEOUT)
+    if failure is None:
+        return None
+    if isinstance(failure, ssl.SSLCertVerificationError):
         return ('something on this network answers in its place, so the connection cannot '
                 'be trusted')
-    except TimeoutError:
+    if isinstance(failure, TimeoutError):
         return 'it did not answer in time'
-    except OSError as failure:
-        return f'the connection failed ({type(failure).__name__})'
+    return f'the connection failed ({type(failure).__name__})'
 
 
 def version(output: str) -> str:

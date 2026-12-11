@@ -1,9 +1,12 @@
 """The parts of the runner's `worker_tools` both deck studios share. A studio binds them
 into its own module with `studio_core.modules.bind`; they read that module's names.
 
-The tools a worker calls stay in each studio: `tool` wraps each in a closure that bind
-cannot rebuild, and so does `turn`, a context manager. So do the constants that hold
-a module's functions (VALIDATORS, TOOLS), `Shown.__new__` and `command`, which starts
+`tool` wraps a method in a closure that bind cannot rebuild, and `contextmanager` does the
+same to `turn`. So the tools both studios give are kept here undecorated, listed in
+TOOL_METHODS: the studio binds them into its WorkerTools and wraps each with its own `tool`.
+`_turn` is the generator the studio's `turn` makes a context manager of. The tools that
+differ between the studios stay in each, and so do the constants that hold a module's
+functions (VALIDATORS, TOOLS). `command` reads the studio module's `__file__`, so it starts
 the studio's own file.
 """
 from __future__ import annotations
@@ -148,6 +151,15 @@ def decode(data: bytes, content_type: str) -> str:
         return data.decode(name, 'replace')
     except LookupError:
         return data.decode('utf-8', 'replace')
+
+
+class _Page(source_documents.PageText):
+    """The readable text of a web page, and its title, read by the shared HTML reader
+    with a line break at the start and end of each of these blocks."""
+    SKIP = {'script', 'style', 'noscript', 'svg', 'head', 'template'}
+    BREAK = {'p', 'div', 'br', 'li', 'tr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'section',
+             'article', 'pre', 'table', 'blockquote', 'dt', 'dd'}
+    HIDDEN, OPENS, CLOSES = SKIP, BREAK, BREAK
 
 
 def page_text(data: bytes, content_type: str) -> tuple[str, str]:
@@ -327,6 +339,43 @@ def one_at_a_time(lock: Path, wait: float = RENDER_WAIT):
     return turn(lock, 1, wait)
 
 
+def _turn(lock: Path, slots: int = 1, wait: float = RENDER_WAIT):
+    """The steps of the studio's `turn`, which makes them a context manager: hold one of a
+    computer's `slots` turns at the renderer: the file `lock` for the first, and `lock.1`,
+    `lock.2`... beside it for the others, the first free taken. Whoever else wants one waits
+    here, in this process or another. A turn left behind by a process that has ended is
+    taken."""
+    lock, until = Path(lock), time.monotonic() + wait
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    names = [lock, *(lock.with_name(f'{lock.name}.{number}') for number in range(1, slots))]
+    taken = None
+    while taken is None:
+        for name in names:
+            try:
+                handle = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                try:
+                    holder = name.read_text(encoding='utf-8').strip()
+                except OSError:
+                    continue  # let go of between the two looks
+                if holder.isdigit() and not home.alive(int(holder)):
+                    name.unlink(missing_ok=True)
+                continue
+            os.write(handle, f'{os.getpid()}'.encode())
+            os.close(handle)
+            taken = name
+            break
+        else:
+            if time.monotonic() > until:
+                raise Refusal('Another preview has been rendering for a long time, so this '
+                              'one was not taken. Try it again.')
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        taken.unlink(missing_ok=True)
+
+
 def turn_file(how: dict, slides) -> Path:
     """The file a render's turns are taken from: `how['lock']` for LibreOffice and an unpooled
     Drive, and one beside it for the Google preview pool, so that neither waits on the
@@ -411,6 +460,13 @@ def _job(folder: Path) -> dict:
         raise WorkspaceError(f'{folder} is not a job folder this version can use. Set one up '
                              'with prepare first.')
     return job
+
+
+def command(folder: Path) -> list[str]:
+    """The command that starts the tools server for one job. It runs apart from whatever
+    Python settings the agent's environment carries."""
+    return [sys.executable, '-I', str(Path(__file__).resolve()), '--job',
+            str(Path(folder).resolve())]
 
 
 def tool(method):
@@ -542,6 +598,15 @@ class _NoRedirect:
 
     def redirect_request(self, *args, **kwargs):
         return None
+
+
+class Shown(tuple):
+    """The shared methods of the studio's Shown."""
+
+    def __new__(cls, ok: bool, text: str, pictures=()):
+        made = super(Shown, cls).__new__(cls, (ok, text))
+        made.pictures = tuple(Path(picture) for picture in pictures)
+        return made
 
 
 class WorkerTools:
@@ -855,6 +920,118 @@ class WorkerTools:
             placed['source_id'] = entry['supplied']
         return placed
 
+    # --- the tools both studios give, each wrapped by the studio with `tool` ---
+
+    def list_inputs(self):
+        """What the job was given to read."""
+        lines = []
+        for entry in self.job['inputs']:
+            count = len(parts(self._input(entry)))
+            lines.append(f"- {entry['name']}: {entry['chars']:,} characters"
+                         + (f', in {count} parts' if count > 1 else ''))
+        saved = [f"- {entry['id']}: \"{entry['title']}\", {entry['chars']:,} characters; capture: {entry['file']}; origin: {entry['url']}"
+                 + self._original_named(entry) for entry in self._index()]
+        if not lines and not saved:
+            return True, 'This job has no inputs. Everything you need is in your task.'
+        text = 'Inputs, read with read_input:\n' + '\n'.join(lines) if lines else ''
+        if saved:
+            text += ('\n\n' if text else '') + ('Saved sources, read with read_source and '
+                                               'search_source:\n' + '\n'.join(saved))
+        return True, text
+
+    def read_input(self, name, part=1):
+        """One input, or one part of a long one."""
+        wanted = str(name).strip()
+        entry = next((item for item in self.job['inputs'] if item['name'] == wanted), None)
+        if entry is None:
+            known = ', '.join(item['name'] for item in self.job['inputs']) or 'none'
+            raise Refusal(f'There is no input called "{wanted}". This job\'s inputs: '
+                          f'{known}.')
+        pieces, number = parts(self._input(entry)), whole(part, 'part')
+        if not 1 <= number <= len(pieces):
+            raise Refusal(f'"{wanted}" has {len(pieces)} part(s); there is no part '
+                          f'{number}.')
+        if len(pieces) == 1:
+            return True, pieces[0]
+        rest = (f'; ask for part {number + 1} for more' if number < len(pieces)
+                else '; this is the last part')
+        return True, f'[{wanted}: part {number} of {len(pieces)}{rest}]\n\n{pieces[number - 1]}'
+
+    def submit_review(self, text):
+        """The worker's own notes on its draft, shown at the gate as its judgment."""
+        if not self.job['artifacts']:
+            raise Refusal('This job has no draft, so there is nothing to write notes on.')
+        if not home.read_json(self.folder / 'accepted' / 'artifacts.json', {}):
+            raise Refusal('Hand the draft back first. Write your notes once it has been '
+                          'accepted.')
+        if not isinstance(text, str) or not text.strip():
+            raise Refusal('Your notes are empty.')
+        if len(text) > NOTES:
+            raise Refusal(f'Your notes are {len(text):,} characters. Keep them under '
+                          f'{NOTES:,}.')
+        _write(self.folder / 'accepted' / 'review.md', text.strip() + '\n')
+        return True, ('Your notes were kept. The person who reviews the draft will see them '
+                      'as your judgment.')
+
+    def read_source(self, source_id, offset=0, length=WINDOW, original=False):
+        """Part of a saved source, from a character offset. With `original`, part of the
+        document it was taken from, after a line that names that file."""
+        said = ''
+        if flag(original):
+            entry, text = self._original(source_id)
+            said, _, text = text.partition('\n\n')
+            said += '\n'
+        else:
+            entry, text = self._source(source_id)
+        what = entry['id'] + (' original' if said else '')
+        start = max(0, whole(offset, 'offset'))
+        size = min(max(1, whole(length, 'length')), WINDOW)
+        if start >= len(text):
+            raise Refusal(f"{what} has {len(text):,} characters; there is nothing "
+                          f'at {start:,}.')
+        end = min(len(text), start + size)
+        return True, (f"{said}[{what}: characters {start:,} to {end:,} of {len(text):,}]"
+                      f'\n\n{text[start:end]}')
+
+    def search_source(self, source_id, query, original=False):
+        """Where a word or phrase appears in a saved source, or with `original` in the
+        document it was taken from."""
+        if flag(original):
+            entry, text = self._original(source_id)
+            text = text.partition('\n\n')[2]
+        else:
+            entry, text = self._source(source_id)
+        wanted = ' '.join(str(query).lower().split())
+        if not wanted:
+            raise Refusal('Say what to look for.')
+        found, low, start = [], text.lower(), 0
+        while len(found) < 8:
+            at = low.find(wanted, start)
+            if at < 0:
+                break
+            found.append(f'[offset {at}] …{text[max(0, at - 250):at + 450]}…')
+            start = at + len(wanted)
+        if not found:
+            return True, f"No match in {entry['id']}. Try fewer or different words."
+        return True, '\n\n'.join(found)
+
+    def ask_person(self, question):
+        """End the job with a question for the person."""
+        if not self.job['ask']:
+            raise Refusal('Nobody can answer questions in this job. Do what you can, and '
+                          'say what is missing when you hand back.')
+        if not isinstance(question, str) or not question.strip():
+            raise Refusal('The question is empty.')
+        if len(question) > QUESTION:
+            raise Refusal(f'The question is {len(question):,} characters. Ask one thing, in '
+                          f'under {QUESTION:,}.')
+        home.write_json(self.folder / 'accepted' / 'question.json',
+                        {'question': question.strip(), 'at': home.now()})
+        home.write_json(self.folder / 'state.json', {**self._state(), 'ended': 'question'})
+        return True, ('Your question was recorded, and this job is over. Stop now and call '
+                      'no other tool. The answer will be there when the work is started '
+                      'again.')
+
 
 NAMES = ('SCHEMA', 'PART', 'WINDOW', 'MAX_BYTES', 'MAX_SOURCES', 'MAX_HOPS', 'TIMEOUT',
          'SUBMISSIONS', 'QUOTE', 'SUMMARY', 'NOTES', 'QUESTION', 'PLAN_MOST', 'PASSAGES',
@@ -865,9 +1042,15 @@ NAMES = ('SCHEMA', 'PART', 'WINDOW', 'MAX_BYTES', 'MAX_SOURCES', 'MAX_HOPS', 'TI
          'resolve', '_pinned', 'fetch_once', 'unpacked', '_question', 'held', 'as_json', 'said_no',
          '_draft', 'DRAWN', 'EXTENSIONS', 'picture', 'one_at_a_time', 'turn_file', 'slots',
          'pictures', 'the_slides', 'the_brand', '_write', '_offered', '_job', 'tool', '_described',
-         'TEXT', 'NUMBER', 'FLAG', 'EMPTY', 'shown', 'answer', 'serve', 'main', 'check_plan')
+         'TEXT', 'NUMBER', 'FLAG', 'EMPTY', 'shown', 'answer', 'serve', 'main', 'check_plan',
+         '_Page', '_turn', 'command')
 METHODS = {'_NoRedirect': ('redirect_request',), 'WorkerTools': ('__init__', 'slides', 'brand', '_state',
            '_count', '_allowed', '_log', '_index', '_source', '_original_path', '_original',
            '_file_text', '_refused', 'call', '_original_named', '_input', '_hand_in', '_spec',
            '_tried', '_digest', '_review', '_shown', '_ask', '_keep', '_pdf', '_passages',
-           '_placed')}
+           '_placed'),
+           'Shown': ('__new__',)}
+# Worker tools: bound into the studio's WorkerTools with the rest of its methods, then each
+# wrapped there by the studio's `tool`, as its own tools are.
+TOOL_METHODS = ('list_inputs', 'read_input', 'submit_review', 'read_source', 'search_source',
+                'ask_person')

@@ -1,5 +1,6 @@
 """Explicit installed-brand discovery uses disposable homes and stub commands."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -173,3 +174,82 @@ class OneDiscoveryTests(unittest.TestCase):
     def test_a_conflict_on_the_brands_repository_names_it_as_the_form_does(self):
         from studio_core import preferences
         self.assertEqual(preferences.label(('brand', 'brands')), 'Brands repository')
+
+
+class SharedCommandFinderTests(unittest.TestCase):
+    """Marketing Studio's brand_skill, the shared runner's brand and the catalog find a
+    skill's command with one finder (studio_core.brand_skills), each keeping its own way
+    where they differ. Disposable folders; nothing is run."""
+
+    def setUp(self):
+        from studio_core import brand_skills
+        self.skills = brand_skills
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+
+    def skill(self, name, package=None, scripts=None):
+        folder = self.root / name
+        (folder / 'scripts').mkdir(parents=True)
+        (folder / 'SKILL.md').write_text('Synthetic skill')
+        if package:
+            (folder / 'package.json').write_text(json.dumps({'name': package}))
+        for script, text in (scripts or {}).items():
+            (folder / 'scripts' / f'{script}.mjs').write_text(text)
+        return folder
+
+    def test_names_are_the_package_s_the_folder_s_then_the_hints_each_once(self):
+        folder = self.skill('folder-name', 'package-name', {'hinted': '// brands'})
+        self.assertEqual(self.skills.companion(folder, 'folder-name', 'hinted'),
+                         folder / 'scripts/hinted.mjs')
+        self.assertIsNone(self.skills.companion(folder))
+        self.assertEqual(self.skills.script_names('a', None, 'a', 'b c', 'x' * 81, 'b'), ['a', 'b'])
+        self.assertEqual(self.skills.script_names('x' * 81, named=brand_catalog.NAMED), ['x' * 81])
+        self.assertEqual(self.skills.script_names('a\n', named=brand_catalog.NAMED), [])
+
+    def test_the_first_script_that_says_nothing_of_brands_ends_the_look_but_not_the_catalog_s(self):
+        folder = self.skill('folder-name', 'package-name', {'package-name': '// nothing here',
+                                                            'folder-name': '// brands'})
+        self.assertIsNone(self.skills.companion(folder))
+
+        def listed(command, **kwargs):
+            return subprocess.CompletedProcess(command, 0, '[]', '')
+
+        found = brand_catalog._scan([folder], {}, '/synthetic/node', listed)
+        self.assertEqual([(skill['name'], skill['path']) for skill in found['skills']],
+                         [('folder-name', str(folder))])
+
+    @unittest.skipIf(hasattr(os, 'geteuid') and os.geteuid() == 0, 'root reads every file')
+    def test_a_package_this_program_may_not_read_is_no_skill_only_when_asked(self):
+        folder = self.skill('folder-name', 'package-name', {'folder-name': '// brands'})
+        (folder / 'package.json').chmod(0)
+        self.addCleanup((folder / 'package.json').chmod, 0o600)
+        self.assertEqual(self.skills.companion(folder), folder / 'scripts/folder-name.mjs')
+        self.assertIsNone(self.skills.companion(folder, refuse_unreadable=True))
+
+    def test_each_skill_is_said_once_by_its_stable_folder_or_by_where_it_leads(self):
+        folder = self.skill('real-skill')
+        link = self.root / 'link'
+        link.symlink_to(folder)
+        dead = self.root / 'dead'
+        dead.symlink_to(self.root / 'nowhere')
+        places = [dead, link, folder, link]
+        self.assertEqual(list(self.skills.candidates(places)), [(link, link), (folder, folder)])
+        self.assertEqual(list(self.skills.candidates(places, by='real')), [(link, link)])
+        # A place turned down is not seen: the next place that leads to it is asked again.
+        asked = []
+        wanted = lambda one: asked.append(one) or len(asked) > 1  # noqa: E731
+        self.assertEqual(list(self.skills.candidates(places, by='real', wanted=wanted)),
+                         [(folder, folder)])
+        self.assertEqual(asked, [link, folder])
+
+    def test_a_listing_that_failed_or_is_not_json_is_refused(self):
+        argv = []
+        ask = lambda code, out: lambda command: argv.append(command) or (code, out, '')  # noqa: E731
+        self.assertEqual(self.skills.ask_brands(ask(0, '[1]'), 'node', Path('s.mjs')), [1])
+        self.assertEqual(argv[0], ['node', 's.mjs', 'brands', '--json'])
+        with self.assertRaisesRegex(ValueError, 'readable list'):
+            self.skills.ask_brands(ask(1, '[1]'), 'node', Path('s.mjs'))
+        with self.assertRaises(ValueError):
+            self.skills.ask_brands(ask(0, 'not json'), 'node', Path('s.mjs'))
+

@@ -117,7 +117,6 @@ DOCTOR_PROFILE = globals().get('DOCTOR_PROFILE', 'presentation')
 VARIABLE = 'BRAND_SKILL_RUNTIME'
 TIMEOUT = 120
 DELIVERIES = ('reading', 'live')
-NAMED = re.compile(r'^[\w.-]{1,80}$')
 NUMBER = re.compile(r'^\d+\.\d+\.\d+$')   # a version, as a version line ends with it
 TESTED = '0.14.0'   # the oldest brand skill a deck takes, when the pins do not say
 NO_ARIAL = 'Arial was not found on this computer, so slides may be drawn in another font. Install licensed Arial.'
@@ -179,25 +178,10 @@ def locations(home: Path | None = None) -> list[Path]:
 def companion(folder: Path, *names: str) -> Path | None:
     """The command that comes with a skill: the script in its `scripts` folder named for
     the skill, by its package's name, its folder's or one of `names`. None when the folder
-    is not a skill or the script says nothing of brands. Nothing is run."""
-    try:
-        if not (folder / 'SKILL.md').is_file():
-            return None
-        package = json.loads((folder / 'package.json').read_text(encoding='utf-8'))['name']
-    except PermissionError:
-        return None   # a folder this program may not look into is no skill of its own
-    except (OSError, ValueError, KeyError, TypeError):
-        package = None
-    for name in (package, folder.name, *names):
-        if not isinstance(name, str) or not NAMED.match(name):
-            continue
-        script = folder / 'scripts' / f'{name}.mjs'
-        try:
-            with open(script, encoding='utf-8', errors='replace') as stream:
-                return script if 'brands' in stream.read(200_000) else None
-        except OSError:
-            continue
-    return None
+    is not a skill, is one this program may not look into, or the script says nothing of
+    brands. Nothing is run (studio_core.brand_skills.companion)."""
+    from studio_core import brand_skills   # bound parts import their own
+    return brand_skills.companion(folder, *names, refuse_unreadable=True)
 
 
 def told() -> dict:
@@ -284,9 +268,9 @@ def _listing(listed) -> list[dict] | None:
 def _asked(run, node: str, script: Path) -> list[dict] | None:
     """What a companion command lists as its brands, or None when it is not a brand
     skill's."""
+    from studio_core import brand_skills   # bound parts import their own
     try:
-        code, out, _ = run([node, str(script), 'brands', '--json'])
-        return _listing(json.loads(out)) if code == 0 else None
+        return _listing(brand_skills.ask_brands(run, node, script))
     except (WorkspaceError, ValueError):
         return None
 
@@ -306,21 +290,14 @@ def _named(run, node: str, script: Path, otherwise: str) -> tuple[str, str | Non
 def _installed(run=None, home: Path | None = None):
     """Each brand skill on this computer: (its folder, its command, (its name, its version),
     its brands)."""
+    from studio_core import brand_skills   # bound parts import their own
     node = 'node' if run else shutil.which('node')
-    seen = set()
-    for place in locations(home) if node else []:
-        try:
-            place.resolve(strict=True)
-        except (OSError, RuntimeError):
-            continue   # a link that leads nowhere
-        # Said through its `current` link, never the version folder behind it: a setting or
-        # a job that names it goes on working after the next update removes that folder.
-        from studio_core.packaging import stable_place   # bound parts import their own
-        runtime = stable_place(place)
-        hints = [name for name in (place.name, place.parent.name)
-                 if name != 'current'] or ['brand']
-        script = None if runtime in seen else companion(runtime, *hints)
-        seen.add(runtime)
+    # Each said through its `current` link, never the version folder behind it, and once: a
+    # setting or a job that names it goes on working after the next update removes that
+    # folder. A link that leads nowhere is passed over.
+    for place, runtime in brand_skills.candidates(locations(home) if node else []):
+        hints = brand_skills.hints(place)
+        script = companion(runtime, *hints)
         # Two quick questions of each: one process each, with no watcher.
         asking = run or (ask_command if QUICK_ASKS else run_command)
         brands = _asked(asking, node, script) if script else None
@@ -375,8 +352,8 @@ class Brand:
         # keeps only the newest version, so the saved one may be gone.
         from studio_core.packaging import stable_address   # bound parts import their own
         self.runtime = stable_address(runtime, saved=True)
-        hints = [name for name in (self.runtime.name, self.runtime.parent.name)
-                 if name != 'current'] or ['brand']
+        from studio_core import brand_skills   # bound parts import their own
+        hints = brand_skills.hints(self.runtime)
         self.script = companion(self.runtime, *hints)
         if self.script is None and chosen:
             # The scan knew its command by the name of the link it was found through, which
