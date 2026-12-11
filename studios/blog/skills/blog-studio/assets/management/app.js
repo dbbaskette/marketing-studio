@@ -194,6 +194,13 @@ async function loadCapabilities() {
   }
   applyCapabilities();
 }
+// The page's start reads its capabilities once: app.js's own start and runner.js's sStart both
+// wait for this one read. Refresh Hub and Check access read them again with loadCapabilities.
+let capabilitiesStart=null;
+function capabilitiesOnce(){return capabilitiesStart||(capabilitiesStart=loadCapabilities());}
+// The editorial view is read and drawn only while it shows (runner.js's sLegacy loads it when it
+// is opened). Hidden, only its sharing status is read: that line shows on every screen.
+function loadShown(){return $('editorial-screen').hidden?loadReceipts():load();}
 function continuation(command, label='Continue in chat') {
   const box=element('section',undefined,'continuation');
   box.append(element('h3',label),element('p','Copy this request into your Codex or Claude Code chat.'));
@@ -232,6 +239,8 @@ async function api(route, data, signal, options) {
   try {result=await response.json();}
   catch(error) {throw new Error('Blog Studio’s page sent a reply it could not read. Reload the page.');}
   if(!response.ok){const error=new Error(result.error||'The operation could not be completed.');error.status=response.status;error.code=result.code;error.reply=result;throw error;}
+  // An action may have started work: the lists are read again within 3 s (runner.js sPollSoon).
+  if(data&&route!=='intake-draft'&&typeof sPollSoon==='function')sPollSoon();
   if(data&&result&&result.background===true&&result.job)return apiJob(result.job,options||{});
   return result;
 }
@@ -239,11 +248,14 @@ async function api(route, data, signal, options) {
 // refusal with the same status and words, is what the caller gets when the job ends; until
 // then a toast says what it is doing, for how long, with Stop where stopping is safe.
 // `options.progress(job)` hears each poll (adding links says how many are in).
+// It asks nothing while the page is hidden (runner.js's sShown). A read that fails is asked again
+// after a wait that doubles each time, up to half a minute; five in a row, or a refusal, end it.
 async function apiJob(job, options={}) {
   const strip=jobStrip(job);let wait=600,lost=0;
   try {
     while(job.status==='working') {
-      await new Promise(resolve=>setTimeout(resolve,wait));wait=Math.min(2000,wait+400);
+      await new Promise(resolve=>setTimeout(resolve,lost?Math.min(30000,wait*2**lost):wait));wait=Math.min(2000,wait+400);
+      if(typeof sShown==='function')await sShown();
       try{job=await api('tool-job?job='+encodeURIComponent(job.id));lost=0;}
       catch(error){if(error.status&&error.status<500||++lost>=5)throw error;continue;}
       strip.show(job);if(options.progress)options.progress(job);
@@ -844,10 +856,12 @@ function sScriptsWatched(page){const held={ran:true,wait:null,failed:[]};
   if(page.readyState==='complete')return held;
   held.ran=false;held.wait=new Promise(resolve=>page.addEventListener('DOMContentLoaded',()=>{held.ran=true;resolve();},{once:true}));return held;}
 let S_SCRIPTS=sScriptsWatched(typeof document==='undefined'?null:document);
-// This page's own start once its capabilities are known: the editorial view, then the desk start
+// This page's own start once its capabilities are known: the editorial view if it shows (else only
+// its sharing status, loadShown), then the desk start
 // or a blog the address asks to resume (runner.js's sRoute, desk.js's screens) once every script ran.
 async function appStart(){
-  await load();if(libraryStart)return;
+  if($('editorial-screen').hidden)await loadReceipts().catch(error=>notice(error.message,true));else await load();
+  if(libraryStart)return;
   if(!S_SCRIPTS.ran)await S_SCRIPTS.wait;
   if(new URLSearchParams(location.hash.slice(1)).get('resume-intake')==='1'){await sRoute('desk-start');return;}
   const id=resumeBlogId;if(id&&/^[a-f0-9]{32}$/.test(id))await showBlog({id,location:'local'});
@@ -864,11 +878,11 @@ $('library-select-matching').addEventListener('click',()=>selectAllMatching($('l
 for(const [id,action] of [['library-learn-style','style-learn'],['library-learn-voice','voice-learn'],['library-start-blog','blog']])$(id).addEventListener('click',()=>sLibrarySelection(action,[...librarySelection.values()]).catch(e=>notice(e.message,true)));$('query').addEventListener('keydown',e=>{if(e.key==='Enter')$('search-go').click();});$('stage').addEventListener('change',()=>{$('search-go').click();});
 $('previous').addEventListener('click',()=>{if($('previous').disabled)return;offset=Math.max(0,offset-limit);load().catch(e=>notice(e.message,true));});$('next').addEventListener('click',()=>{if($('next').disabled)return;offset+=limit;load().catch(e=>notice(e.message,true));});
 $('refresh-hub').addEventListener('click',async()=>{
-  try{await busy($('refresh-hub'),'Refreshing…',async()=>{await api('refresh',{});await loadCapabilities();await load();});notice('Team Hub refreshed. Google Docs content is refreshed separately in chat.');}
+  try{await busy($('refresh-hub'),'Refreshing…',async()=>{await api('refresh',{});await loadCapabilities();await loadShown();});notice('Team Hub refreshed. Google Docs content is refreshed separately in chat.');}
   catch(e){notice(e.message,true);}
   finally{applyCapabilities();}
 });
-$('check-access').addEventListener('click',async()=>{try{await loadCapabilities();await load();}catch(e){notice(e.message,true);}});
+$('check-access').addEventListener('click',async()=>{try{await loadCapabilities();await loadShown();}catch(e){notice(e.message,true);}});
 $('import-collection').addEventListener('change',importFields);
 $('import-new').addEventListener('click',()=>{if(!importBusy)resetImportPreview();});
 $('import-type').addEventListener('change',()=>{resetImportPreview();importFields();});
@@ -881,4 +895,4 @@ $('import-reload').addEventListener('click',async()=>{if(importBusy||!importStat
 
 $('upload-form').addEventListener('submit',e=>{e.preventDefault();saveUpload(e.target.querySelector('[type=submit]'));});
 $('memory-form').addEventListener('submit',e=>{e.preventDefault();saveMemory(e.target.querySelector('[type=submit]'));});
-applyCapabilities();loadCapabilities().then(appStart).catch(e=>typeof sStartFailed==='function'?sStartFailed(e):notice(e.message,true));
+applyCapabilities();capabilitiesOnce().then(appStart).catch(e=>typeof sStartFailed==='function'?sStartFailed(e):notice(e.message,true));
