@@ -22,8 +22,10 @@ unless the public web is chosen too, and then use it only for gaps.
 4. Show the person the research with its source limitations and gaps. Submitting
    it accepts it on the desk so the work goes on: research, like its plan, is not
    marked Ready, and independent review is not the person's approval of anything
-   built from it. A handoff to the runner keeps this research; the runner never
-   researches again. Read `research/brief.md` and its evidence for the blueprint;
+   built from it. A handoff to the runner keeps this research: the runner does not
+   research on its own while it stays current, and researches again with the
+   installed Harness Research only once a change makes it stale. Read
+   `research/brief.md` and its evidence for the blueprint;
    retain conditions, counterfacts and unknowns.
 
 Changed bundle bytes invalidate research and downstream inputs. Hash checks prove

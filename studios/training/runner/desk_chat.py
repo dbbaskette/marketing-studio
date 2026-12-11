@@ -1093,8 +1093,10 @@ LOCAL_DRAFT = ('This Google Slides deck was drawn in the conversation and is an 
 def _accepted_research(root, record):
     """Research submitted in the conversation goes to the runner with the training: the
     record takes the imported contract the session already holds, which names the checked
-    bundle format only, never a Harness Research runtime. Research accepted here is never
-    run again by the runner (GitHub issue #554)."""
+    bundle format only, never a Harness Research runtime. The runner does not research on
+    its own while this research stays current; a change that makes it stale is researched
+    again with the installed Harness Research, pinned first (`Engine._pinned`, GitHub issue
+    #554)."""
     if record.get('research_contract'):
         return
     session = workspace.load(root)
@@ -1107,7 +1109,7 @@ def _handoff_check(engine, root, record, scope):
     session = workspace.load(root)
     # Copies and a Google Slides deck the runner draws are its own steps after handoff. A
     # Google Slides deck drawn here is a local draft that no runner step delivers.
-    if session.get('pending_local_decks'):
+    if session['settings']['deck_target'] == 'google' and session.get('pending_local_decks'):
         raise WorkspaceError(LOCAL_DRAFT)
     found = engine._survey(root, record)
     mapping = {'blueprint': 'outline', 'deck-outline': 'outline', 'research-plan': 'text',

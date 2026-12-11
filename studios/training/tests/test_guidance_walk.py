@@ -155,8 +155,8 @@ class GuidanceWalkTests(DeckCase):
         self.assertTrue(any('export' in reason for reason in checked['blocking']))
         self.assertFalse((root / 'README.md').exists())
         # package: `studio desk handoff` finishes it. The runner keeps the research submitted
-        # in the conversation and researches nothing; it reviews the deck drawn here for
-        # coverage, makes the brief's copy and writes the index.
+        # in the conversation and, while it stays current, researches nothing; it reviews the
+        # deck drawn here for coverage, makes the brief's copy and writes the index.
         context = desk_chat.context(self.engine, root, 'handoff')
         jobs = len(self.workers.jobs)
         desk_chat.handoff(self.engine, root, context['expected_basis'], context['scope'])
@@ -188,7 +188,9 @@ class GuidanceWalkTests(DeckCase):
         package = (SKILL / 'references/stages/package.md').read_text(encoding='utf-8')
         self.assertIn('Desk work in a conversation is finished by handing it to the runner '
                       'with `studio desk handoff`', package)
-        self.assertIn('never researches again', package)
+        self.assertIn('does not research on its own while it stays current', package)
+        self.assertIn('researched again with the installed Harness Research', package)
+        self.assertNotIn('never researches again', package)
         self.assertNotIn('gets no index', package)
         self.assertNotIn('does not reach `ready` either', package)
         conversation = (SKILL / 'references/conversation.md').read_text(encoding='utf-8')
@@ -285,6 +287,31 @@ class HandoffFinishesTests(DeckCase):
         self.assertEqual(self.record(root)['execution'], 'conversation')
         self.assertEqual(self.slides.imported, [])
 
+    def test_only_a_google_slides_deck_is_refused_as_a_local_draft(self):
+        """The local-draft refusal is about a Google Slides deck: a PowerPoint training with a
+        local-draft marker left in its record is not refused for it."""
+        root = self.made_here()
+        self.ready(root, 'deck')
+        with workspace.locked(root):
+            session = workspace.load(root)
+            sha = session['artifacts']['deck']['sha256']
+            session['pending_local_decks'] = {'deck': {
+                'schema': 1, 'sha256': sha, 'delivered_sha256': sha,
+                'delivered_approval': None, 'at': workspace.now()}}
+            workspace.store(root, session)
+        scope = desk_chat.context(self.engine, root, 'handoff')['scope']
+        try:
+            desk_chat._handoff_check(self.engine, root, self.record(root), scope)
+        except WorkspaceError as refusal:
+            self.assertNotEqual(str(refusal), desk_chat.LOCAL_DRAFT)
+        with workspace.locked(root):
+            session = workspace.load(root)
+            session['settings']['deck_target'] = 'google'
+            workspace.store(root, session)
+        with self.assertRaises(WorkspaceError) as refused:
+            desk_chat._handoff_check(self.engine, root, self.record(root), scope)
+        self.assertEqual(str(refused.exception), desk_chat.LOCAL_DRAFT)
+
     def test_the_runner_draws_a_google_slides_deck_handed_on_before_it_is_drawn(self):
         root = self.made_here(deck_target='google', draw=False)
         self.assertEqual(self.handed(root), ['section', 'section', 'review'])
@@ -298,6 +325,116 @@ class HandoffFinishesTests(DeckCase):
         # The person marks the deck Ready on the desk, and the runner writes the index.
         self.engine.mark_ready(root, 'deck', workspace.sha256_file(link))
         self.finished(root)
+
+    def test_research_made_stale_after_the_handoff_is_researched_again_on_the_installed_tool(self):
+        """The runner never researches on its own while the conversation's research stays
+        current. A document added later makes it stale: the runner pins the installed
+        Harness Research in place of the imported contract before it hands anything over,
+        researches, and never checks the imported bundle as that version's."""
+        from runner import documents as real_documents
+        from studio_core import document_library
+        root = self.made_here()
+        self.ready(root, 'deck')
+        self.assertEqual(self.handed(root), ['review'])
+        self.assertEqual(self.record(root)['research_contract'], desk_chat.IMPORTED)
+        imported = self.record(root)['research']['digest']
+        self.engine.documents = real_documents
+        library = document_library.opened(create=True)
+        row = library.add_upload('capacity.md', b'# Capacity\n\nThe cluster holds 40 nodes.\n')
+        calls = []
+        run = self.research.run
+
+        def seen(command, cwd=None):
+            record = self.record(root)
+            calls.append((tuple(str(part) for part in command[2:4]),
+                          record['research_contract'], dict(record.get('research') or {})))
+            return run(command, cwd)
+        self.research.run = seen
+        jobs = len(self.workers.jobs)
+        self.engine.library_add(root, [{'id': row['id'], 'revision': 1}])
+        self.assertEqual(self.workers.jobs[jobs:], [], 'Nothing is researched on its own')
+        self.assertEqual(self.record(root)['research_contract'], desk_chat.IMPORTED)
+        self.engine.update_research(root)
+        self.to_end(root)
+        self.assertIn('research-result', [kind for kind, _, _ in self.workers.jobs[jobs:]])
+        record = self.record(root)
+        self.assertIsNone(record.get('problem'))
+        contract = record['research_contract']
+        self.assertNotIn('imported', contract)
+        self.assertTrue(contract.get('digest') and contract.get('version'))
+        self.assertEqual(workspace.load(root)['research_contract'], contract)
+        self.assertNotIn('imported', record['research'])
+        self.assertNotEqual(record['research']['digest'], imported)
+        verified = [call for call in calls if call[0] == ('synthesis', 'verify')]
+        self.assertTrue(verified)
+        for command, held, research in calls:
+            with self.subTest(command=command):
+                self.assertEqual(held, contract)
+                self.assertNotIn('imported', research)
+        self.assertEqual(workspace.statuses(root, workspace.load(root))['research'], 'approved')
+
+    def test_a_conversation_deck_is_reviewed_by_the_runner_whatever_its_coverage_says(self):
+        """The deck's entry already holds coverage for the file as it is: the runner still
+        reviews the round drawn in the conversation, then keeps it as reviewed."""
+        root = self.made_here()
+        self.ready(root, 'deck')
+        with workspace.locked(root):
+            session = workspace.load(root)
+            entry = session['artifacts']['deck']
+            blueprint = workspace.artifact(root, session, 'blueprint')['file']
+            entry['reviewed_coverage'] = {
+                'deck_sha256': entry['sha256'], 'at': workspace.now(), 'objectives': {},
+                'blueprint_sha256': workspace.sha256_file(root / blueprint)}
+            workspace.store(root, session)
+        self.assertEqual(self.handed(root), ['review'])
+        kept = self.record(root)['deck']['']['saved']
+        self.assertTrue(kept['reviewed_by_runner'])
+        self.assertIsNone(self.record(root).get('problem'))
+        self.finished(root)
+
+    def test_a_review_interrupted_before_the_deck_is_kept_resumes_with_the_keep(self):
+        """The runner stops after its review and before keeping the deck: started again, it
+        keeps the reviewed round without reviewing it twice."""
+        from unittest import mock
+        from runner import engine as engines
+        root = self.made_here()
+        self.ready(root, 'deck')
+
+        def stopped(self, *args, **kwargs):
+            raise RuntimeError('The computer went to sleep.')
+        with mock.patch.object(engines.Engine, '_keep', stopped):
+            self.assertEqual(self.handed(root), ['review'])
+        self.assertFalse((self.record(root)['deck']['']['saved'] or {}).get('reviewed_by_runner'))
+        self.assertFalse((root / 'README.md').exists())
+        jobs = len(self.workers.jobs)
+        record = self.record(root)
+        record['problem'] = None
+        (root / '.training-studio/run.json').write_text(json.dumps(record), encoding='utf-8')
+        again = self.make()
+        again.wake(root)
+        self.assertEqual(self.workers.jobs[jobs:], [], 'The review is not run twice')
+        self.assertTrue(self.record(root)['deck']['']['saved']['reviewed_by_runner'])
+        self.finished(root)
+
+    def test_the_report_step_never_verifies_an_imported_bundle(self):
+        """Reached with the imported contract, the report step pins the installed tool and
+        sends the research back to be handed over: no helper command checks the bundle."""
+        root = self.made_here()
+        self.ready(root, 'deck')
+        self.handed(root)
+        calls = []
+        run = self.research.run
+        self.research.run = lambda command, cwd=None: (calls.append(command[2:4]),
+                                                       run(command, cwd))[1]
+        record = self.record(root)
+        step = next(step for step in self.engine._survey(root, record).steps
+                    if step.id == 'research-report')
+        self.assertFalse(self.engine._report_kept(root, step))
+        self.assertEqual(calls, [])
+        record = self.record(root)
+        self.assertNotIn('imported', record['research_contract'])
+        self.assertNotIn('imported', record['research'])
+        self.assertNotIn('plan', record['research'])
 
     def test_handoff_without_research_from_the_conversation_is_refused(self):
         root = self.create(materials=['document'], scope=list(desk_chat.KINDS))

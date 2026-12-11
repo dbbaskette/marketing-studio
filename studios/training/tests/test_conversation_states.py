@@ -368,6 +368,25 @@ class CannotBeBroughtInTests(ConversationStateCase):
                 native.write(page.COPY, {'path': str(top)})
         self.assertEqual(self.snapshot(top), before)
 
+    def test_the_copy_read_for_the_start_form_leaves_links_out(self):
+        """A link among a conversation's documents is not copied to be read, wherever it
+        points; the documents themselves are."""
+        from runner import copy_setup
+        top = self.placed('conversation-blueprint-gate', 'in-repository')
+        outside = self.base / 'private.md'
+        outside.write_text('Not this training\'s.\n', encoding='utf-8')
+        supplied = top / 'sources' / 'supplied'
+        supplied.mkdir(parents=True, exist_ok=True)
+        (supplied / 'handbook.md').write_text('# Handbook\n', encoding='utf-8')
+        (supplied / 'private.md').symlink_to(outside)
+        (supplied / 'folder').symlink_to(self.base, target_is_directory=True)
+        values = self.engine.copy_setup(top)
+        self.assertEqual(values['title'], 'Blueprint in conversation copy')
+        with copy_setup._read_copy(top) as copy:
+            names = sorted(path.name for path in (copy / 'sources' / 'supplied').iterdir())
+            self.assertEqual(names, ['handbook.md'])
+        self.assertTrue((supplied / 'private.md').is_symlink())
+
     def test_a_start_form_that_cannot_be_read_offers_a_new_training(self):
         """A conversation's training whose intake was never written: Bring in refuses it where
         it lies, and with no start form to read it offers Start a new training."""

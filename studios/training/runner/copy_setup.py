@@ -119,11 +119,17 @@ def _conversation_start(root: Path, left: list[str]) -> tuple[dict, dict]:
         return {}, session
 
 
+def _links(folder: str, names: list[str]) -> list[str]:
+    """The names in `folder` that are links: `_read_copy` leaves them out."""
+    return [name for name in names if (Path(folder) / name).is_symlink()]
+
+
 @contextmanager
 def _read_copy(root: Path):
     """A disposable copy of a conversation's session record and its documents, for reading
     them: listing documents may note what it worked out, and that is noted in the copy, never
-    in the conversation's own folder. Links are copied as links, which are never read."""
+    in the conversation's own folder. A link among the documents is left out of the copy, so
+    nothing it points to is read."""
     with tempfile.TemporaryDirectory(prefix='training-copy-setup-') as temporary:
         copy = Path(temporary) / root.name
         (copy / workspace.STATE_DIR).mkdir(parents=True)
@@ -131,7 +137,8 @@ def _read_copy(root: Path):
                         copy / workspace.STATE_DIR / 'session.json', follow_symlinks=False)
         supplied = root / 'sources' / 'supplied'
         if supplied.is_dir() and not supplied.is_symlink() and not supplied.parent.is_symlink():
-            shutil.copytree(supplied, copy / 'sources' / 'supplied', symlinks=True)
+            shutil.copytree(supplied, copy / 'sources' / 'supplied', symlinks=True,
+                            ignore=_links)
         yield copy
 
 

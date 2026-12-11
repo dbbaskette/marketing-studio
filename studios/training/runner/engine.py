@@ -3374,6 +3374,8 @@ class Engine(Reviewing):
                 **({'judgements': assessed['judgements']}
                    if 'judgements' in assessed else {}),
                 'coverage': coverage, 'at': home.now()}}
+            if rounds[-1].get('drawn_in') == 'conversation':
+                rounds[-1]['reviewed_by_runner'] = True   # issue #554: `pipeline.stands`
             self._note(root, level, rounds=rounds)
             record = self._load(root)
             fixing, rewording = [], []
@@ -3740,7 +3742,10 @@ class Engine(Reviewing):
             record = self._load(root)
             kept = self._decided(record, level)
             kept['saved'] = {'deck': last['deck'], 'sha256': entry['sha256'], 'at': home.now(),
-                             **({'round': last['folder']} if drafts.on_desk(record) else {})}
+                             **({'round': last['folder']} if drafts.on_desk(record) else {}),
+                             # A conversation's round, kept after the runner reviewed it.
+                             **({'reviewed_by_runner': True}
+                                if last.get('reviewed_by_runner') else {})}
             if drafts.on_desk(record):
                 numbers = {slide['id']: slide['number'] for slide in last['slides']}
                 kept['section_numbers'] = {section['id']: [numbers[ident] for ident in section['slides']
@@ -4571,12 +4576,42 @@ class Engine(Reviewing):
             'Try again works once the original can be read.'),
                       detail={'unreadable': list(refusal.cause)})
 
+    def _pinned(self, root: Path) -> bool:
+        """Research submitted in a conversation and handed to the runner carries an imported
+        contract, which names no Harness Research (GitHub issue #554). The runner never
+        researches on its own while that research stays current; once a change makes it
+        stale, the runner researches again as any runner research: the installed Harness
+        Research is pinned in its place, in the record and the session, before anything is
+        handed to research or checked, and the imported bundle is not taken for research
+        that version made or reviewed. True when it was pinned here."""
+        with self.files:
+            record = self._load(root)
+            if not (record.get('research_contract') or {}).get('imported'):
+                return False
+            try:
+                contract = research_contract.snapshot(self.research())
+            except WorkspaceError:
+                contract = None
+            if contract is None:
+                raise WorkspaceError(NO_SYNTHESIS)
+            record['research_contract'] = contract
+            record['research'] = {name: value for name, value in (record.get('research') or {}).items()
+                                  if name not in ('imported', 'reviewed', 'reviewed_request',
+                                                  'digest', 'plan', 'run')}
+            with workspace.locked(root):
+                session = workspace.load(root)
+                session['research_contract'] = contract
+                workspace.store(root, session)
+            self._store(root, record)
+            return True
+
     def _hand_over(self, root: Path, step: pipeline.Step) -> None:
         """Give harness-research the approved plan. Without harness-research the training
         stops here and says so."""
         clock = time.monotonic()
         with self.files:
             try:
+                self._pinned(root)
                 record = self._load(root)
                 if record.get('research_contract'):
                     status = {'run': 'synthesis'}
@@ -4611,6 +4646,8 @@ class Engine(Reviewing):
     def _research(self, root: Path, run: _Run, found: pipeline.Survey,
                   step: pipeline.Next) -> None:
         """One try at each question still to answer, several at a time."""
+        if self._pinned(root):
+            return  # research imported from a conversation is handed over again first
         record = self._load(root)
         if record.get('research_contract'):
             offered = self._sources(root, record)[1] if record.get('documents') else []
@@ -4796,6 +4833,8 @@ class Engine(Reviewing):
     def _report_kept(self, root: Path, step: pipeline.Step) -> bool:
         """The report step itself: True when it kept a verified research bundle."""
         clock = time.monotonic()
+        if self._pinned(root):
+            return False  # never checks an imported bundle: research is handed over again
         with self.files:
             record = self._load(root)
             if record.get('research_contract'):
