@@ -327,6 +327,8 @@ async function blogRunner() {
     studio: { screen: 'status', turn: 1, brand: { name: 'Synthetic' } },
     api: async route => { asked.push(route); if (offline) throw Error('Offline'); return { name: 'Synthetic' }; },
     notice: (text, bad) => notices.push([text, bad]), sStatusPage: () => {}, sGuideDraw: () => {},
+    // sPoll's own clock (3 s working, 15 s idle) is Blog Studio's check-management.cjs's to prove (#564).
+    sPollSchedule: () => {},
   });
   for (const name of ['sShown', 'sPoll', 'sVisibilityChanged', 'sGuideFollow']) vm.runInContext(cut(source, name), page);
   const reads = () => asked.filter(route => route === 'brand').length;

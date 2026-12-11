@@ -636,10 +636,12 @@ const StudioResearch = (() => {
   // Working lines tick once a second while the card is on the page, and stop once it is not.
   // A hidden page keeps no timer for them; shown again, their times are put right at once.
   const pageHidden = () => typeof document === 'object' && document !== null && document.hidden === true;
-  const whenShown = () => !pageHidden() ? Promise.resolve() : new Promise(resolve => {
-    const back = () => { if (pageHidden()) return; document.removeEventListener('visibilitychange', back); resolve(); };
+  // Every card hidden at once waits on the one shared wait, so redraws while hidden add no listeners.
+  let showing = null;
+  const whenShown = () => !pageHidden() ? Promise.resolve() : showing || (showing = new Promise(resolve => {
+    const back = () => { if (pageHidden()) return; document.removeEventListener('visibilitychange', back); showing = null; resolve(); };
     document.addEventListener('visibilitychange', back);
-  });
+  }));
   function tick(box) {
     if (typeof setInterval !== 'function') return;
     let drawn = false, waited = 0, timer = null;

@@ -431,6 +431,7 @@
 
   // --- one working copy ----------------------------------------------------------------
   async function openWork(which, given) {
+    if (key !== which) failures.work = 0;   // another brand's failures are not this one's
     key = which; forget();
     const work = given || await ctx.api('brand-work', {key});
     if (key !== which || !ctx.here()) return;
