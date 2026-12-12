@@ -8,7 +8,7 @@ The installer brings the runner, offers the two companion skills, and says which
 
 - Python 3.11 or newer, and git, set up with your name and email. For a repository your team shares, git must reach it without asking for anything: if `git clone` works for its address in a terminal without a question, the runner can use it.
 - Claude Code or Codex, installed and signed in as you. The runner uses your own sign-in and has no key of its own.
-- [harness-slides](https://github.com/dbbaskette/harness-slides-skill), which draws, checks and renders every slide, and [harness-research](https://github.com/dbbaskette/harness-research-skill), which does the research. The installer offers both, at the versions in `installer/companions.json`. Both need Node 20 or newer.
+- [harness-slides](https://github.com/dbbaskette/harness-slides-skill), which draws, checks and renders every slide, and [harness-research](https://github.com/dbbaskette/harness-research-skill), which does the research. The installer offers both, at the versions in `installer/companions.json`. Use Node 22 or newer for both companions.
 - Your brand skill. A deck is always made in a brand, and Presentation Studio names none of its own. Without one, a deck is made up to the first step that needs your brand, and waits there. See [the brand skill](#the-brand-skill).
 - A way to turn slides into pictures: LibreOffice and Poppler on this computer, or Google access that reaches Drive.
 - Google sign-in (gcloud), only for Google Slides as the output or a Google Doc as the input. Without it a deck is delivered as PowerPoint.

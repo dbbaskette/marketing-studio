@@ -61,6 +61,7 @@ def narrator(agent, activity):
             if line != (said[-1] if said else None):
                 said.append(line)
                 activity(line)
+    watch.reader = reader
     return watch
 
 
@@ -163,7 +164,8 @@ class Author:
             command[0] = assistant_command(agent) or agent
             # What it is doing, in plain words, as its events arrive; a run that cannot follow
             # them is read through once it ends.
-            watch = narrator(agent, activity or _WATCHING.get())
+            listener = activity or _WATCHING.get()
+            watch = narrator(agent, listener)
             stop = stop if stop is not None else _STOPPING.get()
             follows = watch is not None and _follows(self.run)
             try:
@@ -216,6 +218,11 @@ class Author:
                 if isinstance(failure, Invalid):
                     raise
                 raise AssistantFailure('invalid-output') from failure
+            finally:
+                from studio_core.activity_log import Lines
+                lines = getattr(listener, '__self__', None)
+                if isinstance(lines, Lines) and watch:
+                    lines.measure(watch.reader)
 
 
 def _follows(run) -> bool:

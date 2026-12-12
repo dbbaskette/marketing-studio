@@ -48,8 +48,25 @@ scope can spend time on material the eventual training or deck will never use.
 
 Long model work should usually happen once **per accepted unit of scope**. Changed
 inputs, failed work and an independent check can legitimately require more calls.
-The Activity log distinguishes time to a first saved result, assistant activity,
-checking and waiting for a person; unrecorded boundaries stay unknown.
+In Training Studio and Presentation Studio, expand **Quick scan sources** before
+approving the outline. Each document shows whether the scan received full text,
+an excerpt, no readable text or no space in the scan. The scan shares up to
+48,000 characters across up to 40 documents. An outline selected as the plan
+gets priority. A scan records what was supplied and cannot establish what the
+assistant read or verified.
+
+Open **Activity log** for elapsed time, assistant activity, checks, recorded
+local work, queueing and waits for review. First saved result can be an
+intermediate step. Timings for the first outline, readable draft, slide text
+or preview and completion appear when the studio records those events.
+Work can overlap. Adding these times together will overstate elapsed time.
+
+Expand a job to see reported input, cached input, output and cost. Cached input
+is already part of input. A missing cost stays unknown. An explicit zero is
+shown separately. Failed and stopped jobs keep the usage they reported.
+A retry counts a failed, limited or timed-out job followed by another attempt
+at the same step in retained history. Job details stay on this computer.
+Activity messages omit search terms, source URLs and raw provider errors.
 
 Marketing Studio's home shows Unfinished drafts plus bounded summaries of saved
 Needs you, In progress and Recent work. Creation-form summaries contain only the

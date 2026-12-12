@@ -105,7 +105,7 @@ class OutlineTests(StudioCase):
         record=self.engine._load(root);record['documents']={'done':'synthetic'}
         offered=[{'title':'Source '+str(i),'text':'x'*100_000} for i in range(50)]
         with mock.patch.object(self.engine,'_sources',return_value=([],offered)):
-            work,_,_=outline.work(self.engine,root,self.engine._survey(root,record),record)
+            work,_,_,_=outline.work(self.engine,root,self.engine._survey(root,record),record)
         sources=json.loads(work.prepared['inputs']['source-excerpts'])
         self.assertLessEqual(sum(len(one['excerpt']) for one in sources),outline.INPUT_CHARS)
         self.assertLessEqual(len(sources),40)
@@ -117,20 +117,20 @@ class OutlineTests(StudioCase):
         offered=[{'title':'Long deck','file':'sources/supplied/long.txt','text':'x'*100_000},
                  {'title':'My session outline','file':'sources/supplied/plan.txt','text':'1. Welcome\n2. The engines'}]
         with mock.patch.object(self.engine,'_sources',return_value=([],offered)):
-            work,_,files=outline.work(self.engine,root,self.engine._survey(root,record),record)
+            work,_,files,_=outline.work(self.engine,root,self.engine._survey(root,record),record)
         sources=json.loads(work.prepared['inputs']['source-excerpts'])
         self.assertEqual([one['source'] for one in sources],['My session outline','Long deck'])
         self.assertFalse(sources[0]['partial'])
-        self.assertEqual(files['My session outline'],'sources/supplied/plan.txt')
+        self.assertEqual(files['S1'][1],'sources/supplied/plan.txt')
         spec=work.prepared['artifacts']['scan']
-        self.assertEqual(spec['sources'],['My session outline','Long deck'])
+        self.assertEqual(spec['sources'],['S1','S2'])
         for told in ('the person\'s own plan for this very training','the other documents only fill it in',
                      'Its welcome, wrap-up and question time are not sections','"plan_source"'):
             self.assertIn(told,work.guidance)
-        named={**outline.seed('Synthetic subject'),'plan_source':'My session outline'}
+        named={**outline.seed('Synthetic subject'),'plan_source':'S1'}
         problems,_,_,kept=outline.validate(json.dumps(named),spec)
         self.assertEqual(problems,[])
-        self.assertEqual(json.loads(kept)['plan_source'],'My session outline')
+        self.assertEqual(json.loads(kept)['plan_source'],'S1')
         problems,_,_,_=outline.validate(json.dumps({**named,'plan_source':'Another document'}),spec)
         self.assertIn('plan_source names one of the supplied sources exactly',problems[0])
         plain,_,_,kept=outline.validate(json.dumps(outline.seed('Synthetic subject')),spec)
@@ -140,11 +140,12 @@ class OutlineTests(StudioCase):
     def test_the_document_the_scan_names_as_the_plan_is_kept_for_the_blueprint(self):
         real=outline.work
         def work(engine,root,found,record):
-            job,initial,_=real(engine,root,found,record)
-            job.prepared['artifacts']['scan']['sources']=['My session outline']
-            return job,initial,{'My session outline':'sources/supplied/plan.txt'}
+            job,initial,_,_=real(engine,root,found,record)
+            job.prepared['artifacts']['scan']['sources']=['S1','S2']
+            return job,initial,{'S1':('My session outline','sources/supplied/plan.txt'),
+                                'S2':('My session outline','sources/supplied/other.txt')},[]
         def scanner(tools,job):
-            result={**outline.seed('Synthetic subject'),'plan_source':'My session outline'}
+            result={**outline.seed('Synthetic subject'),'plan_source':'S1'}
             self.assertTrue(tools.submit_artifact('scan',json.dumps(result))[0])
             return agents.Outcome(True,cost=0.02,seconds=1)
         self.workers.queued['scan']=[scanner]
@@ -184,18 +185,18 @@ class OutlineTests(StudioCase):
         self.assertEqual(plan['file'],'sources/research-inputs/'+chosen+'.txt')
         # The scan read it first and at greater length, was told it is the plan, and its
         # own naming of another document does not replace the person's choice.
-        work,_,files=outline_first.work(self.engine,root,self.engine._survey(root,record),record)
+        work,_,files,_=outline_first.work(self.engine,root,self.engine._survey(root,record),record)
         pieces=json.loads(work.prepared['inputs']['source-excerpts'])
         self.assertEqual(pieces[0]['source'],'My course outline')
         self.assertEqual(len(pieces[0]['excerpt']),outline_first.PLAN_CHARS)
         self.assertLessEqual(sum(len(one['excerpt']) for one in pieces),outline_first.INPUT_CHARS)
         self.assertIn('The person uploaded "My course outline" as their own outline',work.guidance)
         spec=work.prepared['artifacts']['scan']
-        self.assertEqual(spec['plan'],'My course outline')
+        self.assertEqual(spec['plan'],'S1')
         other={**outline_first.seed('Synthetic subject'),'plan_source':'Synthetic notes'}
         problems,_,_,kept=outline_first.validate(json.dumps(other),spec)
         self.assertEqual(problems,[])
-        self.assertEqual(json.loads(kept)['plan_source'],'My course outline')
+        self.assertEqual(json.loads(kept)['plan_source'],'S1')
         self.assertIn('A table row of the outline.',pipeline.person_outline(root))
 
     def test_time_cap_keeps_an_editable_fallback_without_escalation(self):

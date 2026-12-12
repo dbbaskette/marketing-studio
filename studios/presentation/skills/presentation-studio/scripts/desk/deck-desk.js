@@ -912,6 +912,13 @@
     box.append(make('p','quiet',plan.scan.fallback?'The scan ended early. This incomplete starting story is ready for your edits.':'One Quick scan prepared this provisional story.'));
     const scope=plan.source_policy||{};
     box.append(make('p','quiet','After approval: '+[scope.documents?'your supplied documents':'',scope.sites?.length?'your selected sites':'',scope.web?'the public web':''].filter(Boolean).join(', ')+'.'));
+    const sampled = plan.scan.inputs || [];
+    if (sampled.length) {
+      const missing = sampled.filter(item => item.status === 'Empty' || item.status.startsWith('Skipped')).length;
+      const label = 'Quick scan sources · ' + (sampled.length - missing) + ' of ' + sampled.length + ' supplied text';
+      box.append(h.add(make('details', 'outline-notes'), make('summary', '', label),
+        ...sampled.map(item => make('p', '', item.source + ' · ' + item.status))));
+    }
     box.append(h.add(make('details','outline-notes'),make('summary','','Scan overview, coverage and limits'),
       make('p','quiet','Scan limits: '+Math.ceil(plan.limits.seconds/60)+' minutes; external searches: 0.'),
       make('p','',value.overview),...value.coverage.map(one=>make('p','',one.source+': '+one.covers)),...value.gaps.map(one=>make('p','quiet',one))));

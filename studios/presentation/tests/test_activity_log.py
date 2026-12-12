@@ -51,7 +51,11 @@ class ActivityLogTests(StudioCase):
         for line in written.splitlines():
             item = json.loads(line)
             if 'checkpoint' in item:
-                self.assertEqual(set(item), {'checkpoint', 'unit', 'at'})
+                fields = {'checkpoint', 'unit', 'at'}
+                if item['checkpoint'] == 'local-work':
+                    self.assertGreaterEqual(item['seconds'], 0)
+                    fields.add('seconds')
+                self.assertEqual(set(item), fields)
                 continue
             self.assertTrue(all(not one['text'].startswith(('{', '['))
                                 for one in item['lines']))

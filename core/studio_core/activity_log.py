@@ -41,11 +41,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import threading
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
+from .agent_events import dollars
 from .research_timing import account, stamp
 
 FILE = 'activity-log.jsonl'
@@ -64,7 +66,7 @@ ENDINGS = ('finished', 'failed', 'stopped', 'timeout', 'limit')
 WORDS = {'finished': 'Finished', 'failed': 'Failed', 'stopped': 'Stopped',
          'timeout': 'Out of time', 'limit': 'Reached a limit'}
 EMPTY = 'No activity recorded yet.'
-CHECKPOINTS = ('accepted', 'queued', 'working', 'output-saved', 'checking', 'ready', 'stopped')
+CHECKPOINTS = ('accepted', 'queued', 'working', 'output-saved', 'checking', 'ready', 'stopped', 'completed', 'local-work')
 # Logs written before spending limits were removed hold this milestone. It is still read,
 # so trimming keeps counting those rows as milestones, but it is never written or shown.
 RETIRED = ('spending-warning',)
@@ -93,6 +95,16 @@ def plain(text) -> str | None:
             pass
         else:
             return None
+    # Also protect older log lines when opened, without rewriting saved projects.
+    for prefix in ('Searching the web:', 'Saving a source:', 'Searching the icons for '):
+        if said.startswith(prefix):
+            return prefix.split(' for ')[0].rstrip(':')
+    if re.match(r'^Searching .+ for ', said):
+        return 'Searching a saved source'
+    if said.startswith('Codex said:'):
+        return 'Codex reported a problem'
+    if re.search(r'(?i)https?://|bearer\s|(?:password|secret|token|api[_-]?key)\s*[:=]', said):
+        return 'Private details omitted'
     return said
 
 
@@ -104,6 +116,17 @@ class Lines:
         self._lock = threading.Lock()
         self._clock = clock
         self.count = 0
+        self.usage = []
+
+    def measure(self, result):
+        """One finished provider call, including one that failed or stopped."""
+        tokens = result.tokens or {}
+        usage = {key: tokens.get(key) if type(tokens.get(key)) is int and tokens[key] >= 0 else None
+                 for key in ('input', 'cached', 'output')}
+        usage['dollars'] = dollars(result.cost)
+        usage['partial'] = bool(getattr(result, 'incomplete', False))
+        with self._lock:
+            self.usage.append(usage)
 
     def append(self, text) -> None:
         said = plain(text)
@@ -187,6 +210,29 @@ def running_lines(workers, ident: str, since: int = 0) -> dict:
     return {'lines': [], 'count': 0, 'start': 0, 'running': False}
 
 
+def totals(attempts):
+    """Never present a subtotal as a total. Exclude local bookkeeping."""
+    calls = [row for row in attempts if row.get('assistant') or row.get('tokens') is not None
+             or row.get('dollars') is not None]
+    def total(key):
+        values = [row.get(key) for row in calls]
+        return sum(values) if values and None not in values else None
+    cost = total('dollars')
+    return (round(cost, 4) if cost is not None else None, total('tokens'))
+
+
+def stop_detail(outcome):
+    """Provider errors can echo the entire task. Keep only the reason and duration."""
+    if outcome.finished:
+        return None
+    if outcome.reason == 'timeout':
+        match = re.fullmatch(r'It did not finish in (\d+) seconds, so it was stopped\.', outcome.detail or '')
+        return match.group() if match else 'The assistant ran out of time.'
+    return {'limit': 'The assistant reached a usage limit.',
+            'unavailable': 'The assistant was unavailable. Check Status and sign-in.',
+            'stopped': 'Stopped on request.'}.get(outcome.reason, 'The assistant could not finish this step.')
+
+
 def ending(outcome) -> str:
     """How a job ended, from an agents.Outcome: one of ENDINGS."""
     if getattr(outcome, 'finished', False):
@@ -207,10 +253,42 @@ def entry(label: str, step: str, started_at: str | None, ended: str, lines,
              'step': clip(step or '', LABEL_LENGTH), 'started_at': started_at,
              'ended_at': ended_at or now(), 'outcome': ended, 'lines': kept,
              'dropped': max(0, held - len(kept))}
+    if isinstance(lines, Lines) and lines.usage:
+        found['usage'] = list(lines.usage)
     said = plain(detail) if ended != 'finished' and detail else None
     if said:
         found['detail'] = clip(said, DETAIL_LENGTH)
     return found
+
+
+def result_kind(unit):
+    """Only known, saved outputs count. Research and setup are separate."""
+    step = unit.partition('@')[0] if isinstance(unit, str) else ''
+    if step in ('scan', 'outline', 'desk-outline', 'suggest'):
+        return 'outline'
+    if step in ('document', 'brief', 'draft', 'desk-draft', 'desk-first-pass', 'build', 'visual-layout'):
+        return 'draft'
+    if step in ('deck-outline', 'build-whole', 'deck-whole', 'build-render', 'extract', 'slide-text'):
+        return 'slide'
+    return None
+
+
+def retained(events, limit):
+    """Keep the latest intake and each first result through log rotation."""
+    pins = {}
+    for i, event in enumerate(events):
+        if event['checkpoint'] == 'accepted':
+            pins = {'accepted': i}
+        elif pins and event['checkpoint'] == 'output-saved':
+            pins.setdefault('first', i)
+            kind = result_kind(event.get('unit') or '')
+            if kind:
+                pins.setdefault(kind, i)
+    indices = set(list(dict.fromkeys(pins.values()))[:limit])
+    slots = limit - len(indices)
+    if slots:
+        indices.update([i for i in range(len(events)) if i not in indices][-slots:])
+    return sorted(indices)
 
 
 def append(path, found: dict, jobs: int = JOBS) -> None:
@@ -237,11 +315,7 @@ def append(path, found: dict, jobs: int = JOBS) -> None:
     if milestones:
         ordinary = [i for i, row in enumerate(rows) if event(row) not in CHECKPOINTS + RETIRED][-jobs:]
         all_points = [i for i, row in enumerate(rows) if event(row) in CHECKPOINTS]
-        accepted = next((i for i in reversed(all_points) if event(rows[i]) == 'accepted'), None)
-        first_output = next((i for i in all_points if accepted is not None and i >= accepted
-                             and event(rows[i]) == 'output-saved'), None)
-        pins = {i for i in (accepted, first_output) if i is not None}
-        points = sorted(pins | set([i for i in all_points if i not in pins][-(jobs - len(pins)):]))
+        points = [all_points[i] for i in retained([json.loads(rows[j]) for j in all_points], jobs)]
         kept = [rows[i] for i in sorted(ordinary + points)]
     else:
         kept = rows[-jobs:]
@@ -266,6 +340,8 @@ def read(path) -> list[dict]:
         except ValueError:
             continue
         if isinstance(job, dict) and job.get('outcome') in ENDINGS:
+            if job.get('detail'):
+                job['detail'] = plain(job['detail'])
             found.append({**job, 'lines': _lines(job.get('lines')),
                           'words': WORDS[job['outcome']]})
     return found[::-1][:JOBS]
@@ -296,13 +372,7 @@ def checkpoints(path):
             continue
         if isinstance(item, dict) and item.get('checkpoint') in CHECKPOINTS and stamp(item.get('at')) is not None:
             found.append(item)
-    accepted = next((i for i in reversed(range(len(found)))
-                     if found[i]['checkpoint'] == 'accepted'), None)
-    first = next((i for i in range(accepted or 0, len(found))
-                  if accepted is not None and found[i]['checkpoint'] == 'output-saved'), None)
-    pins = {i for i in (accepted, first) if i is not None}
-    kept = pins | set([i for i in range(len(found)) if i not in pins][-(JOBS - len(pins)):])
-    return [found[i] for i in sorted(kept)]
+    return [found[i] for i in retained(found, JOBS)]
 
 
 def checkpoint(path, event, unit='', at=None):
@@ -342,9 +412,12 @@ def observe(path, record):
             for attempt in step.get('attempts', step.get('tries', [])):
                 ended = stamp(attempt.get('ended_at'))
                 if attempt.get('outcome') == 'kept' and ended is not None and ended >= seen and (unit, attempt['ended_at']) not in saved:
-                    outputs.append((ended, unit, attempt['ended_at']))
-        for _, unit, at in sorted(outputs):
+                    outputs.append((ended, unit, attempt['ended_at'], attempt))
+        for _, unit, at, attempt in sorted(outputs, key=lambda row: row[0]):
             checkpoint(path, 'output-saved', unit, at)
+            if attempt.get('runner') and type(attempt.get('seconds')) in (int, float):
+                append(path, {'checkpoint': 'local-work', 'unit': clip(unit, LABEL_LENGTH),
+                              'at': at, 'seconds': max(0, attempt['seconds'])})
     except Exception:
         pass  # Timing must never make a successful save fail.
 
@@ -357,7 +430,16 @@ def timing(path, jobs=(), running=(), clock=None):
     began = stamp(accepted)
     if began is None:
         return None
-    events = sorted((e for e in events if stamp(e['at']) >= began), key=lambda e: stamp(e['at']))
+    start = max(i for i, event in enumerate(events) if event['checkpoint'] == 'accepted')
+    events = sorted((e for e in events[start:] if stamp(e['at']) >= began), key=lambda e: stamp(e['at']))
+    milestones = {}
+    for event in events:
+        if event['checkpoint'] == 'output-saved':
+            kind = result_kind(event.get('unit') or '')
+            if kind:
+                milestones.setdefault(kind, round(stamp(event['at']) - began, 1))
+    if not running and events[-1]['checkpoint'] == 'completed':
+        clock = datetime.fromtimestamp(stamp(events[-1]['at']), timezone.utc)
     attempts = [{'started_at': j.get('started_at'), 'ended_at': j.get('ended_at'),
                  'seconds': max(0, stamp(j['ended_at']) - stamp(j['started_at']))}
                 for j in jobs if stamp(j.get('started_at')) is not None
@@ -371,7 +453,7 @@ def timing(path, jobs=(), running=(), clock=None):
         if e['checkpoint'] not in ('ready', 'queued'):
             continue
         end = next((stamp(n['at']) for n in events[index + 1:]
-                    if n['checkpoint'] in ('working', 'checking', 'stopped', 'ready', 'queued')), clock.timestamp())
+                    if n['checkpoint'] in ('working', 'checking', 'stopped', 'ready', 'queued', 'completed')), clock.timestamp())
         span = max(0, end - stamp(e['at']))
         if e['checkpoint'] == 'ready':
             waiting += span
@@ -382,10 +464,23 @@ def timing(path, jobs=(), running=(), clock=None):
     for i, e in enumerate(events):
         if e['checkpoint'] == 'checking':
             end = next((n['at'] for n in events[i + 1:] if n['checkpoint'] in
-                        ('working', 'ready', 'stopped', 'queued')), clock.isoformat())
+                        ('working', 'ready', 'stopped', 'queued', 'completed')), clock.isoformat())
             check_intervals.append({'started_at': e['at'], 'ended_at': end})
     check_time = account(accepted, check_intervals, now=clock)['active_seconds'] if check_intervals else None
-    return {'accepted_at': accepted, 'elapsed_seconds': active['elapsed_seconds'],
+    current = [j for j in jobs if stamp(j.get('started_at')) is not None and stamp(j['started_at']) >= began]
+    seen, retries = set(), 0
+    for job in current:  # newest first
+        if job.get('step') in seen and job.get('outcome') in ('failed', 'timeout', 'limit'):
+            retries += 1
+        seen.add(job.get('step'))
+    local = [e['seconds'] for e in events if e['checkpoint'] == 'local-work'
+             and type(e.get('seconds')) in (int, float)]
+    return {'retries': retries, 'local_seconds': round(sum(local), 1) if local else None,
+            'first_outline_seconds': milestones.get('outline'),
+            'first_draft_seconds': milestones.get('draft'),
+            'first_slide_seconds': milestones.get('slide'),
+            'completion_seconds': active['elapsed_seconds'] if latest.get('checkpoint') == 'completed' else None,
+            'accepted_at': accepted, 'elapsed_seconds': active['elapsed_seconds'],
             'model_seconds': active['active_seconds'], 'assistant_seconds': active['assistant_seconds'],
             'check_seconds': check_time,
             'first_model_seconds': round(min(starts) - began, 1) if starts else None,

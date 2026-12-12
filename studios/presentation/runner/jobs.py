@@ -99,9 +99,7 @@ def attempts(record: dict, step: str | None = None) -> list[dict]:
 def spent(record: dict) -> tuple[float | None, int | None]:
     """What a deck has cost so far, where its agent said: dollars and tokens."""
     tried = attempts(record)
-    dollars = [attempt['dollars'] for attempt in tried if attempt.get('dollars') is not None]
-    tokens = [attempt['tokens'] for attempt in tried if attempt.get('tokens') is not None]
-    return (round(sum(dollars), 4) if dollars else None, sum(tokens) if tokens else None)
+    return activity_log.totals(tried)
 
 
 def given_up(record: dict, step: str) -> bool:
@@ -235,14 +233,15 @@ class Jobs:
 
     def _tried(self, record: dict, step: str, started_at: str, seconds: float, outcome: str,
                error: str | None = None, dollars: float | None = None,
-               tokens: int | None = None) -> dict:
+               tokens: int | None = None, assistant: bool = False) -> dict:
         """Note one try at a step. A try that worked clears the count of failures."""
         model_profiles.complete(self, record, step, started_at)
         entry = record['steps'].setdefault(step, {'failed': 0, 'tries': [], 'done': False})
         entry.setdefault('tries', [])
         entry['tries'].append({
             'started_at': started_at, 'ended_at': home.now(), 'seconds': round(seconds, 1),
-            'dollars': dollars, 'tokens': tokens, 'outcome': outcome, 'error': error})
+            'dollars': dollars, 'tokens': tokens, 'outcome': outcome, 'error': error,
+            **({'assistant': True} if assistant else {})})
         if outcome == 'kept':
             entry['failed'] = 0
             if decks.on_desk(record):
@@ -456,8 +455,9 @@ class Jobs:
             outcome = replace(outcome, finished=False, reason='stopped')
         if not outcome.seconds:
             outcome = replace(outcome, seconds=round(time.monotonic() - clock, 1))
+        lines.measure(outcome)
         self._log_job(root, name, doing, started_at, activity_log.ending(outcome), lines,
-                      outcome.detail)
+                      activity_log.stop_detail(outcome))
         if choice is not None:
             model_profiles.staged(self, choice, number, work.profile, started_at)
         handed = worker_tools.collect(folder)
@@ -497,7 +497,8 @@ class Jobs:
     def _cost(outcome: agents.Outcome) -> dict:
         tokens = outcome.tokens or {}
         counted = (tokens.get('input') or 0) + (tokens.get('output') or 0)
-        return {'dollars': outcome.cost, 'tokens': counted if outcome.tokens else None}
+        return {'assistant': True, 'dollars': outcome.cost,
+                'tokens': counted if outcome.tokens and not outcome.incomplete else None}
 
     @staticmethod
     def _why_not(handed: dict, said: str) -> str:

@@ -291,6 +291,14 @@ const StudioActivity = (() => {
     if (entries.has(key)) touch(entries, key, held);
     const given = entry.lines !== undefined ? {lines: entry.lines, dropped: entry.dropped} : held.lines ? held : null;
     const parts = [entry.detail ? make('p', 'activity-why', entry.detail) : null];
+    for (const usage of array(entry.usage)) {
+      const tokens = usage.input == null || usage.output == null ? 'Tokens unreported'
+        : usage.input + ' input (' + (usage.cached ?? 'unknown') + ' cached) · ' + usage.output + ' output'
+          + (usage.partial ? ' · partial token count' : '');
+      const price = usage.dollars == null ? 'Cost unreported'
+        : usage.dollars > 0 && usage.dollars < 0.005 ? 'Under $0.01' : '$' + usage.dollars.toFixed(2);
+      parts.push(make('p', 'quiet', tokens + ' · ' + price));
+    }
     if (given) {
       const lines = array(given.lines).map(line).filter((one) => one.text);
       parts.push(lines.length ? lineList(lines) : make('p', 'quiet', 'It said nothing it did.'));
@@ -419,6 +427,13 @@ const StudioActivity = (() => {
         ? 'No saved result recorded yet.'
         : 'First saved result after ' + duration(timing.first_result_seconds) + '.'),
       make('p', 'quiet', timing.saved_units + ' saved results. Intermediate results can still need checks and your approval.'));
+    const milestones = [['First editable outline', timing.first_outline_seconds],
+      ['First readable draft', timing.first_draft_seconds], ['First slide text or preview', timing.first_slide_seconds],
+      ['Completed', timing.completion_seconds], ['Recorded local work', timing.local_seconds]]
+      .filter(([, value]) => typeof value === 'number')
+      .map(([label, value]) => label + ' ' + duration(value));
+    if (timing.retries) milestones.push('Retries ' + timing.retries);
+    if (milestones.length) box.append(make('p', '', milestones.join(' · ')));
     return box;
   }
 

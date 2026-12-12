@@ -1224,7 +1224,7 @@ class Engine(Jobs, Researching, DeskActions):
                 step = first(record)
                 if step is None:
                     with self.files:
-                        activity_log.checkpoint(root / 'work' / activity_log.FILE, 'ready')
+                        activity_log.checkpoint(root / 'work' / activity_log.FILE, 'completed')
                     return
                 if step.name in BUILT and step.name != 'build-start' and decks.on_desk(record) \
                         and not desk.selected(record) and not build.read_state(root).get('start'):
@@ -1390,9 +1390,8 @@ class Engine(Jobs, Researching, DeskActions):
         `files`."""
         record = record if record is not None else self._load(root)
         entry = self._tried(record, step.name, home.now(), time.monotonic() - clock, 'kept')
-        if step.kind == 'agent':
-            # Composite build steps can finish or skip without starting an assistant.
-            entry['tries'][-1]['runner'] = True
+        # Includes composite build steps that finish without starting an assistant.
+        entry['tries'][-1]['runner'] = True
         self._finish(record, step.name)
         self._store(root, record)
         self._commit(root, what, also)

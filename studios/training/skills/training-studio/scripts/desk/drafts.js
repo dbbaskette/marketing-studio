@@ -3800,6 +3800,13 @@ function outlinePlanReview(plan, held) {
   const scope=[allowed.documents?'your supplied documents':'',list(allowed.sites).length?'your selected sites':'',allowed.web?'the public web':''].filter(Boolean).join(', ');
   box.append(make('p','quiet','Edit this provisional outline’s sections, objectives and questions. Approval starts detailed research from '+scope+'.'));
   if(plan.inputs_changed||plan.scan.fallback)box.append(make('p','quiet',status));
+  const sampled = plan.scan.inputs || [];
+  if (sampled.length) {
+    const missing = sampled.filter(item => item.status === 'Empty' || item.status.startsWith('Skipped')).length;
+    const label = 'Quick scan sources · ' + (sampled.length - missing) + ' of ' + sampled.length + ' supplied text';
+    box.append(add(make('details', 'outline-notes'), make('summary', '', label),
+      ...sampled.map(item => make('p', '', item.source + ' · ' + item.status))));
+  }
   const overview=add(make('details','outline-notes'),make('summary','','Research approach, scan and limits'),
     make('p','quiet',(plan.inputs_changed||plan.scan.fallback?'':status+' ')+'The scan supplies no teaching evidence.'),
     make('p','quiet','Up to '+Math.min(plan.workers,value.sections.length)+' areas run in parallel; combining and independent checking follow.'),

@@ -42,7 +42,7 @@ SERVICE = {'claude': 'api.anthropic.com', 'codex': 'chatgpt.com', 'codex-key': '
 # other commands need no such care: a command that is not there fails at once.)
 REACHED = {'claude': ('claude',), 'codex': ('codex', 'codex-key')}
 SKILL_FOLDERS = {'Claude Code': ('.claude', 'skills'), 'Codex': ('.agents', 'skills')}
-NODE_NEEDED = 20
+NODE_NEEDED = 22
 VERSION = re.compile(r'\d+(?:\.\d+)+')
 
 
@@ -178,7 +178,7 @@ def check(home: Path | None = None, google: bool = False) -> dict:
     codex_host = 'codex-key' if keyed else 'codex'
     node = ran['node']
     major = version(node['output']).split('.')[0]
-    if node['found'] and node['ok'] and major.isdigit() and int(major) < NODE_NEEDED:
+    if node['found'] and node['ok'] and (not major.isdigit() or int(major) < NODE_NEEDED):
         node = {**node, 'ok': False}
     items = [
         assistant('claude', 'Claude Code', ran['claude'], None, reached.get('claude'),

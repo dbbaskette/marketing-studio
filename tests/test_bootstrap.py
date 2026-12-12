@@ -71,6 +71,20 @@ printf 'brew:%s\\n' "$*" >> "$CALLS"
     def calls(self):
         return self.log.read_text() if self.log.exists() else ''
 
+    def test_source_prerequisites_follow_the_selected_studios(self):
+        (self.root / 'ready').touch()
+        for major in (20, 22, 24):
+            self.tool('node', f'#!/bin/bash\n[ {major} -ge "$3" ]\n')
+            for studio in ('blog', 'presentation', 'training', 'infographic'):
+                done = self.run_setup('--yes', '--prerequisites', 'check', '--companions',
+                                      'install', '--studios', studio)
+                if major == 20 and studio in ('presentation', 'training'):
+                    self.assertNotEqual(done.returncode, 0)
+                    self.assertIn('Node.js 22+', done.stderr)
+                else:
+                    self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn('brew:', self.calls())
+
     def test_missing_tools_are_provisioned_then_forwarded_to_native_setup(self):
         done = self.run_setup('--yes', '--target', 'codex', '--studios', 'blog')
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -96,8 +110,8 @@ printf 'brew:%s\\n' "$*" >> "$CALLS"
         if not node:
             self.skipTest('Node is not installed on this test machine')
         version = subprocess.run([node, '--version'], capture_output=True, text=True, check=True)
-        if int(version.stdout.strip().lstrip('v').split('.')[0]) < 20:
-            self.skipTest('This regression requires Node 20 or newer')
+        if int(version.stdout.strip().lstrip('v').split('.')[0]) < 22:
+            self.skipTest('This regression requires Node 22 or newer')
         (self.root / 'ready').touch()
         self.tool('node', '#!/bin/bash\nexec ' + shlex.quote(node) + ' "$@"\n')
         done = self.run_setup('--yes', '--target', 'codex', '--assistants', 'skip')

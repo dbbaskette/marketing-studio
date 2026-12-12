@@ -297,7 +297,7 @@ class Slides:
         self._version: str | None = None
         self._copy = _stamp(self.runtime)   # the copy what is kept was asked of
         if self.node is None:
-            raise WorkspaceError('harness-slides needs Node.js 20 or newer, which was not '
+            raise WorkspaceError('harness-slides needs Node.js 22 or newer, which was not '
                                  'found on this computer. Install it, then try again.')
         # Nothing is run yet: the first command asks the version, and a tool older than
         # MINIMUM is refused then, with TooOld.

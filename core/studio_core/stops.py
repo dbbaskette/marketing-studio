@@ -61,9 +61,10 @@ def took(attempts) -> dict:
 
 def cost(seconds, dollars) -> str:
     """Time and money as a person says them: "12 minutes and about $1.40", or the time and
-    that the assistant reported no cost. A cost of nothing is never said as "$0.00": none
-    reported is said so, and a few tenths of a cent are less than $0.01."""
-    if dollars is None or float(dollars) <= 0:
+    that the assistant reported no cost. Distinguish an explicit zero from missing data."""
+    if dollars == 0:
+        return f'{lasted(seconds)} with a reported cost of $0.00'
+    if dollars is None or float(dollars) < 0:
         return f'{lasted(seconds)}; the assistant reported no cost'
     if float(dollars) < 0.005:
         return f'{lasted(seconds)} and less than $0.01'

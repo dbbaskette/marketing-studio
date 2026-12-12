@@ -131,7 +131,9 @@ class Activity:
                 item.update(state=state, ended=self.clock())
             item.pop('stopping', None)
         self._kept(ident, item, assisted)
-        self._checkpoint(ident, item['action'], 'ready' if item['state'] == 'complete' else 'stopped')
+        if item['state'] == 'complete' and item['action'] in ('suggest', 'build', 'visual-layout'):
+            self._checkpoint(ident, item['action'], 'output-saved')
+        self._checkpoint(ident, item['action'], 'completed' if item['state'] == 'complete' else 'stopped')
 
     def stop(self, ident, *, force=False):
         """Ask the running operation of one infographic to stop. True when one was asked."""
@@ -156,7 +158,7 @@ class Activity:
     def _kept(self, ident, item, assisted):
         """Give an operation in which an assistant worked to the Activity log. Best effort:
         a log that cannot be written never changes how the operation ended."""
-        if self.keep is None or not (assisted or len(item['lines'])):
+        if self.keep is None or not (assisted or item['lines'].usage or len(item['lines'])):
             return
         try:
             self.keep(ident, activity_log.entry(

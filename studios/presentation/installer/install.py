@@ -53,7 +53,7 @@ PYTHONS = ('python3', 'python3.14', 'python3.13', 'python3.12', 'python3.11',
            '/opt/homebrew/bin/python3', '/usr/local/bin/python3',
            '/Library/Frameworks/Python.framework/Versions/Current/bin/python3')
 PYTHON_NEEDED = (3, 11)
-NODE_NEEDED = 20
+NODE_NEEDED = 22
 VERSION = re.compile(r'^\d+\.\d+\.\d+$')
 HEX = {'commit': re.compile(r'^[0-9a-f]{40}$'), 'sha256': re.compile(r'^[0-9a-f]{64}$')}
 
@@ -230,9 +230,9 @@ def node_version() -> str | None:
     return found[1] if found and found[0] == 0 else None
 
 
-def node_is_enough(node: str | None) -> bool:
+def node_is_enough(node: str | None, minimum=NODE_NEEDED) -> bool:
     digits = (node or '').lstrip('v').split('.')[0]
-    return digits.isdigit() and int(digits) >= NODE_NEEDED
+    return digits.isdigit() and int(digits) >= minimum
 
 
 def brand_skill(home: Path) -> bool | None:

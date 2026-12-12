@@ -129,10 +129,12 @@ class StreamedRunsTests(Case):
             [line['text'] for line in job['lines']],
             [
                 'Started on synthetic-model',
-                'Searching the web: retry budgets',
+                'Searching the web',
                 'Handing back its answer',
             ],
         )
+        self.assertEqual(job['usage'][0]['input'], 120)
+        self.assertEqual(job['usage'][0]['cached'], 20)
         self.assertTrue(all(line['at'] for line in job['lines']))
         self.assertEqual(self.running.live('blog-synthetic'), [])
 
@@ -141,14 +143,12 @@ class StreamedRunsTests(Case):
         with blog_worker.metered() as jobs:
             found = self.generate('codex', seconds=10)
         self.assertEqual(found, VALUE)
-        self.assertEqual(
-            jobs, [{'tokens': None, 'dollars': None}]
-        )  # Codex reports none, as before.
+        self.assertEqual(jobs, [{'tokens': 15, 'dollars': None}])
         self.assertIn('--json', json.loads(self.capture.read_text()))
         [job] = self.log()
         self.assertEqual(
             [line['text'] for line in job['lines']],
-            ['Started', 'Thinking', 'Searching the web: retry budgets'],
+            ['Started', 'Thinking', 'Searching the web'],
         )
         self.assertNotIn('private', json.dumps(job))  # Never what it thought or wrote.
 
@@ -246,7 +246,8 @@ class StreamedRunsTests(Case):
         self.generate('codex', seconds=10)
         kept = json.dumps(self.log())
         self.assertNotIn('sk-synthetic', kept)
-        self.assertIn('[redacted]', kept)
+        self.assertIn('Codex reported a problem', kept)
+        self.assertNotIn('Bad request', kept)
 
     def test_out_of_time_and_stop_end_as_they_did_and_are_logged_so(self):
         self.agent(wait=True)

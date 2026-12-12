@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import marketing_studio  # noqa: F401  puts the shared core on the import path
-from studio_core import activity_log
+from studio_core import activity_log, agent_events
 
 
 @dataclass
@@ -23,12 +23,12 @@ class LinesTests(unittest.TestCase):
     def test_lines_keep_times_and_drop_the_oldest_past_the_cap(self):
         lines = activity_log.Lines(limit=3, clock=iter(f'2030-01-01T00:00:0{n}Z'
                                                          for n in range(9)).__next__)
-        for text in ('Started', 'Thinking', 'Searching the web: rolling restarts',
+        for text in ('Started', 'Thinking', 'Searching the web',
                      'Reading saved source S1', 'Handing back research-result'):
             lines.append(text)
         self.assertEqual(lines.count, 5)
         self.assertEqual([line['text'] for line in lines.items()],
-                         ['Searching the web: rolling restarts', 'Reading saved source S1',
+                         ['Searching the web', 'Reading saved source S1',
                           'Handing back research-result'])
         self.assertEqual(lines.latest(), {'at': '2030-01-01T00:00:04Z',
                                           'text': 'Handing back research-result'})
@@ -101,6 +101,56 @@ class LogTests(unittest.TestCase):
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
         self.path = Path(holder.name) / 'project' / 'work' / activity_log.FILE
+
+    def test_queries_and_provider_errors_are_not_activity(self):
+        private = 'synthetic private phrase'
+        lines = activity_log.Lines()
+        for tool in ('save_source', 'search_source', 'web_search', 'search_icons', 'read_input'):
+            lines.append(agent_events.describe(tool, {'url': 'https://a:b@example.invalid/?token=private#fragment',
+                'query': private, 'words': private, 'name': private, 'source_id': private}))
+        lines.append('Searching the web: ' + private)
+        reader = agent_events.CodexEvents()
+        for line in reader.feed({'type': 'error', 'message': private}):
+            lines.append(line)
+        activity_log.append(self.path, activity_log.entry('Check', 'research', None, 'failed',
+                            lines, detail='https://example.invalid/?key=private'))
+        for hidden in ('private', 'example.invalid', 'fragment', 'a:b'):
+            self.assertNotIn(hidden, self.path.read_text())
+
+    def test_usage_is_recorded_once_and_cache_is_part_of_input(self):
+        lines = activity_log.Lines()
+        claude = agent_events.ClaudeEvents()
+        claude.feed({'type': 'result', 'subtype': 'success', 'total_cost_usd': 0,
+                     'usage': {'input_tokens': 10, 'cache_creation_input_tokens': 4,
+                               'cache_read_input_tokens': 20, 'output_tokens': 3}})
+        lines.measure(claude)
+        codex = agent_events.CodexEvents()
+        codex.feed({'type': 'turn.completed', 'usage': {'input_tokens': 34,
+                    'cached_input_tokens': 20, 'output_tokens': 3}})
+        codex.feed({'type': 'turn.completed'})
+        lines.measure(codex)
+        activity_log.append(self.path, activity_log.entry('Check', 'research', None, 'failed', lines))
+        first, second = activity_log.view(self.path)['jobs'][0]['usage']
+        self.assertEqual(first, dict(input=34, cached=20, output=3, dollars=0, partial=False))
+        self.assertEqual(second, dict(first, partial=True, dollars=None))
+        self.assertEqual(activity_log.totals([{'dollars': 1, 'tokens': 37}, {'assistant': True}]),
+                         (None, None))
+        self.assertEqual(activity_log.totals([{'dollars': 0, 'tokens': 37}, {'runner': True}]), (0, 37))
+
+    def test_saved_work_milestones_exclude_setup_and_freeze_at_completion(self):
+        def at(n):
+            return f'2030-01-01T00:00:{n:02d}Z'
+        activity_log.checkpoint(self.path, 'accepted', at=at(0))
+        for step, second in [('research', 1), ('scan', 3), ('document@101', 6),
+                             ('document@201', 7), ('deck-outline@101', 9)]:
+            activity_log.checkpoint(self.path, 'output-saved', step, at(second))
+        activity_log.checkpoint(self.path, 'completed', at=at(12))
+        jobs = [{'step': 'scan', 'started_at': at(2), 'ended_at': at(3), 'outcome': 'finished'},
+                {'step': 'scan', 'started_at': at(1), 'ended_at': at(2), 'outcome': 'failed'}]
+        timing = activity_log.timing(self.path, jobs)
+        self.assertEqual([timing[k] for k in ('first_result_seconds', 'first_outline_seconds',
+                          'first_draft_seconds', 'first_slide_seconds', 'completion_seconds',
+                          'elapsed_seconds', 'retries')], [1, 3, 6, 9, 12, 12, 1])
 
     def test_endings_read_from_an_outcome(self):
         self.assertEqual(activity_log.ending(Ended(True)), 'finished')
@@ -206,7 +256,7 @@ class LogTests(unittest.TestCase):
 
     def test_the_log_holds_plain_lines_only(self):
         lines = activity_log.Lines()
-        lines.append('Searching the web: rolling restart minimum instances')
+        lines.append('Searching the web')
         lines.append(json.dumps({'type': 'user', 'message': {'content': 'The task text'}}))
         activity_log.append(self.path, activity_log.entry(
             'Investigating', 'research:investigate-1', None, 'failed', lines,
@@ -215,7 +265,7 @@ class LogTests(unittest.TestCase):
         self.assertEqual(set(written), {'id', 'label', 'step', 'started_at', 'ended_at',
                                         'outcome', 'lines', 'dropped'})
         self.assertEqual([line['text'] for line in written['lines']],
-                         ['Searching the web: rolling restart minimum instances'])
+                         ['Searching the web'])
         self.assertNotIn('The task text', self.path.read_text())
 
 
