@@ -546,7 +546,8 @@
   }
 
   function spentSays(spent) {
-    // A cost of nothing is never said as $0.00.
+    if (given(spent.reported_dollars)) return money(spent.reported_dollars) + ' reported · partial';
+    if (spent.dollars === 0) return '$0.00 reported';
     if (given(spent.dollars) && Number(spent.dollars) > 0) {
       return Number(spent.dollars) < 0.005 ? 'less than $0.01' : money(spent.dollars);
     }

@@ -33,6 +33,21 @@ class ReleaseTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
 
+    @mock.patch('studio_core.companions.node_version', return_value='v20.19.0')
+    def test_slide_runtime_check_precedes_install_writes(self, version):
+        home = self.root / 'home'
+        module = installer()
+        args = ['--home', str(home), '--yes', '--json', '--companions', 'install', '--studios', 'training']
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(module.main([*args, '--dry-run']), 0)
+        plan = json.loads(out.getvalue())
+        self.assertEqual(plan['node_minimum'], 22)
+        self.assertFalse(plan['node_ready'])
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(module.main(args), 1)
+        self.assertIn('Node.js 22', err.getvalue())
+        self.assertFalse(home.exists())
+
     def archive(self, entries):
         path = self.root / 'input.tar.gz'
         with tarfile.open(path, 'w:gz') as archive:

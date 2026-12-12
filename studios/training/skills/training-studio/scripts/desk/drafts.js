@@ -3803,8 +3803,12 @@ function outlinePlanReview(plan, held) {
   const sampled = plan.scan.inputs || [];
   if (sampled.length) {
     const missing = sampled.filter(item => item.status === 'Empty' || item.status.startsWith('Skipped')).length;
-    const label = 'Quick scan sources · ' + (sampled.length - missing) + ' of ' + sampled.length + ' supplied text';
-    box.append(add(make('details', 'outline-notes'), make('summary', '', label),
+    const label = 'Quick scan sources · ' + (sampled.length - missing) + ' of ' + sampled.length + ' with text';
+    const details = make('details', 'outline-notes');
+    const summary = make('summary', '', label);
+    details.dataset.key = 'quick-scan-sources';
+    summary.dataset.key = 'quick-scan-sources-toggle';
+    box.append(add(details, summary,
       ...sampled.map(item => make('p', '', item.source + ' · ' + item.status))));
   }
   const overview=add(make('details','outline-notes'),make('summary','','Research approach, scan and limits'),

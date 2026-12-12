@@ -221,6 +221,17 @@ def totals(attempts):
     return (round(cost, 4) if cost is not None else None, total('tokens'))
 
 
+def spending(attempts):
+    """Keep the known subtotal available when some jobs did not report a cost."""
+    cost, tokens = totals(attempts)
+    result = {'dollars': cost, 'tokens': tokens}
+    if cost is None:
+        known = [a['dollars'] for a in attempts if a.get('dollars') is not None]
+        if known:
+            result['reported_dollars'] = round(sum(known), 4)
+    return result
+
+
 def stop_detail(outcome):
     """Provider errors can echo the entire task. Keep only the reason and duration."""
     if outcome.finished:
@@ -264,9 +275,9 @@ def entry(label: str, step: str, started_at: str | None, ended: str, lines,
 def result_kind(unit):
     """Only known, saved outputs count. Research and setup are separate."""
     step = unit.partition('@')[0] if isinstance(unit, str) else ''
-    if step in ('scan', 'outline', 'desk-outline', 'suggest'):
+    if step in ('scan', 'outline', 'desk-outline', 'suggest', 'stories'):
         return 'outline'
-    if step in ('document', 'brief', 'draft', 'desk-draft', 'desk-first-pass', 'build', 'visual-layout'):
+    if step in ('document', 'brief', 'draft', 'desk-draft', 'desk-first-pass', 'build', 'visual-layout', 'scene'):
         return 'draft'
     if step in ('deck-outline', 'build-whole', 'deck-whole', 'build-render', 'extract', 'slide-text'):
         return 'slide'

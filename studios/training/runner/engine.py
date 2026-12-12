@@ -7452,8 +7452,7 @@ class Engine(Reviewing):
         # job under the research step, with its round: the research row carries them all.
         for step in found.steps:
             tried = attempts(record, step.id)
-            dollars = [attempt['dollars'] for attempt in tried
-                       if attempt.get('dollars') is not None]
+            dollars, _ = activity_log.totals(tried)
             if step.id == failed:
                 status = 'failed'
             elif step.id in found.done:
@@ -7480,7 +7479,7 @@ class Engine(Reviewing):
                 'attempts': len(tried),
                 'seconds': round(sum(attempt.get('seconds') or 0 for attempt in tried), 1)
                 if tried else None,
-                'dollars': round(sum(dollars), 4) if dollars else None,
+                'dollars': dollars,
                 'error': self._error(record, found, step, status)})
         return listed
 
@@ -7963,7 +7962,7 @@ class Engine(Reviewing):
             problem = {'what': found.next.why, 'action': 'new' if fresh else None,
                        'label': 'New training' if fresh else None,
                        'kept': 'Everything in the training\'s folder is as it was.'}
-        dollars, tokens = spent(record)
+        usage = activity_log.spending(attempts(record))
         objections = workspace.review_file('research')
         drawing = self._drawing(found)
         level = self._level(drawing) if drawing else None
@@ -8006,7 +8005,7 @@ class Engine(Reviewing):
             'workers': workers,
             'research_progress': (record.get('research_execution') or {}).get('progress'),
             'timing': timing,
-            'spent': {'dollars': dollars, 'tokens': tokens},
+            'spent': usage,
             'ahead': self._still_to_come(record, found),
             'note': self._note_view(record),
             'question': ({'id': asked['id'], 'text': asked['text'], 'from': asked['from']}
@@ -8265,10 +8264,10 @@ class Engine(Reviewing):
                      'driver': found.get('driver'),
                      **({'execution': found['execution']} if found.get('execution') else {})}
             if found.get('mine'):
-                dollars, tokens = spent(record)
+                usage = activity_log.spending(attempts(record))
                 runs.append({**shown, 'needs': bool(found.get('needs')),
                              'queue': self._queue(self._run(root)),
-                             'spent': {'dollars': dollars, 'tokens': tokens},
+                             'spent': usage,
                              'notice': found.get('notice')})
             elif shown['driver'] is not None:
                 elsewhere.append({**shown, 'last_shared': found.get('last_shared'),

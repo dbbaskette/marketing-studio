@@ -131,8 +131,6 @@ class Activity:
                 item.update(state=state, ended=self.clock())
             item.pop('stopping', None)
         self._kept(ident, item, assisted)
-        if item['state'] == 'complete' and item['action'] in ('suggest', 'build', 'visual-layout'):
-            self._checkpoint(ident, item['action'], 'output-saved')
         self._checkpoint(ident, item['action'], 'completed' if item['state'] == 'complete' else 'stopped')
 
     def stop(self, ident, *, force=False):

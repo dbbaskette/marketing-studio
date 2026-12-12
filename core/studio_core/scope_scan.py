@@ -1,8 +1,8 @@
 """Bounded provisional scope shared by the two desk studios; never accepted evidence."""
-import re
-from collections import Counter
 import hashlib
 import math
+import re
+from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 
@@ -74,7 +74,7 @@ def sample(offered, limit=INPUT_CHARS, *, plan_chars=0):
             if size >= 400 and size < len(full) and not (plan_chars and index == 0):
                 # Keep the opening and sample the interior and end, marking omissions.
                 part = (size - 6) // 4
-                middle = (len(full) - part) // 2
+                middle = max(size - 6 - 2 * part, (len(full) - part) // 2)
                 snippet = '\n…\n'.join((full[:size - 6 - 2 * part],
                                       full[middle:middle + part], full[-part:]))
             pieces.append({'id': key, 'source': name, 'excerpt': snippet, 'partial': size < len(full)})
@@ -82,6 +82,13 @@ def sample(offered, limit=INPUT_CHARS, *, plan_chars=0):
                      'Excerpt only' if size < len(full) else 'Full text')
         coverage.append({'source': name, 'status': state})
     return pieces, coverage
+
+
+def excerpts(offered, limit=INPUT_CHARS):
+    """Keep the names and snippets contract for callers without a coverage view."""
+    pieces, _ = sample(offered, limit)
+    return [piece['source'] for piece in pieces], [
+        {k: piece[k] for k in ('source', 'excerpt', 'partial')} for piece in pieces]
 
 
 def research_scope(about, sections, field):

@@ -133,7 +133,11 @@ def work(engine, root, found, record):
     offered = engine._sources(root, record)[1] if record.get('documents') else []
     # The scan reads a bounded amount. Shortest first, so that a short document, such as the
     # person's own outline for the session, is read whole before a long one uses the room.
-    offered = sorted(offered, key=lambda source: len(str(source.get('text') or '')))
+    def reading_order(source):
+        size = len(str(source.get('text') or '').strip())
+        return (size == 0, size)
+
+    offered = sorted(offered, key=reading_order)
     # An outline the person uploaded as the plan is read first and at greater length: it is
     # what the outline is made from, and may be longer than any one source's share.
     plan = record['outline_first'].get('plan') or {}

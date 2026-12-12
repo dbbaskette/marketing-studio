@@ -111,6 +111,20 @@ class OutlineTests(StudioCase):
         self.assertLessEqual(len(sources),40)
         self.assertTrue(all(one['partial'] for one in sources))
 
+    def test_duplicate_titles_map_to_distinct_files_before_empty_sources(self):
+        root = self.start()
+        record = self.engine._load(root)
+        record['documents'] = {'done': 'synthetic'}
+        offered = [dict(title='Blank', text=' ') for _ in range(40)]
+        offered.extend([dict(title='Agenda', file='one.txt', text='short'),
+                        dict(title='Agenda', file='two.txt', text='longer plan')])
+        with mock.patch.object(self.engine, '_sources', return_value=([], offered)):
+            work, _, files, coverage = outline.work(self.engine, root, self.engine._survey(root, record), record)
+        self.assertEqual(work.prepared['artifacts']['scan']['sources'], ['S1', 'S2'])
+        self.assertEqual(files['S1'], ('[S1] Agenda', 'one.txt'))
+        self.assertEqual(files['S2'], ('[S2] Agenda', 'two.txt'))
+        self.assertEqual(len(coverage), len(offered))
+
     def test_the_scan_reads_the_shortest_documents_first_and_may_name_the_persons_own_plan(self):
         root=self.start()
         record=self.engine._load(root);record['documents']={'done':'synthetic'}

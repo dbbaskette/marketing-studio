@@ -62,7 +62,8 @@ or preview and completion appear when the studio records those events.
 Work can overlap. Adding these times together will overstate elapsed time.
 
 Expand a job to see reported input, cached input, output and cost. Cached input
-is already part of input. A missing cost stays unknown. An explicit zero is
+is already part of input. A missing cost stays unknown. Status labels a known
+subtotal as partial when some jobs have no price. An explicit zero is
 shown separately. Failed and stopped jobs keep the usage they reported.
 A retry counts a failed, limited or timed-out job followed by another attempt
 at the same step in retained history. Job details stay on this computer.

@@ -709,10 +709,10 @@ class JobNameTests(unittest.TestCase):
                   'research:review-2': [tried('4', 50, 0.5)],
                   'research:instance-min': [tried('9', 999, 9.0)], 'outline': [tried('9', 9)]}
         self.assertEqual(contract.last_rounds(record),
-                         {'rounds': 2, 'jobs': 3, 'seconds': 560, 'dollars': 2.25})
+                         {'rounds': 2, 'jobs': 3, 'seconds': 560, 'dollars': None})
         self.assertEqual(contract.last_rounds({'research-author': [tried('1', 10, 0.1)],
                                                'research-review': [tried('2', 20)]}),
-                         {'rounds': 0, 'jobs': 2, 'seconds': 30, 'dollars': 0.1})
+                         {'rounds': 0, 'jobs': 2, 'seconds': 30, 'dollars': None})
         self.assertIsNone(contract.last_rounds({'outline': [tried('1', 5)]}))
 
 

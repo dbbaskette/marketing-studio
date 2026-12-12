@@ -14,6 +14,15 @@ class CoverageTests(unittest.TestCase):
             self.assertTrue(all(p['excerpt'].endswith(p['source']) for p in pieces))
             self.assertEqual([p['status'] for p in coverage], ['Excerpt only'] * 8)
 
+    def test_nearly_complete_excerpt_does_not_repeat_any_source_character(self):
+        source = ''.join(chr(0x4e00 + i) for i in range(401))
+        names, pieces = scope_scan.excerpts([dict(title='Plan', text=source)], limit=400)
+        self.assertEqual(names, ['Plan'])
+        self.assertEqual(set(pieces[0]), {'source', 'excerpt', 'partial'})
+        snippet = pieces[0]['excerpt'].replace('\n…\n', '')
+        self.assertEqual(len(snippet), 394)
+        self.assertEqual(''.join(sorted(set(snippet))), snippet)
+
     def test_short_sources_priority_plan_duplicate_titles_and_limits(self):
         docs = [dict(title='a' * 300 + str(i), text='x' * 50000) for i in range(42)]
         docs[1]['text'] = 'short'

@@ -569,7 +569,8 @@ class HaltTests(StudioCase):
         self.assertEqual((view['state'], view['problem']['action']), ('stopped', 'resume'))
         self.assertIn('This deck has spent $1.50', view['sentence'])
         self.assertNotIn('spending', view)
-        self.assertGreaterEqual(view['spent']['dollars'], 1.5)
+        self.assertIsNone(view['spent']['dollars'])
+        self.assertEqual(view['spent']['reported_dollars'], 1.5)
         self.assertTrue(self.engine.activity(root) is not None)
         self.assertEqual((root / 'run.json').read_bytes(), before,
                          'reading it rewrites nothing')
