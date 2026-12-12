@@ -234,7 +234,7 @@ class Reviewing:
         return {**account, 'outside': said} if account and said else account
 
     def _review_view(self, root, record, found):
-        if found.next.kind != 'review' or found.next.step.id == 'review:training-plan':
+        if found.next.kind != 'review' or found.production or found.next.step.id == 'review:training-plan':
             return None
         phase = found.next.step.id.partition(':')[2]
         items = []

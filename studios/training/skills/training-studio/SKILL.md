@@ -5,6 +5,8 @@ description: Turn a topic into researched training in the current directory, wit
 
 # Training Studio
 
+Teach for the learner's task and time. Model a decision, explain a mistake, then practice a changed case. Follow approved outcomes.
+
 Use checked `studio desk` commands for new work: [conversation](references/conversation.md), [look/design answers](references/answers.md), [later requests](references/requests.md), [completion](references/completion.md). No browser or nested assistant is needed.
 
 ## Start or continue

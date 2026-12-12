@@ -108,34 +108,39 @@ def flow(steps, extra=(), edges=()):
 
 
 TRAINING_PLAN = flow(
-    (('open', 'studio', 'Open Training Studio', 'Shared setup the first time'),
-     ('new', 'you', 'New training', 'Goal, materials, sources'),
-     ('scan', 'assistant', 'Quick scan', 'One bounded provisional outline'),
-     ('check', 'you', 'Review the training outline', 'Edit sections and questions',
+    (('open', 'studio', 'Open Training Studio', 'Start a new learner guide'),
+     ('new', 'you', 'Describe the learner’s task', 'Audience, time and sources'),
+     ('scan', 'assistant', 'Quick scan', 'Draft an editable outline'),
+     ('check', 'you', 'Review the training outline', 'Outcome, practice and timing',
       'Approve outline & research'),
-     ('research', 'assistant', 'Research approved sections', 'Up to 3 active investigators'),
-     ('combine', 'assistant', 'Combine section drafts', 'Keep completed contributions'),
-     ('verify', 'assistant', 'Check the assembled research', 'Independent whole-report check'),
-     ('plan', 'assistant', 'Teaching plans', 'Approved scope and checked evidence'),
-     ('build', 'studio', 'Build selected materials', 'No second topics approval')),
-    (('changes', 1, 3, 'you', 'Edit locally', 'No assistant job'),),
-    (('check', 'changes', 'both', ''),))
+     ('research', 'assistant', 'Research approved lessons', 'Up to three areas at once'),
+     ('combine', 'assistant', 'Draft lesson sections', 'Keep completed contributions'),
+     ('verify', 'assistant', 'Check the research', 'Review the assembled evidence'),
+     ('plan', 'assistant', 'Plan the teaching', 'Use the approved outcomes'),
+     ('build', 'assistant', 'Write the learner guide', 'Explain, demonstrate, practice')),
+    (('changes', 1, 3, 'you', 'Save outline', 'Edit without starting research'),
+     ('early', 1, 5, 'you', 'Open Lesson preview', 'Read saved lessons and sources'),
+     ('flags', -1, 6, 'you', 'Decide on flagged passages', 'Include, warn or exclude')),
+    (('check', 'changes', 'both', ''), ('combine', 'early', 'side', ''),
+     ('verify', 'flags', 'both', '')))
 
 
 TRAINING_BUILD = flow(
-    (('make', 'assistant', 'Build the materials', 'Guide, brief, practice, Yoodli'),
-     ('text', 'you', 'Review slide text', 'When a deck is chosen',
-      'Approve text & design deck'),
-     ('design', 'assistant', 'Design the deck', 'Harness Slides, in your brand'),
-     ('desk', 'you', 'Refine on the desk', 'Edit, notes, Finishing'),
-     ('ready', 'you', 'Mark ready', 'Each material or a level'),
-     ('index', 'studio', 'Index written', 'Once every material is ready'),
-     ('share', 'you', 'Share it, if you choose', 'Download, Google Doc, Publish')),
-    (('rewrite', 1, 1, 'you', 'Ask for changes', 'Slide text rewritten'),
-     ('held', 1, 3, 'you', 'Review affected work', 'Update selected scope or keep'),
-     ('draft', -1, 4, 'you', 'Return to draft', 'After an edit or Undo')),
-    (('text', 'rewrite', 'both', ''), ('desk', 'held', 'both', ''),
-     ('ready', 'draft', 'side', ''), ('draft', 'desk', 'back', '')))
+    (('make', 'you', 'Review the guide', 'Use the lesson map and learner view'),
+     ('approve', 'you', 'Approve guide', 'Accept the current revision',
+      'If you want slides'),
+     ('text', 'you', 'Write slide text', 'Request words and speaker notes'),
+     ('words', 'you', 'Approve slide text', 'Review the wording first',
+      'If you want a designed deck'),
+     ('draw', 'you', 'Design deck', 'Start drawing the slides'),
+     ('design', 'assistant', 'Build the deck', 'Harness Slides, in your brand'),
+     ('ready', 'you', 'Review the slides', 'Edit and mark ready'),
+     ('share', 'you', 'Export & share', 'Choose a destination')),
+    (('rewrite', 1, 0, 'you', 'Edit Guide', 'Revise a passage or add an example'),
+     ('guide', -1, 1, 'you', 'Finish with the guide', 'Download or share'),
+     ('download', 1, 3, 'you', 'Download the text', 'Keep the words without design')),
+    (('make', 'rewrite', 'both', ''), ('approve', 'guide', 'side', ''),
+     ('words', 'download', 'side', '')))
 
 BLOG_WRITE = flow(
     (('open', 'studio', 'Open Blog Studio', 'Shared setup the first time'),

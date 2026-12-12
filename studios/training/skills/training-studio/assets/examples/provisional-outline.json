@@ -20,7 +20,10 @@
       ],
       "questions": [
         "Which concepts and prerequisites matter?"
-      ]
+      ],
+      "minutes": 8,
+      "exclude": "Details outside the decision.",
+      "exercise": "Choose an approach and explain the constraint that makes it fit."
     },
     {
       "id": "section-application",
@@ -30,7 +33,10 @@
       ],
       "questions": [
         "Which worked examples and limits support the learning goal?"
-      ]
+      ],
+      "minutes": 12,
+      "exclude": "Unrequested variants.",
+      "exercise": "Change one condition and justify whether the original choice still fits."
     }
   ],
   "personal_questions": []

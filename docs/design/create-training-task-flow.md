@@ -1,11 +1,8 @@
 # Create training: flow and task boundaries
 
-Updated 2026-11-06 for creator decisions (#385), readable-first ordering (#387),
-truthful progress (#388), and the Golden Gate v2 UI audit (#391).
-The overall progress map (#392) is implemented; the parallel scheduler below
-remains a proposal.
-This describes new outline-first Training Studio desk runs; saved older runs keep
-their recorded workflow. Optional outputs are omitted when not selected.
+New Training Studio guide projects use the following gates (#585). Existing saved
+workflows and starts without a guide keep their recorded behavior. The later
+scheduling proposal is separate from what runs today.
 
 Boxes labeled **1, 2, … n** are separate tasks eligible to run concurrently;
 `n` is the number of units in that group, not the number of simultaneous agents.
@@ -13,7 +10,7 @@ Forks show independent work and joins show required completion boundaries.
 Research currently allows up to three active agents; the proposed graph uses one
 shared three-agent allowance across eligible work.
 
-## Current flow
+## New learner guides
 
 ```mermaid
 flowchart TD
@@ -23,12 +20,18 @@ flowchart TD
     D --> D1[Research area 1]
     D --> D2[Research area 2]
     D --> DN[Research area … n]
+    D1 --> E1[Read approved task and each accepted finding as it arrives]
+    D2 --> E1
+    DN --> E1
     D1 --> E[Wait for all area evidence]
     D2 --> E
     DN --> E
     E --> F1[Write research section 1]
     E --> F2[Write research section 2]
     E --> FN[Write research section … n]
+    F1 --> P[Read saved lesson and sources while peers finish]
+    F2 --> P
+    FN --> P
     F1 --> G[Assemble final research brief: 1 agent]
     F2 --> G
     FN --> G
@@ -37,22 +40,29 @@ flowchart TD
     I -->|Flags remain| J{Creator includes, warns or excludes}
     J -->|Save choices, then Continue| K
     J -->|Explicit correction attempt| D
-    I -->|Yes| K[Draft next level plan]
+    I -->|Yes| K[Check internal plan against approved lessons]
     K --> L[Level: learner guide]
-    L --> M[Level: reference brief]
+    L --> A1{Edit and approve guide}
+    A1 -->|Guide only| U
+    A1 -->|Request selected brief| M[Write reference brief]
+    A1 -->|Other outputs| S
     M --> S{More levels?}
-    S -->|Yes| K
-    S -->|No| R[All levels: practice scenarios, then Yoodli layouts]
-    R --> N[Next level: slide text]
-    N --> O{Person approves slide text}
-    O --> P1[Draw slide section 1]
-    O --> P2[Draw slide section 2]
-    O --> PN[Draw slide section … n]
+    S -->|Request next level| K
+    S -->|Request selected extras separately| R[Practice then optional Yoodli]
+    S -->|Request slide text| N[Edit and export slide text]
+    R -->|Request slide text| N
+    R -->|No slides| T
+    S -->|No more work| T
+    N --> O{Approve current text}
+    O --> Z{Download text or request design}
+    Z -->|Design deck| P1[Draw slide section 1]
+    Z -->|Design deck| P2[Draw slide section 2]
+    Z -->|Design deck| PN[Draw slide section … n]
     P1 --> Q[Assemble, render, review and repair deck]
     P2 --> Q
     PN --> Q
     Q --> V{More decks?}
-    V -->|Yes| N
+    V -->|Request next text| N
     V -->|No| T[Person reviews materials and marks them ready]
     T --> U[Requested copies and final index]
 ```
@@ -75,10 +85,10 @@ all investigators, and independent checking waits for the assembled dossier.
 Completed research areas and section contributions survive unrelated failures.
 The final research brief now has a narrow assembly role and uses the saved
 combining allowance (issue #377, merged in PR #380).
-Training Studio runs one independent check per explicit attempt. In a new training an
-assistant decides the remaining flags and the run carries on (recorded as automatic,
-never as the creator's); where the form asked, or in a saved training, remaining
-flags become creator choices. The original independent verdict is retained either way.
+Training Studio runs one independent check per explicit attempt. On the new
+training form the creator decides remaining flags by default. Opting into automatic
+decisions records the assistant as the decision maker. Existing projects retain
+their choice. The original independent verdict is retained either way.
 Exclusions also omit dependent content. An explicit retry can request one correction
 and another check; ordinary viewing or saving decisions starts no provider work.
 Final-author objections survive revisions to other sections.

@@ -2,6 +2,10 @@
 
 On the desk a deck is made in two checked steps: what it says (its outline), then its drawing, the section compositions you submit, which Training Studio compiles, previews and audits against the brand. A refusal says what is missing.
 
+On the native guide path, start the words only when requested after guide approval.
+Use the guide's examples and outcomes. Keep text and notes exportable. Approval applies
+to the current words. Wait for **Design deck** before starting visual production.
+
 ## What the deck must do
 
 - **Goal.** What the audience should be able to do after the deck, from the blueprint's objectives.

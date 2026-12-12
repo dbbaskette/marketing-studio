@@ -43,6 +43,42 @@ class OutlineTests(StudioCase):
         self.assertTrue(tools.submit_artifact('scan', json.dumps(result))[0])
         return agents.Outcome(True, cost=0.02, seconds=1)
 
+    def test_guide_first_scopes_role_and_references_and_routes_personal_questions(self):
+        root = self.start(guide_first=True, materials=['document'])
+        job = self.workers.of('scan')[0]
+        self.assertIn('Design backwards', job.guidance)
+        self.assertIn('predict its observable result', job.task)
+        self.assertNotIn('Explain the main concepts and prerequisites', job.task)
+        self.assertNotIn('Kind of brief:', job.task)
+        self.assertIn('one modest, testable learner task', job.guidance)
+        self.assertIn('as reference only', job.guidance)
+        value = outline.seed('Synthetic subject', ['What changes in failover?', 'Which backup is current?'])
+        value['sections'][0]['title'] = 'Backup'
+        value['sections'][1]['title'] = 'Failover'
+        result = outline.validate(json.dumps(dict(value, plan_source='S1')),
+                                  {'guide_first': True, 'sources': ['S1']})
+        self.assertNotIn('plan_source', json.loads(result[3]))
+        value['sections'][0].update(minutes=12, exclude='Advanced lab', exercise='Compare two examples.')
+        self.assertEqual(outline.checked(value), value)
+        for invalid in (0, True, 'ten', 1441):
+            bad = copy.deepcopy(value)
+            bad['sections'][0]['minutes'] = invalid
+            with self.assertRaises(WorkspaceError):
+                outline.checked(bad)
+        first, second = outline.research_items(value, True)
+        self.assertIn('Which backup', first['question'])
+        self.assertNotIn('What changes', first['question'])
+        self.assertIn('What changes', second['question'])
+        self.assertIn('Learner outcome', second['question'])
+
+    def test_scope_check_detects_wrong_course_even_with_valid_citations(self):
+        from runner import worker_tools
+        from runner_support import BLUEPRINT
+        errors, *_ = worker_tools.check_blueprint(BLUEPRINT,
+            {'lessons': [{'title': 'Other topic', 'objectives': ['Diagnose a failure']}]})
+        self.assertTrue(any('approved lesson' in error for error in errors))
+        self.assertTrue(any('approved objectives' in error for error in errors))
+
     def test_one_quick_scan_waits_for_local_outline_approval(self):
         root = self.start(research_questions=['What are the failure limits?'])
         shown = self.view(root)

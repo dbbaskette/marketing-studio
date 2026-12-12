@@ -1033,7 +1033,7 @@ async function app(file) {
   // {research: true} loads the shared research panel (research.js) too.
   for (const script of [...(plan.activity === false ? [] : ['activity.js']),
     ...(plan.research ? ['research.js'] : []), 'markdown.js', 'drafting.js', 'app.js',
-    'drafts.js']) {
+    'lessons.js', 'drafts.js']) {
     vm.runInContext(fs.readFileSync(path.join(PAGE, script), 'utf8'), context, { filename: script });
   }
   await settle();
@@ -1151,6 +1151,12 @@ async function app(file) {
         const chosen = listed.find((one) => one.title === step.command);
         if (!chosen) throw new Error('Search and jump lists no ' + step.command);
         chosen.run();
+      }
+      if (step.pressFocused) {
+        const event = { key: step.pressFocused, preventDefault() {}, stopPropagation() {} };
+        document.activeElement.dispatch('keydown', event);
+        // A keydown can move focus. The browser releases the key on the new control.
+        document.activeElement.dispatch('keyup', event);
       }
       if (step.key) for (const listener of documentListeners.keydown || []) listener({ key: step.key });
     } catch (failure) {

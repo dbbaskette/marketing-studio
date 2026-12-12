@@ -704,6 +704,14 @@ class PartsListTests(unittest.TestCase):
         start = kit.index('/* --- the parts of a project')
         return uncommented(kit[start:kit.index('/* --- the desk (drafting.js)')])
 
+    def test_training_guide_keeps_status_below_the_reader_on_wide_screens(self):
+        css = (ROOT / 'ui-kit/style.css').read_text(encoding='utf-8')
+        rule = css.index('body:not([data-focus="reading"]) #main:has(> :is(.guide-work')
+        self.assertGreater(rule, css.index('max-width:89.999rem'))
+        self.assertIn('[work rail] minmax(0,54rem)', css[rule:css.index('}', rule)])
+        self.assertIn('.workbench-rail { grid-column:work; grid-row:auto; }', css[rule:])
+        self.assertIn('body:not([data-focus="reading"]) #main:has(.guide-map)', css[rule:])
+
     def test_presentation_studio_lists_its_parts_before_the_desk_as_the_page_says(self):
         # Review of #544: the per-studio row names the parts a deck has before it reaches the
         # desk, and the page draws those names and states.

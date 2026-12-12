@@ -377,14 +377,14 @@ class LayoutTests(test_desk.ScriptedPage, test_desk.PageCase):
         self.assertLess(review.index('3. Outputs and review'), review.rindex('Start'))
         self.assertIn('Outputs:', review)
 
-    def test_the_sheet_sends_what_the_wizard_sent(self):
+    def test_the_sheet_sends_guide_first_with_selected_outputs(self):
         result = self.run_page(self.begun(), [
             {'click': 'New training'}, *self.FILLED,
             {'click': 'Technical upskilling'},
             {'tick': 'Reference brief'},
             {'tick': 'Practice scenarios'}, {'tick': '301'},
             {'click': 'About the reference brief'}, {'click': 'A comparison'},
-            {'click': 'Google Slides'}, {'click': 'Deck brand'},
+            {'click': 'Google Slides'}, {'click': 'Advanced settings'}, {'click': 'Deck brand'},
             {'fill': 'The brand’s variant', 'value': 'dark'},
             {'click': 'Copies of the guide and brief'}, {'tick': 'Google Docs'},
             {'fill': 'How long it should take', 'value': '30 minutes'},
@@ -400,7 +400,7 @@ class LayoutTests(test_desk.ScriptedPage, test_desk.PageCase):
             'audience': 'Platform engineers new to it.', 'purpose': 'Technical upskilling',
             'levels': ['101', '301'], 'brief_kind': 'competitive', 'time_limit': '30 minutes',
             'research_from': {'documents': False, 'sites': [], 'web': True},
-            'research_questions': [''], 'deck_target': 'google',
+            'research_questions': [''], 'guide_first': True, 'flags_review': True, 'deck_target': 'google',
             'brand': {'brand': 'example-co', 'variant': 'dark'}, 'delivery': 'live',
             'walkthrough': False, 'copies': ['google'], 'yoodli': False,
             'materials': ['document', 'brief', 'scenario'], 'scenario_plan': {'mode': 'ai', 'scenarios': []},

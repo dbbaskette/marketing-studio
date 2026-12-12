@@ -102,7 +102,8 @@ def refusal(record: dict, state: str, mine: bool, busy: bool) -> str | None:
     if state == 'working' or busy:
         return WORKING
     if state == 'done':
-        return FINISHED
+        from runner import material_flow
+        return None if material_flow.guide_first(record) else FINISHED
     return None if state in ALLOWED else WORKING
 
 
@@ -424,6 +425,8 @@ def plan(engine, root: Path, session: dict, record: dict, sent: dict) -> dict:
     changed = [name for name in new if new[name] != now[name]]
     kinds = _sources_changed(root, record, prepared, checked['research_from'])
     changed += [kind for kind in SOURCE_KINDS if kind in kinds]
+    if session.get('guide_first') and ('document' not in new['materials'] or new['walkthrough']):
+        raise WorkspaceError('Keep the learner guide and separate text approval for this training.')
     stop = locked(root, session, record)
     for name in changed:
         if name in stop:

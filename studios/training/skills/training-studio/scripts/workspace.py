@@ -870,6 +870,10 @@ def person_statuses(root: Path, session: dict, known: dict[str, str] | None = No
     for name, status in known.items():
         base = split(name)[0].partition(':')[0]
         approved = (session['artifacts'].get(name) or {}).get('approved') or {}
+        # The approved outline owns scope in the guide-first flow. The internal
+        # mapping must still pass its checks and be current, but is never a deliverable.
+        if base == 'blueprint' and session.get('guide_first'):
+            continue
         if (base in PERSON_MARKED and status == 'approved'
                 and approved.get('by') in DESK_ACCEPTED
                 and ready.get(name) != approved.get('sha256')):

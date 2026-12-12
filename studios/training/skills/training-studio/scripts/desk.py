@@ -36,6 +36,7 @@ PAGE = {
     '/drafting.js': ('drafting.js', 'text/javascript; charset=utf-8'),
     '/research.js': ('research.js', 'text/javascript; charset=utf-8'),
     '/activity.js': ('activity.js', 'text/javascript; charset=utf-8'),
+    '/lessons.js': ('lessons.js', 'text/javascript; charset=utf-8'),
     '/drafts.js': ('drafts.js', 'text/javascript; charset=utf-8'),
     '/style.css': ('style.css', 'text/css; charset=utf-8'),
 }

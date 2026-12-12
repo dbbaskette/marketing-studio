@@ -194,7 +194,9 @@ const SHARE_SAYS = [
   'Only when I ask: everything stays on this computer, and your team sees nothing new, '
     + 'until you press “Share now”.',
 ];
-const PURPOSES = ['Field enablement', 'Technical upskilling', 'General knowledge'];
+// Append to preserve the saved indexes of unfinished forms. A technical topic
+// alone tells us nothing about whether the learner is selling or operating it.
+const PURPOSES = ['Field enablement', 'Technical upskilling', 'General knowledge', 'Use my goal'];
 const LEVELS = ['101', '201', '301', '401'];
 const DECKS = [['pptx', 'PowerPoint'], ['google', 'Google Slides'], [null, 'No deck']];
 const DELIVERIES = [['live', 'Presented in a session'], ['reading', 'Read on its own']];
@@ -1222,9 +1224,7 @@ function rows(title, trainings, build, className) {
 // How a training is started, as the invitation and the Start a training card say it.
 const START_SAYS = 'Say what it is about and who it is for. Training Studio proposes an '
   + 'outline with one Quick scan. Edit and approve it before detailed research starts. '
-  + 'It then writes the plan and the learner guide, with a brief, '
-  + 'practice scenarios or a deck when you choose them, and puts each on its desk for you to '
-  + 'edit and mark ready.';
+  + 'Read early lessons and approve your guide. Request slide text, design or other materials when you need them.';
 const ASK_SAYS = 'Make a folder for your topic, start your assistant in that folder, and ask '
   + 'for the training in a sentence, for example:';
 const ASK_SENTENCE = 'Use training-studio to build a 101 training on rolling restarts.';
@@ -3032,14 +3032,13 @@ function newDraft() {
   // brand skill here has them.
   const shared = sharedOf();
   const brand = shared.brand || {};
-  return settleDeck({ step: 0, title: '', topic: '', audience: '', purpose: 0,
+  return settleDeck({ step: 0, title: '', topic: '', audience: '', purpose: PURPOSES.indexOf('Use my goal'),
     levels: ['101'], brief: 0, time: '',
-    // A deck needs a brand; without one shared, no deck is the default.
-    deck: brand.brand ? (shared.output === 'google' ? 1 : 0) : DECKS.length - 1,
+    // A brand is a styling preference, never a request for production.
+    deck: DECKS.length - 1, flagsReview: true,
     brand: brand.brand || '', variant: brand.variant || '', copies: [], delivery: 0,
     walkthrough: false,
-    // The learner guide is ticked to start with, as Home says: Start works with only the
-    // three boxes it needs filled.
+    // Start with one guide. The source page checks the research policy.
     yoodli: false, materials: ['document'], scenarioPlan: {mode: 'ai', scenarios: []}, research: newResearch(),
     agent: agent.default === 'codex' ? 'codex' : 'claude',
     model: agent.model || '', other: false, effort: agent.effort || '', starting: false });
@@ -3217,7 +3216,7 @@ function topicStep(draft) {
     field('new-title', 'A short title', draft, 'title',
       { hint: 'What it is called in every list, for example “Rolling restarts”.' }),
     field('new-topic', 'What should it teach?', draft, 'topic', { long: true,
-      hint: 'Describe what learners should be able to do, the depth you want, and any topics or examples to include. A sentence or two is enough. If you have an abstract, an agenda or objectives, paste them: they are followed as written. It is planned as a presented session unless you ask for a hands-on workshop.' }),
+      hint: 'What should learners be able to do afterward? Name a real task, the depth you want and anything to skip. A sentence or two is enough.' }),
     field('new-audience', 'Who is it for?', draft, 'audience', { long: true,
       hint: 'Their role, and what they already know.' }),
     choice('What it is for', PURPOSES, draft.purpose, (index) => {
@@ -3282,15 +3281,23 @@ function syncMaterialChoices(draft) {
   }
 }
 
-function materialChoices(draft) {
+function releaseYoodli(draft) {
+  draft.materials = draft.materials.filter(key => !list(draft.impliedMaterials).includes(key));
+  draft.impliedMaterials = [];
+  draft.yoodli = false;
+}
+
+function materialChoices(draft, updateDeck) {
   return checkChoices('Materials to make', MATERIALS, (id) => draft.materials.includes(id),
     (id, selected) => {
+      draft.impliedMaterials = list(draft.impliedMaterials).filter(key => key !== id);
       draft.materials = MATERIALS.map(([key]) => key)
         .filter((key) => key === id ? selected : draft.materials.includes(key));
+      if (updateDeck) updateDeck();
       // Removing an included material is an explicit choice to stop preparing Yoodli.
       if (!selected && ['brief', 'scenario'].includes(id)) {
         const wasOn = draft.yoodli;
-        draft.yoodli = false;
+        releaseYoodli(draft);
         syncMaterialChoices(draft);
         if (wasOn) yoodliNotice(draft, 'Yoodli scenarios turned off because ' + MATERIALS.find(([key]) => key === id)[1] + ' was removed.');
         else yoodliNotice(draft, '');
@@ -3380,11 +3387,20 @@ function shapeStep(draft) {
     trainingTick('Approve the slide text before the deck is drawn', draft.slideTextReview !== false,
       (on) => { draft.slideTextReview = on; }, 'slide-text-review'),
     make('p', 'quiet field-hint', 'On to start with: you read and approve every slide’s words and notes as text, and only then is the deck drawn. Turn it off to have the deck drawn straight from its words.'));
-  words.hidden = used.hidden;
+  const hint = make('p','quiet field-hint','Approve slide text first. You decide when to start design.');
+  const guidance = make('p','quiet');
+  const updateDeck = () => {
+    const guide = draft.materials.includes('document');
+    hint.hidden = used.hidden || !guide;
+    walk.hidden = words.hidden = used.hidden || guide;
+    guidance.textContent = guide ? 'Start with the learner guide. Each extra output waits for your go-ahead after guide approval.'
+      : 'Choose the materials you need.';
+  };
+  updateDeck();
   const deck = choice('The slide deck', DECKS.map((kind) => kind[1]), draft.deck, (index) => {
     draft.deck = index;
     used.hidden = !able || DECKS[index][0] === null;
-    walk.hidden = words.hidden = used.hidden;
+    updateDeck();
     retell();
   }, 'deck');
   for (const option of able ? [] : deck.querySelectorAll('.seg-option[aria-pressed="false"]')) {
@@ -3399,22 +3415,24 @@ function shapeStep(draft) {
   });
   scenarios.hidden = !draft.materials.includes('scenario');
   return [
-    make('p', 'quiet', 'Choose only what you need. Research and a plan connect every selected material.'),
+    guidance,
     checkChoices('Levels', LEVELS.map((level) => [level, level]),
       (level) => draft.levels.includes(level), toggle('levels'), 'level',
       '101 introduces the subject; 201 applies it; 301 handles trade-offs; 401 explores advanced cases. '
         + 'Each selected level gets its own materials, and its own cost. Choose none for one training without levels.'),
-    materialChoices(draft),
+    materialChoices(draft, updateDeck),
     checkChoices('Practice', [['yoodli', 'Make scenarios for Yoodli']], () => draft.yoodli,
       (value, on) => {
         if (on) {
+          draft.impliedMaterials = ['brief', 'scenario'].filter(key => !draft.materials.includes(key));
           draft.materials = MATERIALS.map(([id]) => id)
             .filter((id) => draft.materials.includes(id) || ['brief', 'scenario'].includes(id));
         }
+        if (!on) releaseYoodli(draft);
         draft.yoodli = on;
         syncMaterialChoices(draft);
         yoodliNotice(draft, on ? 'Included Reference brief and Practice scenarios for Yoodli.'
-          : 'Reference brief and Practice scenarios remain selected.');
+          : 'Kept only the materials you chose separately.');
         say(byId('new-problem'), '');
         retell();
       }, 'practice', 'Prepares scenarios and a reference brief for you to copy or upload to Yoodli.'),
@@ -3422,7 +3440,7 @@ function shapeStep(draft) {
     deck,
     able ? null : make('p', 'quiet', 'A deck needs a brand skill. You can make the other '
       + 'materials now; Status explains what this computer needs for slides.'),
-    used, walk, words,
+    used, hint, walk, words,
     trainingOptions('About the reference brief', 'training-depth',
       choice('What the brief is about', ['One product or technology', 'A comparison'],
         draft.brief, (index) => { draft.brief = index; }, 'brief'))].filter(Boolean);
@@ -3585,6 +3603,13 @@ function actionSays(run, found) {
   if (found.action === 'resume') {
     return 'Carry on starts that step again; everything finished before it is kept.';
   }
+  if (found.section && found.action === 'more-time') {
+    const last = found.last_section;
+    const prior = [given(last?.seconds) ? lasted(last.seconds) : '',
+      given(last?.dollars) ? money(last.dollars) : ''].filter(Boolean);
+    return 'Retry only the unfinished work. Saved lessons are kept.'
+      + (prior.length ? ' The last attempt took ' + prior.join(' and ') + '.' : '');
+  }
   if (found.action === 'more-time') return moreTime(found, 'training');
   // Waiting after Change settings: what Continue does is said in what happened.
   if (found.action !== 'retry' || found.settings) return '';
@@ -3680,7 +3705,7 @@ function researchDecisionPart(run) {
 }
 
 // What went wrong, what was kept, and the one thing to do about it.
-function problemPart(run, lead) {
+function problemPart(run, lead, lessons = null) {
   const found = run.problem;
   const theirs = run.mine === false;
   // A deck that waited only for what it now draws itself, such as a chart, has no picture
@@ -3707,6 +3732,20 @@ function problemPart(run, lead) {
   const title = run.state === 'waiting' ? 'It is waiting for you'
     : theirs ? 'It has stopped' : 'It has stopped, and needs you';
   const does = theirs ? '' : actionSays(run, found);
+  if (lessons) {
+    const failed = lessons.map((row, i) => row.status === 'failed' ? i + 1 : null).filter(Boolean);
+    const saved = lessons.filter(row => row.preview?.sections?.length && !row.early).length;
+    const info = add(make('details', 'outline-notes'), make('summary', '', 'What happened and settings'),
+      make('p', '', found.what), keptPart(found.kept),
+      add(make('div','bar'), alsoPart(found, unasked), settingsButton(run, 'problem-settings'),
+        modelsButton(run, 'problem-models')));
+    info.dataset.key = 'lesson-timeout-info';
+    return callout('yours', make('h2', 'aside-title',
+      (failed.length === 1 ? 'Lesson ' : 'Lessons ') + failed.join(', ') + ' timed out'),
+      make('p', '', saved ? count(saved, 'lesson saved', 'lessons saved') + '. You can read the preview now.'
+        : 'You can read the saved findings now.'),
+      does ? make('p', 'quiet', does) : null, add(make('div', 'bar'), go), info);
+  }
   const decisions = make('div');
   decisions.id = 'research-flags';
   const decide = found.creator_review && !theirs ? capsule(found.flag_count ? 'Review ' + count(found.flag_count, 'flagged passage', 'flagged passages') : 'Review flagged passages', 'filled', async () => {
@@ -3747,6 +3786,19 @@ function problemPart(run, lead) {
       }
     }, 'read-objections');
   }
+  if (!theirs && list(found.ways).length) {
+    const alternatives = list(found.ways).map(way => {
+      const action = capsule(way.label, '', () => steer(way.id, action), 'problem-way-' + way.id);
+      action.title = way.says;
+      return action;
+    });
+    return callout('late', make('h2', 'aside-title', 'Deck stopped'),
+      make('p', '', found.what), does ? make('p', 'quiet', does) : null,
+      add(make('div', 'bar'), go, ...alternatives),
+      add(make('details', 'outline-notes'), make('summary', '', 'What was saved and other options'),
+        keptPart(found.kept), ...list(found.ways).map(way => make('p', 'quiet', way.says))),
+      add(make('div', 'bar'), settingsButton(run, 'problem-settings'), modelsButton(run, 'problem-models')));
+  }
   // Waiting for Continue after Change settings is no failure: it is the person's to go on.
   return callout(found.settings || found.creator_review ? 'yours' : 'late', make('h2', 'aside-title', title),
     add(make('p', ''), make('strong', '', 'What happened: '), found.what),
@@ -3757,20 +3809,7 @@ function problemPart(run, lead) {
       // its models up to date with Settings.
       theirs ? null : settingsButton(run, 'problem-settings'),
       theirs ? null : modelsButton(run, 'problem-models')),
-    theirs ? null : waysPart(found), decisions, shown);
-}
-
-// Other ways on from a deck that stopped, each with what it does: Try again is not the only
-// one. Nothing here spends anything by itself.
-function waysPart(found) {
-  const ways = list(found.ways);
-  if (!ways.length) return null;
-  const rows = make('ul', 'ways-on');
-  for (const way of ways) {
-    const go = capsule(way.label, '', () => steer(way.id, go), 'problem-way-' + way.id);
-    add(rows, add(make('li', 'way-on'), go, make('span', 'quiet', way.says)));
-  }
-  return add(make('div', 'card-part'), make('p', 'row-title', 'Or, instead of trying again'), rows);
+    decisions, shown);
 }
 
 // A deck set aside after it stopped: said for as long as it is, with the way to bring it back.

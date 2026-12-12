@@ -2,6 +2,12 @@
 
 The newest release is first. The version being worked on is in [`VERSION`](../VERSION), and the companion skills' floors are in [`pins/companions.json`](../pins/companions.json). Each studio's own changelog has the detail.
 
+# Marketing Studio 4.26.0
+
+- Training Studio adds a lesson map, learner preview, teaching review and selected-passage editing tools. Review individual sections without approving the whole guide.
+
+- Training Studio starts new learner guides with an editable lesson outline. Review early lessons while checks finish, approve the guide once, then request slide text and design separately. Earlier trainings keep their saved workflow. See [the desk](../studios/training/docs/the-desk.md).
+
 # Marketing Studio 4.25.0
 
 Every studio is at 4.25.0. These are the changes since 4.24.0, from the review of 4.24.0 ([#572](https://github.com/dbbaskette/marketing-studio/issues/572)). The companion floors are unchanged. Training Studio's guidance now needs 4.25.0 (`minimum_runtime`), because it tells an assistant to finish desk work by handing it to the runner, which only 4.25.0 accepts.

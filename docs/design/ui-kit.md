@@ -231,8 +231,12 @@ action. A question or blocking error takes priority over the draft. During a ref
 keep the active editor, selection and scroll position. A dialog owns focus until it closes.
 
 - Training shows available drafts separately from approvals. Mark ready acts on the
-  selected draft. More holds bulk approval. Routine status follows the document until
-  90rem. A slide can share its row with the inspector at 46rem of available panel width.
+  selected draft. More holds bulk approval. On a guide-first training, the lesson map
+  shares a row with the guide from 72rem. Keep routine status below the guide even at
+  90rem and above. A narrower screen uses a section picker. Show saved lesson previews
+  alongside a recoverable stop and distinguish lesson counts from whole documents.
+  Learner view uses the focused sheet and restores the section on close. A slide can
+  share its row with the inspector at 46rem of available panel width.
 - Presentation pairs the preview with the editor at 42rem of available width. Otherwise
   use Preview and Edit text. Group related fixes by slide and review job. Selecting them
   is free. Only Apply requests a redraw.

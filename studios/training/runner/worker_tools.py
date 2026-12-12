@@ -198,6 +198,25 @@ def check_blueprint(text: str, spec: dict) -> tuple[list[str], list[dict], list[
     """A blueprint, against the core's own lint. A check that could not run is recorded
     for the gate, not held against the worker."""
     report = checks.lint_blueprint(text, spec.get('findings'), spec.get('level'))
+    if spec.get('lessons'):
+        parsed = checks.parse_blueprint(text)
+        def normalize(value):
+            return ' '.join(value.casefold().split()).rstrip('.')
+        wanted = spec['lessons']
+        actual = list(parsed['modules'].values())
+        problems = []
+        if [normalize(m['title']) for m in actual] != [normalize(m['title']) for m in wanted]:
+            problems.append('Keep one module per approved lesson, in order, with the approved titles: '
+                            + ' / '.join(m['title'] for m in wanted))
+        for lesson, module in zip(wanted, actual):
+            if 'minutes' in lesson and module['minutes'] != lesson['minutes']:
+                problems.append(f"Use the agreed {lesson['minutes']} minutes for {lesson['title']}.")
+            objectives = {normalize(parsed['objectives'][key]['text']) for key in module['objectives']
+                          if key in parsed['objectives']}
+            if objectives != {normalize(goal) for goal in lesson['objectives']}:
+                problems.append('Match the approved objectives exactly for ' + lesson['title'] + ': '
+                                + ' / '.join(lesson['objectives']))
+        report['checks'].append(checks.result('blueprint.lesson-scope', problems))
     if spec.get('scenario_ids') is not None:
         actual = [row['id'] for row in checks.parse_blueprint(text)['practice']]
         wanted = spec['scenario_ids']

@@ -1,5 +1,33 @@
 # Compare two Training Studio versions
 
+## Guide and lesson review
+
+Compare the same subject for two audiences. For example, ask an operator to diagnose
+a failed rollout, then ask a customer advisor to decide when to recommend one.
+Keep the brief, time limit, sources, model, effort and audience identical within
+each baseline and candidate pair. First score the proposed outlines before edits.
+Then repeat with the same approved lessons on each version to isolate writing quality.
+Stop at the approved guide unless comparing slide text. Request text separately
+and stop before design for that comparison.
+
+Blind the reviewer to version. Score each lesson from 0 to 2 using the scale below.
+Check whether the lesson serves the audience's task, respects exclusions and time,
+models a realistic example, explains a likely mistake, gives the learner a different
+case to try and provides an observable success criterion with a reasoned answer.
+Record the exact off-topic passage or missing step. Trace claims to the saved sources.
+Report any unsupported action or advice separately, even if the total improves.
+
+For each pair record elapsed time from Start to editable outline, first readable
+lesson, completed guide and editable slide text. Log time waiting for the creator
+separately. A list of findings alone does not count as a lesson. Track failed and
+unfinished cases, retries, input and output tokens, and cost per approved lesson.
+Report sample size, median and p90 for each milestone, with missing provider data
+marked unknown. The target is to halve median time to the first lesson without
+losing evidence coverage or teaching quality. Scripted fixtures measure workflow
+behavior only.
+
+## Full deck comparison
+
 Use the first complete deck from each version. Keep all run data outside this repository. This exercise has a 20-minute canary decision workshop and a hands-on Git procedure. The canary benchmark uses the original two saved text snapshots of the [deployment guide](https://docs.cloudfoundry.org/devguide/deploy-apps/rolling-deploy.html) and [health checks guide](https://docs.cloudfoundry.org/devguide/deploy-apps/healthchecks.html). Reuse identical snapshots across both versions. The Git case creates its own sources and verifies its predicted commit in a disposable repository.
 
 From Training Studio, prepare the inputs once per case. Supply the model, reasoning effort and brand actually selected for the paired runs.
