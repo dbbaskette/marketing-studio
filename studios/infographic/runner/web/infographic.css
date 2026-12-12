@@ -85,15 +85,16 @@
   #main:has(> .parts):has(> [data-zone="work"]) { grid-template-columns: [parts] 13rem [work rail] minmax(0, 1fr); }
   #main:has(> .parts) > [data-zone="work"] { grid-row: 2; }
 }
+/* Keep the editor beside the canvas before allocating a third column for status. */
 @media (min-width: 90rem) {
+  #main:has(> .parts):has(> [data-zone="work"]):not(:has(.ig-inspector:not([hidden]))) {
+    grid-template-columns: [parts] 13rem [work] minmax(0, 1fr) [rail] 20rem;
+  }
+  #main:has(> .parts):not(:has(.ig-inspector:not([hidden]))) > [data-zone="work"] { grid-row: 2 / -1; }
+}
+@media (min-width: 112rem) {
   #main:has(> .parts):has(> [data-zone="work"]) { grid-template-columns: [parts] 13rem [work] minmax(0, 1fr) [rail] 20rem; }
   #main:has(> .parts) > [data-zone="work"] { grid-row: 2 / -1; }
-}
-@media (min-width: 90rem) and (max-width: 112rem) {
-  #main:has(> .parts):has(.ig-inspector:not([hidden])) {
-    grid-template-columns: [parts] 13rem [work rail] minmax(0, 1fr);
-  }
-  #main:has(> .parts):has(.ig-inspector:not([hidden])) > [data-zone="work"] { grid-row: 2; }
 }
 [data-ig-part] { scroll-margin-top: 6rem; }
 @media (max-width: 52rem) {

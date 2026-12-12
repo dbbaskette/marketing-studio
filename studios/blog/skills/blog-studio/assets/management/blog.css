@@ -293,7 +293,10 @@
 .review-tools .bar { margin:0 }
 .stack:has(> .review-board) > [role="status"]:empty { display:none }
 .stack:has(> .review-board) { gap:.75rem }
+.review-findings .review-fix { min-width:0; overflow-wrap:anywhere }
+.review-findings .review-fixes { max-height:46dvh; overflow:auto; padding:.35rem }
 @media (min-width:72rem) {
+  .review-findings .review-fixes { max-height:none; overflow:visible }
   .review-board { grid-template-columns:minmax(0,1fr) minmax(18rem,22rem) }
   .review-tools { grid-column:2; grid-row:1; position:sticky; top:6rem; max-height:calc(100dvh - 7rem); overflow:auto; padding:.3rem }
   .review-board > .review-paper { grid-column:1; grid-row:1 }
@@ -301,10 +304,4 @@
 @media (max-width:52rem) {
   .review-launch > .button { flex:1; min-width:0; padding-inline:.6rem }
   .review-options > summary.button { padding-inline:.65rem }
-}
-
-.review-findings .desk-sides { grid-template-columns:minmax(0,1fr) }
-.review-findings .review-fix { min-width:0; overflow-wrap:anywhere }
-@media (max-width:72rem) {
-  .review-findings .review-fixes { max-height:46dvh; overflow:auto; padding:.35rem }
 }
