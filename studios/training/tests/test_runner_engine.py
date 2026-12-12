@@ -1541,7 +1541,7 @@ class LiveTests(StudioCase):
         self.assertEqual((worker['id'], worker['label']),
                          ('research-plan', 'Drafting the research plan'))
         self.assertRegex(worker['started_at'], r'^\d{4}-\d\d-\d\dT')
-        said = ['Handing back research-plan', 'The draft was accepted',
+        said = ['Handing back a draft', 'The draft was accepted',
                 'Writing its own notes on the draft']
         self.assertEqual((worker['now']['text'], worker['count']), (said[-1], 3))
         self.assertNotIn('lines', worker, 'a poll stays small')
