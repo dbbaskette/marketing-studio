@@ -16,8 +16,8 @@ PRODUCTS = (
      ('A point to make or a draft to edit', 'The angle, voice and edits to keep', 'A post to copy, download or send')),
     ('presentation', 'Presentation Studio', 'The slide deck', '#a64b12',
      ('An idea, document or existing deck', 'The message, slide text and design', 'Google Slides or PowerPoint')),
-    ('training', 'Training Studio', 'Materials by learning level', '#7442b4',
-     ('A learner goal and reference docs', 'The outline, level and materials', 'A guide, practice or teaching deck')),
+    ('training', 'Training Studio', 'Build a lesson around a task', '#7442b4',
+     ('A learner goal and reference docs', 'The outline, guide and practice', 'A guide, practice or teaching deck')),
     ('infographic', 'Infographic Studio', 'The visual page', '#087b7b',
      ('A process, comparison or data', 'One takeaway and a page layout', 'PNG, PDF, SVG or accessible text')),
 )
@@ -134,8 +134,8 @@ ROUTES = (
                                 'Draft, check, accept or reject', 'Finishing and send')),
     ('Presentation Studio', '#a64b12', ('Idea, document or deck', 'Slide story and slide text',
                                         'Design, review, one fix pass', 'Deliver')),
-    ('Training Studio', '#7442b4', ('Topic, audience and levels', 'Outline and research',
-                                    'Guides, briefs, practice, decks', 'Mark ready and share')),
+    ('Training Studio', '#7442b4', ('Learner, task and time', 'Outline and research',
+                                    'Review guide, add extras', 'Export and share')),
     ('Infographic Studio', '#087b7b', ('Brief and sources', 'Choose the story',
                                        'Build, preview and edit', 'Approve and export')),
 )

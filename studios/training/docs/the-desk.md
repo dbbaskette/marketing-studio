@@ -30,28 +30,49 @@ protected by a browser navigation warning. Conflicting inputs never overwrite yo
 **Research approach, scan and limits** expands the process detail while the source
 scope and approval consequence stay visible. Incomplete-scan warnings stay visible too.
 
-**Approve outline & research** approves that exact edited scope. Only retained sections
-become research items, with your additional questions included. Up to three areas run in
-parallel within the saved source and round limits. Combining and an independent
-check still cover the whole dossier. An assistant then decides what the check flags, and the training carries on: it keeps a
-minor point as written, adds a warning where the doubt is real, and leaves out only a
-claim that a source directly contradicts and that is very important to what is taught.
-When sources disagree, the newer document usually wins. Each choice and its reason is in
-the evidence under **Automatic decisions and independent-check notes**, which says the
-creator has not reviewed them; it is never recorded as your decision. If the assistant
-hands nothing back, every flagged item is included with a warning. Tick **Decide flagged
-research myself** on the form and unresolved flags become your Include / Include with
-warning / Exclude choices instead; save them and explicitly continue. Trainings already
-started keep your decision. Excluded findings also omit dependent content. The teaching plans and selected materials
-then use your approved scope and accepted research, with no second topics approval.
-What a deck says comes to you as text before any slide is drawn: read each slide's
-words and notes, then approve them or ask for changes. Untick **Approve the slide text
-before the deck is drawn** on the form to have a deck drawn straight from its words. Mark ready keeps its existing role.
+**Use my goal** bases the lesson on your topic and audience. Select Field enablement,
+Technical upskilling or General knowledge to specify a purpose. New guides start with one output even if you have a favorite brand. Use **Plan an outline without sources** to edit and download a worksheet before you have references. For a checked guide, add a readable source or explicitly allow search. Compare the lessons together, then expand a title to edit it. Compare its outcome with the original goal, check the minutes, remove unnecessary depth and describe what a successful learner will do.
 
-New trainings prioritize readable output: each level's plan, guide and brief, then
-practice and Yoodli across levels, then decks. Selected inputs still precede the
-materials that use them. This changes order, not the number of concurrent assistants.
-Saved runs are not carried on (see below); scoped updates keep their existing holds.
+**Approve outline & research** fixes the scope for research. Up to three areas run
+in parallel. **Lesson evidence** shows the approved task and first accepted findings
+while peers are gathering evidence. After evidence collection, each saved lesson is readable in **Lesson preview**
+while the other writers finish. Open **Lesson sources** and select a finding to see the supporting quote and location when available. Previews are
+provisional. The combined report still gets an independent check before guide writing.
+
+New starts default to **Decide flagged research myself**. Inspect the passages and
+choose Include, Include with warning or Exclude. Save choices and continue separately.
+If you opt into automatic decisions, the evidence lists the assistant's choices
+separately from yours. Exclusions also remove dependent content.
+
+## Review a guide
+
+Use the **Lesson map** on a wide screen or the section picker on a smaller screen.
+**Review & continue** remembers a section in this tab for the current revision.
+**Next** moves without marking it. Neither action approves anything. **Undo review**
+clears a mark. **Guide actions** (or **More** on a phone) includes download and a
+shortcut to approval for editable drafts.
+
+**Learner view** opens the saved content without author controls. Try answering
+a numbered knowledge check before revealing its matching answers. Close with
+**Back to review** or Escape to return to the same section. The interactive
+controls are part of the web reader. Markdown downloads keep the source text.
+
+**Teaching review** compares planned objectives with the sections that declare
+coverage, practice tasks, examples and success criteria. Check its suggestions
+against your audience. The mapping cannot judge whether the text teaches well.
+In **Edit Guide**, select text to simplify, illustrate, expand or add an example.
+Choosing a rewrite starts an assistant job using the saved version.
+
+The teaching plan is internal for a new guide. Expand **What learners should be able to do**
+to check the intended performance, question and success criteria for the current section.
+The opening shows all planned outcomes. Read or edit the guide, download it
+as a draft, then choose **Approve guide** to accept that version. A guide alone can
+finish here. To add a deck later, use **Change settings**, choose the target and
+brand, save and continue. **Write slide text** starts the words. Edit or download
+them and choose **Approve slide text**. Only **Design deck** starts drawing.
+Select practice at intake if needed. Additional levels, briefs, practice and Yoodli
+each wait for a request in the selected sequence. Approve the reference brief before requesting Yoodli. Existing trainings keep their
+saved ordering and approvals. A changed draft must be approved again.
 See the [flow and task map](../../../docs/design/create-training-task-flow.md).
 
 The working desk shows one current step, the number of available drafts and the next
@@ -61,8 +82,7 @@ downloadable while its update waits, but it is not newly ready. Expand **Activit
 and **Time so far** for details; the latest reported activity stays visible. Saved
 research choices are folded away with a reminder that your choices and independent-check notes are saved.
 
-The overall workflow map stays above the desk, including at approval and after
-generation finishes. Select a stage to expand its detail. **Materials** groups
+Open **Explore workflow** below the work for the full map. Select a stage to expand its detail. **Materials** groups
 Plans, guides & briefs, Practice & Yoodli, and Slides when selected. Each saved
 item has **Open**; queued updates still identify the previous draft. Branches report
 their own waits, so a slide decision cannot hide a guide already available.
@@ -114,6 +134,8 @@ On a phone the desk keeps out of the way of what you read. The toolbar is one ro
 ## The deck
 
 The deck card shows one slide at a time. Choose a slide in **Slide to review**; slides with review notes are marked. Expand **Edit slide text and speaker notes** to change its words. **Review notes** stay collapsed on the deck card. You can edit slide words and speaker notes, choose a look, and request changes to a slide or the whole deck. A slide note redraws its section; other slides are kept. 
+
+If design stops, choose **Try again**, **Review the slide text** or **Finish without the deck** when offered. A new guide requires another **Design deck** request after you reopen and approve the words, even if you keep them unchanged.
 
 The deck checks and fixes itself before it asks you anything:
 

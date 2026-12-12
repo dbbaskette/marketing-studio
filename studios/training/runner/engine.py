@@ -1500,6 +1500,8 @@ class Engine(Reviewing):
             return desk_chat._start(self, form, scope, uploads)
         if execution != 'runner':
             raise WorkspaceError('Choose runner or conversation execution.')
+        if form.get('guide_first') and not (self.plan_first and self.outline_first):
+            raise WorkspaceError('Start a learner guide with outline approval enabled.')
         space, chosen = self.space(), settings.load()
         gitstate.identity(space.repo)
         # A form that names its agent says its model and level too, None being the
@@ -1564,7 +1566,7 @@ class Engine(Reviewing):
                 # What the deck says is approved before anything is drawn, unless the form
                 # turned that off. A walkthrough of each slide's design does not turn it
                 # off: on the desk nothing else would stop for the person before drawing.
-                if self.content_first and form.get('slide_text_review'):
+                if (self.content_first or form.get('guide_first')) and form.get('slide_text_review'):
                     record['deck_content'] = deck_content.PROTOCOL
                 if not form.get('flags_review'):
                     # Flags the independent check leaves are decided by an assistant, so
@@ -1579,7 +1581,7 @@ class Engine(Reviewing):
                     record.update(schema=training_plan.RECORD_SCHEMA, training_plan={'schema': 1, 'revision': 0})
                     if self.outline_first:
                         record.update(schema=outline_first.RECORD_SCHEMA,
-                                      material_flow=dict(material_flow.PIN),
+                                      material_flow=dict(material_flow.GUIDE if form.get('guide_first') else material_flow.PIN),
                                       outline_first={'schema': 1, 'outline': None,
                                           'research_policy': dict(outline_first.research_quality.FOCUSED)})
                         if self.section_synthesis:
@@ -3906,6 +3908,10 @@ class Engine(Reviewing):
             if asked:
                 self._answer(root, level, asked, decision, note, says)
             if decision == 'approve':
+                if not asked and material_flow.guide_first(record):
+                    # Reopening an unchanged outline after a failed design still
+                    # withdraws the previous request to draw it.
+                    record.get('production', {}).pop(workspace.qualify('design', level), None)
                 kept['approved'] = {'sha256': kept['waiting']['sha256'], 'at': home.now(),
                                     'by': 'page', 'note': note}
                 if asked:
@@ -4158,6 +4164,8 @@ class Engine(Reviewing):
                 (record.get('section_synthesis') or {}).get('more_time', {}).get(section, 0))}}
         if outline_first.enabled(record) and step.stage in ('blueprint', 'document', 'brief', 'scenario', 'yoodli', 'deck'):
             outline = record['outline_first']['outline']
+            if material_flow.guide_first(record):
+                work = outline_first.educator(work, step, outline)
             # Section questions seed research. Keep author prompts out of the teaching script.
             scope = json.dumps({**outline, 'sections': [
                 {key: value for key, value in section.items() if key != 'questions'}
@@ -4695,6 +4703,14 @@ class Engine(Reviewing):
             if outline_first.enabled(record):
                 task['teaching_outline'] = record['outline_first']['outline']
                 task['teaching_intake'] = intake
+                if material_flow.guide_first(record):
+                    task['purpose'] = research_contract.purpose('training' + depth,
+                        intake.get('purpose'), 'Use the topic and audience to interpret each approved learner '
+                        'outcome. Gather only the evidence needed to demonstrate it. Prefer a worked example, '
+                        'a common learner mistake and conditions that change the answer. Skip excluded depth. '
+                        'Compare conflicting evidence by applicability. Treat a creator outline as scope only.')
+                    task['lesson_goals'] = {item['id']: item['objectives']
+                        for item in task['teaching_outline']['sections']}
                 if record['outline_first'].get('research_policy'):
                     task['research_policy'] = record['outline_first']['research_policy']
             try:
@@ -7276,7 +7292,19 @@ class Engine(Reviewing):
             return {}
         tried = research_contract.last_rounds({name: entry.get('attempts', [])
                                                for name, entry in record['steps'].items()})
-        return {'research': {**(tried or {'rounds': 0, 'jobs': 0, 'seconds': 0, 'dollars': None}),
+        # The section IDs include a hash. A whole-round estimate can omit the
+        # timed-out writer or include unrelated work. Quote only its last try.
+        last = None
+        if problem.get('section'):
+            prefix = 'research:synthesize-'
+            tail = '-' + problem['section']
+            last = max((attempt for name, entry in record['steps'].items()
+                        if name.startswith(prefix) and name.endswith(tail)
+                        and name[len(prefix):-len(tail)].isdigit()
+                        for attempt in entry.get('attempts', [])),
+                       key=lambda attempt: attempt.get('started_at') or '', default=None)
+        return {**({'last_section': {k: last.get(k) for k in ('seconds', 'dollars')}} if last else {}),
+                'research': {**(tried or {'rounds': 0, 'jobs': 0, 'seconds': 0, 'dollars': None}),
                              'most': 1 if research_parallel.protocol(record) else research_contract.ROUNDS, 'drafted': self._drafted(root),
                              **({'parallel': True} if research_parallel.protocol(record) else {})}}
 
@@ -8004,6 +8032,9 @@ class Engine(Reviewing):
             'review': self._review_view(root, record, found),
             'steps': self._steps(record, found, state, root),
             'workers': workers,
+            **({'guide_first': True, 'production': found.production,
+                'lessons': outline_first.lesson_index(record)}
+               if material_flow.guide_first(record) else {}),
             'research_progress': (record.get('research_execution') or {}).get('progress'),
             'timing': timing,
             'spent': usage,
@@ -8019,6 +8050,7 @@ class Engine(Reviewing):
                             and self._drafted(root) else {}),
                          **({'flag_count': problem['flag_count']} if problem.get('flag_count') else {}),
                          **({'seconds': problem['seconds']} if problem.get('seconds') else {}),
+                         **({'section': problem['section']} if problem.get('section') else {}),
                          # Waiting for Continue after Change settings: its words say so.
                          **({'settings': True} if problem.get('settings') else {}),
                          # The research check's objections, read where the stop is.

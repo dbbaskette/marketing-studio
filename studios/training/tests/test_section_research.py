@@ -32,6 +32,7 @@ class SectionResearchTests(StudioCase):
         self.workers.then('scan', self.scanner)
         self.workers.then('research-result', *([self.worker] * 20))
         self.engine.section_synthesis = True
+        self.goals = []
         self.section_jobs = []
         self.fail_one = False
 
@@ -43,6 +44,8 @@ class SectionResearchTests(StudioCase):
     def worker(self, tools, job):
         payload = json.loads(tools.read_input('research-task')[1])
         if 'section' in payload or 'completed_sections' in payload:
+            if 'section' in payload:
+                self.goals.append(payload.get('lesson_objectives'))
             self.section_jobs.append((payload.get('section', {}).get('id', 'final'), job.limits.seconds))
             self.assertFalse(tools.job.get('fetch'))
             self.assertFalse(tools.job.get('ask'))
@@ -54,8 +57,8 @@ class SectionResearchTests(StudioCase):
             return agents.Outcome(True, cost=0.01, seconds=1)
         return parallel_tests.ParallelNativeTests.worker(self, tools, job)
 
-    def _complete_section_work(self):
-        root = self.start()
+    def _complete_section_work(self, **options):
+        root = self.start(**options)
         view = self.view(root)
         record = self.engine._load(root)
         self.assertEqual(record['schema'], 8)
@@ -78,6 +81,18 @@ class SectionResearchTests(StudioCase):
 
         return root
 
+    def test_provisional_lessons_receive_approved_outcomes(self):
+        self.engine.content_first = True
+        root = self._complete_section_work(guide_first=True, materials=['document'])
+        outline = self.engine._load(root)['outline_first']['outline']
+        self.assertCountEqual(self.goals, [s['objectives'] for s in outline['sections']])
+        rows = self.view(root)['research_progress']['combining']
+        self.assertTrue(rows)
+        lessons = self.view(root)['lessons']
+        for row in rows:
+            self.assertTrue(row['preview']['sections'][0]['text'])
+            self.assertEqual(lessons[row['id']]['id'], row['questions'][0]['id'])
+
     def test_new_schema_and_section_transport_pass_complete_check(self):
         self._complete_section_work()
 
@@ -96,6 +111,7 @@ class SectionResearchTests(StudioCase):
         halted = record.get('halted') or record.get('problem')
         self.assertEqual(halted['action'], 'more-time')
         ident = halted['section']
+        self.assertEqual(self.view(root)['problem']['last_section'], {'seconds': 300, 'dollars': 0.01})
         before = record['limits']['step_seconds']
         previous = list(self.section_jobs)
         self.engine.act(root, 'more-time')

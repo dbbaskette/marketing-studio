@@ -1,6 +1,6 @@
 # Training Studio
 
-Turn a topic and reference documents into a session people can teach or a workshop learners can practice in. Start by naming what learners should be able to do afterward. That goal guides the research, teaching plan and materials you choose.
+**Start with one thing a learner should be able to do.** Build a guide around that task, try the exercises as a learner and decide whether you need slides, practice or a reference brief.
 
 ![Training Studio with a spiral workbook, practice cards, and a pencil.](docs/assets/training-studio-banner.jpg)
 
@@ -16,13 +16,37 @@ For a first install, download the suite or Training Studio, unzip it, and run `b
 
 ## Your first training
 
-*“Teach new support engineers to decide when to escalate a ticket. They already know the ticketing system. Use the attached escalation policy and handoff template for a 25-minute workshop. Give them a worked ticket, then a different one to try. I need a learner guide and instructor slides.”*
+Choose **New training** and describe a decision the learner will face. Here’s a starting point you can adapt.
 
-1. **Describe the goal.** Choose **New training**. Name the audience, what they know, the task, and the time available. Paste an agenda or required objectives if you have them. Ask for a workshop when you want learners doing exercises during class.
-2. **Add your documentation.** On **Sources**, add files, pasted text, links or a folder. Check what the studio could read. Choose whether research should use only that material or may also consult outside sources.
-3. **Review the outline.** The first scan proposes sections, objectives and research questions. For the example above, look for both the escalation decision and the handoff. Edit the scope, then choose **Approve outline & research**.
-4. **Review the materials as they arrive.** Plans, guides and briefs come first for the levels you chose, followed by selected practice and decks. With the default slide-text review enabled, edit the slides’ words and notes, then choose **Approve text & design deck**.
-5. **Mark ready and export.** Review each finished item and choose **Mark ready**, or review a whole level together. **Export & share** offers individual downloads, a ZIP, and configured Google Doc actions.
+> Teach new support engineers when to escalate a ticket. They know the ticketing system. Use the escalation policy and handoff template for a 25-minute workshop. Show one worked ticket, then give them a different ticket to try.
+
+### 1. Shape the lesson
+
+Add the policy and template under **Sources and questions**. Choose whether the assistant may look beyond them. Select **Learner guide** under **Outputs and review**. For a first pass without references, choose **Plan an outline without sources** to prepare a worksheet.
+
+Check the outline against the goal. Does it teach the engineer how to decide, or just list ticket types? Expand a lesson to edit the outcome, minutes, practice task and success criterion. **Save outline** keeps those changes locally. Choose **Approve outline & research** when the scope is right.
+
+### 2. Read early and check the evidence
+
+Open **Lesson evidence** to see findings as they arrive. **Lesson preview** lets you read saved lessons while work continues. Expand **Lesson sources** to inspect the supporting material. If the independent check flags a passage, decide whether to include it, add a warning or exclude it. Save your choices, then continue.
+
+### 3. Test the guide as a learner
+
+Use the **Lesson map** on a large screen or the section picker on a phone. Try the new ticket in **Learner view** before revealing its answer. Return to the same section to make corrections.
+
+| If you notice… | Try this |
+| --- | --- |
+| The explanation assumes too much | Choose **Edit Guide**, select a passage and use **Simplify**, **Illustrate** or **Add an example**. These actions ask your assistant to rewrite the selection. |
+| A lesson has no chance to practice | Open **Teaching review**. Check the objective, practice task and success criterion against the actual lesson. You judge whether the example teaches the right decision. |
+| You want to stop partway through review | **Review & continue** marks the section in this tab for this revision. **Next** moves on without marking it. Neither approves the guide. |
+
+### 4. Finish here or add slides
+
+Choose **Approve guide** when the whole guide is ready. A guide-only training can finish here. Use **Export & share** for downloads and configured Google Doc actions.
+
+To add a deck later, choose **Change settings**, select a target and brand, save and continue. Choose **Write slide text** to review the words and speaker notes. You can download the text, request changes or choose **Approve slide text**. Only **Design deck** starts drawing the slides.
+
+Existing trainings retain their saved workflow. [Read the desk guide](docs/the-desk.md#review-a-guide) for details on revisions, approvals and optional materials.
 
 ## Choose your materials
 
@@ -36,7 +60,7 @@ For a first install, download the suite or Training Studio, unzip it, and run `b
 
 Use a single training for one audience. For a progression, choose **101** for an introduction, **201** for practical use, **301** for architecture and troubleshooting, or **401** for internals and advanced design. Selected levels share research and get their own materials.
 
-For a repeatable task, the teaching plan can include a one-page job aid. Once you approve that plan, select its **One-page job aid** in Infographic Studio’s **Import selected studio material** picker. The review shows the evidence, learner task and success criteria for each objective.
+For a repeatable task, the teaching plan can include a one-page job aid. If your workflow offers a separate plan for approval, approve it and select its **One-page job aid** in Infographic Studio’s **Import selected studio material** picker. The review shows the evidence, learner task and success criteria for each objective.
 
 ## Refine the training on the desk
 
@@ -47,7 +71,7 @@ Open a saved guide, brief or slide to edit it. If a source changes, **Update** s
 
 ![Review the learning objectives and approve the scope before research and teaching plans.](docs/assets/training-studio-workflow-plan.svg)
 
-![Review drafts, approve slide text when selected, mark materials ready and choose an export.](docs/assets/training-studio-workflow-build.svg)
+![Approve the guide and finish, or request slide text before choosing whether to design the deck.](docs/assets/training-studio-workflow-build.svg)
 
 </details>
 

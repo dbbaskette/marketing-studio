@@ -10,6 +10,7 @@ ROOT_FILES = ('VERSION', 'LICENSE', 'README.md', 'SUITE.json', 'distribution.jso
               'studio-package.example.json',
               'Open Marketing Studio.command', 'docs/architecture.md', 'docs/testing.md', 'docs/packaging.md',
               'docs/provenance.md', 'docs/installation.md', 'docs/core-status.md', 'docs/migration-plan.md',
+              'docs/release-notes.md', 'docs/saved-work-compatibility.md',
               'docs/shared-setup.md', 'docs/local-network.md', 'docs/repository-sync.md', 'docs/local-presentation-bundle.md',
               'docs/migration/imports.json', 'docs/incremental-workflow.md',
               'docs/research-synthesis.md', 'docs/audit-integration-evidence.md')

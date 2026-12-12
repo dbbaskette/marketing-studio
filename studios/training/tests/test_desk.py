@@ -37,13 +37,13 @@ import workspace
 from studio_core import research_sites
 
 PAGE = helpers.SCRIPTS / 'desk'
-PAGE_FILES = ('index.html', 'app.js', 'markdown.js', 'style.css', 'drafting.js', 'drafts.js')
+PAGE_FILES = ('index.html', 'app.js', 'markdown.js', 'style.css', 'drafting.js', 'lessons.js', 'drafts.js')
 HARNESS = Path(__file__).resolve().parent / 'page_harness.js'
 NODE = shutil.which('node')
 
 
 def research_ticks(shot):
-    return [label for label in shot['ticked'] if label not in shot['trainingChecked']]
+    return [label for label in shot['ticked'] if label not in shot['trainingChecked'] and label != 'Decide flagged research myself']
 
 # Everything comes from the desk itself. A picture may also be one the page holds in memory
 # (blob:), which is how a slide fetched with the key in its header is shown.
@@ -547,6 +547,7 @@ class PageTests(DeskCase):
                                    ('/index.html', 'index.html', 'text/html'),
                                    ('/app.js', 'app.js', 'text/javascript'),
                                    ('/markdown.js', 'markdown.js', 'text/javascript'),
+                                   ('/lessons.js', 'lessons.js', 'text/javascript'),
                                    ('/style.css', 'style.css', 'text/css')):
             with self.subTest(target):
                 status, headers, body = self.fetch(target, token=False)
@@ -1149,7 +1150,7 @@ class PageFileTests(unittest.TestCase):
         # The deck panels are the shared core's, served beside the page from its own origin.
         self.assertEqual(sorted(re.findall(r'(?:src|href)="([^"]*)"', page)),
                          ['#main', 'activity.js', 'app.js', 'deck-panels.css', 'deck-panels.js',
-                          'desk-base.js', 'drafting.js', 'drafts.js', 'library.js', 'lists.js', 'markdown.js',
+                          'desk-base.js', 'drafting.js', 'drafts.js', 'lessons.js', 'library.js', 'lists.js', 'markdown.js',
                           'research.js', 'shell.js', 'style.css'])
         # The list kit is the shared core's, loaded after the deck panels and before app.js,
         # and so is the Document Library's sheet.
@@ -1166,13 +1167,14 @@ class PageFileTests(unittest.TestCase):
         # The shared desk kit comes before app.js, and the training desk, built on both, after.
         self.assertLess(scripts.index('drafting.js'), scripts.index('app.js'))
         self.assertLess(scripts.index('app.js'), scripts.index('drafts.js'))
-        for name in ('/drafting.js', '/drafts.js'):
+        for name in ('/drafting.js', '/lessons.js', '/drafts.js'):
             self.assertIn(name, desk.PAGE)
         kit = PAGE / 'drafting.js'
         self.assertTrue(kit.is_symlink())
         self.assertEqual(os.readlink(kit), '../../../../../../ui-kit/drafting.js')
         for risky in ('innerHTML', 'outerHTML', 'insertAdjacentHTML', 'eval('):
             self.assertNotIn(risky, self.read('drafts.js'))
+            self.assertNotIn(risky, self.read('lessons.js'))
         panels = Path(desk.__file__).resolve().parent / 'studio_core' / 'deck_web'
         for name in ('deck-panels.js', 'deck-panels.css', 'lists.js', 'library.js', 'desk-base.js'):
             self.assertNotRegex((panels / name).read_text(),
@@ -1218,10 +1220,10 @@ class PageFileTests(unittest.TestCase):
         self.assertNotRegex(page, r'\son[a-z]+\s*=')
         self.assertNotRegex(page, r'<svg\b')
         self.assertEqual(re.findall(r'<script\b[^>]*>(.*?)</script>', page, re.DOTALL),
-                         ['', '', '', '', '', '', '', '', '', '', ''])
+                         [''] * 12)
 
     def test_the_scripts_never_treat_a_value_as_markup(self):
-        for name in ('app.js', 'markdown.js', 'drafts.js', 'drafting.js'):
+        for name in ('app.js', 'markdown.js', 'lessons.js', 'drafts.js', 'drafting.js'):
             script = self.read(name)
             for risky in ('innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write',
                           'createContextualFragment', 'DOMParser', 'srcdoc', 'eval(',
@@ -2136,7 +2138,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
         self.assertIn('201', shape['text'], 'the levels are chips in the open')
         self.assertIn('101', shape['trainingChecked'])
 
-    def test_a_shared_brand_keeps_the_deck_on_by_default(self):
+    def test_a_shared_brand_only_styles_a_requested_deck(self):
         setup = {**SET_UP, 'shared': {'brand': {'brand': 'example-co', 'variant': 'dark'},
                                       'output': 'pptx'}}
         result = self.run_page(self.answers(setup), [
@@ -2146,7 +2148,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'fill': 'Who is it for?', 'value': 'New operators'},
             {'intakePage':2}, {'snapshot': 'shape'}])
         self.assertEqual(result['snapshots']['shape']['pressed'],
-                         ['PowerPoint', 'Presented in a session'])
+                         ['No deck'])
 
     def test_one_yoodli_choice_sends_both_required_materials_and_retains_pdf_selection(self):
         result = self.run_page(self.answers(**{'POST /api/trainings': [
@@ -2165,15 +2167,15 @@ class RunnerScreenTests(ScriptedPage, PageCase):
         self.assertEqual(posted[0][1]['materials'], ['document', 'brief', 'scenario'])
         self.assertIn('reference.pdf', result['snapshots']['ready']['text'])
 
-    def test_turning_yoodli_off_keeps_its_visible_materials(self):
+    def test_turning_yoodli_off_removes_only_implied_materials(self):
         result = self.run_page(self.answers(), [
-            {'click': 'New training'}, {'fill': 'A short title', 'value': 'Synthetic defaults'}, {'fill': 'What should it teach?', 'value': 'A synthetic topic.'}, {'fill': 'Who is it for?', 'value': 'Synthetic learners'}, {'intakePage': 2}, {'tick': 'Make scenarios for Yoodli'},
+            {'click': 'New training'}, {'fill': 'A short title', 'value': 'Synthetic defaults'}, {'fill': 'What should it teach?', 'value': 'A synthetic topic.'}, {'fill': 'Who is it for?', 'value': 'Synthetic learners'}, {'intakePage': 2}, {'tick': 'Reference brief'}, {'tick': 'Make scenarios for Yoodli'},
             {'tick': 'Make scenarios for Yoodli'}, {'intakePage':2}, {'snapshot': 'off'},
             {'tick': 'Practice scenarios'}, {'intakePage':2}, {'snapshot': 'removed'}])
         selected = result['snapshots']['off']['trainingChecked']
         self.assertNotIn('Make scenarios for Yoodli', selected)
         self.assertIn('Reference brief', selected)
-        self.assertIn('Practice scenarios', selected)
+        self.assertNotIn('Practice scenarios', selected)
         self.assertNotIn('remain selected', result['snapshots']['removed']['text'])
 
     def test_yoodli_includes_its_materials_and_explains_removing_a_dependency(self):
@@ -2831,7 +2833,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'fill': 'A short title', 'value': 'Rolling restarts'},
             {'fill': 'What should it teach?', 'value': 'How a rolling restart works.'},
             {'fill': 'Who is it for?', 'value': 'Platform engineers new to it.'},
-            {'intakePage':2}, {'snapshot': 'two'},
+            {'intakePage':2}, {'tick':'Learner guide'}, {'click':'PowerPoint'}, {'snapshot': 'two'},
             {'tick': 'Walk through each slide’s design before it is built'},
             {'click': 'Start'}])
         two = result['snapshots']['two']
@@ -2851,6 +2853,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'fill': 'A short title', 'value': 'Rolling restarts'},
             {'fill': 'What should it teach?', 'value': 'How a rolling restart works.'},
             {'fill': 'Who is it for?', 'value': 'Platform engineers new to it.'},
+            {'intakePage': 1}, {'attach': 'Add documents', 'files': [{'name':'sample.md', 'text':'Sample'}]},
             {'intakePage': 2}, {'snapshot': 'practice'},
             {'intakePage': 0}, {'click': 'A full training'},
             {'intakePage': 2}, {'snapshot': 'back'}, {'click': 'Start'}])
@@ -2864,12 +2867,13 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             self.assertIn(label, practice['trainingChecked'])
         self.assertNotIn('Learner guide', practice['trainingChecked'])
         back = shots['back']
-        self.assertIn('PowerPoint', back['pressed'])
+        self.assertIn('No deck', back['pressed'])
         self.assertIn('Learner guide', back['trainingChecked'])
         self.assertNotIn('Make scenarios for Yoodli', back['trainingChecked'])
+        self.assertNotIn('The public web', back['intakeTicked'])
         started = [body for address, body in self.posts(result) if address == '/api/trainings']
         self.assertEqual((started[0]['materials'], started[0]['yoodli'], started[0]['deck_target']),
-                         (['document'], False, 'pptx'))
+                         (['document'], False, None))
 
     def test_the_deck_step_asks_once_how_the_deck_is_used(self):
         shared = {'brand': {'brand': 'example-co', 'variant': 'dark'}, 'output': 'pptx'}
@@ -2879,7 +2883,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'fill': 'A short title', 'value': 'Rolling restarts'},
             {'fill': 'What should it teach?', 'value': 'How a rolling restart works.'},
             {'fill': 'Who is it for?', 'value': 'Platform engineers new to it.'},
-            {'intakePage':2}, {'snapshot': 'two'},
+            {'intakePage':2}, {'click':'PowerPoint'}, {'snapshot': 'two'},
             {'click': 'Read on its own'}, {'intakePage':2}, {'snapshot': 'reading'},
             {'click': 'No deck'}, {'intakePage':2}, {'snapshot': 'none'}, {'click': 'PowerPoint'},
             {'click': 'Start'}])
@@ -2893,7 +2897,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
         started = [body for address, body in self.posts(result) if address == '/api/trainings']
         self.assertEqual(started[0]['delivery'], 'reading')
 
-    def test_a_new_training_takes_the_brand_and_google_slides_every_studio_shares(self):
+    def test_a_new_training_keeps_the_shared_brand_when_a_deck_is_selected(self):
         shared = {'brand': {'brand': 'example-co', 'variant': 'dark'}, 'output': 'google'}
         answers = self.answers({**SET_UP, 'shared': shared, 'shared_problem': None})
         result = self.run_page(answers, [
@@ -2901,7 +2905,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'fill': 'A short title', 'value': 'Rolling restarts'},
             {'fill': 'What should it teach?', 'value': 'How a rolling restart works.'},
             {'fill': 'Who is it for?', 'value': 'Platform engineers new to it.'},
-            {'click': 'Deck brand'}, {'intakePage':2}, {'snapshot': 'two'}])
+            {'click':'Google Slides'}, {'click':'Advanced settings'}, {'click': 'Deck brand'}, {'intakePage':2}, {'snapshot': 'two'}])
         two = result['snapshots']['two']
         self.assertEqual(two['pressed'], ['Google Slides', 'Presented in a session'])
         self.assertEqual((two['fields']['The deck’s brand'], two['fields']['The brand’s variant'],
@@ -2914,7 +2918,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'fill': 'A short title', 'value': 'Rolling restarts'},
             {'fill': 'What should it teach?', 'value': 'How a rolling restart works.'},
             {'fill': 'Who is it for?', 'value': 'Platform engineers new to it.'},
-            {'click': 'Deck brand'}, {'intakePage':2}, {'snapshot': 'two'}])
+            {'click':'PowerPoint'}, {'click':'Advanced settings'}, {'click': 'Deck brand'}, {'intakePage':2}, {'snapshot': 'two'}])
         two = result['snapshots']['two']
         self.assertEqual(two['pressed'], ['PowerPoint', 'Presented in a session'])
         self.assertEqual((two['fields']['The deck’s brand'], two['fields']['The brand’s variant']),
@@ -3101,7 +3105,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'fill': 'A short title', 'value': 'Rolling restarts'},
             {'fill': 'What should it teach?', 'value': 'How a rolling restart works.'},
             {'fill': 'Who is it for?', 'value': 'Platform engineers new to it.'},
-            {'click': 'Assistant and limits'}, {'snapshot': 'missed'},
+            {'click':'Advanced settings'}, {'click': 'Assistant and limits'}, {'snapshot': 'missed'},
             {'click': 'Look again'}, {'snapshot': 'listed'},
             {'fill': level, 'value': 'medium'},
             {'click': 'Start'},
@@ -3154,8 +3158,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
                                                 {'snapshot': 'form'}])
         self.assertIn('proposes an outline with one Quick scan. Edit and approve it before '
                       'detailed research starts.', result['snapshots']['home']['text'])
-        self.assertIn('writes the plan and the learner guide, with a brief, '
-                      'practice scenarios or a deck when you choose them',
+        self.assertIn('Read early lessons and approve your guide.',
                       result['snapshots']['home']['text'])
         self.assertIn('Learner guide', result['snapshots']['form']['intakeTicked'])
 
@@ -3192,7 +3195,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'fill': 'Who is it for?', 'value': 'Platform engineers new to it.'},
             {'click': 'Technical upskilling'},
             {'tick': 'Reference brief'}, {'tick': 'Practice scenarios'},
-            {'tick': '301'}, {'click': 'About the reference brief'}, {'click': 'A comparison'}, {'click': 'Google Slides'}, {'click': 'Deck brand'},
+            {'tick': '301'}, {'click': 'About the reference brief'}, {'click': 'A comparison'}, {'click': 'Google Slides'}, {'click':'Advanced settings'}, {'click': 'Deck brand'},
             {'fill': 'The brand’s variant', 'value': 'dark'},
             {'click': 'Copies of the guide and brief'}, {'tick': 'Google Docs'},
             {'fill': 'How long it should take', 'value': '30 minutes'},
@@ -3202,7 +3205,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
         shots = result['snapshots']
         self.assertEqual(shots['home']['filled'], ['New training'])
         self.assertIn('Start your first training', shots['home']['text'])
-        self.assertIn('puts each on its desk for you to edit and mark ready', shots['home']['text'])
+        self.assertIn('Request slide text, design or other materials', shots['home']['text'])
         self.assertNotIn('stops where its review level says', shots['home']['text'])
 
         # One sheet over Home, in numbered steps; its one filled button starts the training.
@@ -3210,7 +3213,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
         self.assertEqual((one['heading'], one['filled'], one['current']),
                          ('Home', ['Next'], ['Home0 things need you']))
         self.assertIn('1. Goal and audience', one['sheet'])
-        self.assertIn('Field enablement', one['pressed'])
+        self.assertIn('Use my goal', one['pressed'])
         # Enter in a box starts it, as the filled button does, and is refused beside each box.
         missing = shots['missing']
         self.assertEqual(missing['invalid'], ['A short title', 'What should it teach?',
@@ -3251,7 +3254,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             'audience': 'Platform engineers new to it.', 'purpose': 'Technical upskilling',
             'levels': ['101', '301'], 'brief_kind': 'competitive', 'time_limit': '30 minutes',
             'research_from': {'documents': False, 'sites': [], 'web': True},
-            'research_questions': [''], 'deck_target': 'google',
+            'research_questions': [''], 'flags_review': True, 'guide_first': True, 'deck_target': 'google',
             'brand': {'brand': 'example-co', 'variant': 'dark'}, 'delivery': 'live',
             'walkthrough': False,
             'copies': ['google'], 'yoodli': False, 'materials': ['document', 'brief', 'scenario'], 'scenario_plan': {'mode': 'ai', 'scenarios': []},
@@ -3640,7 +3643,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
                 'GET /api/training': [self.detail('working', going)]})
 
         result = self.run_page(answers(SET_UP), [
-            *self.to_the_last_step(), {'click': 'PowerPoint'}, {'click': 'Deck brand'},
+            *self.to_the_last_step(), {'click': 'PowerPoint'}, {'click':'Advanced settings'}, {'click': 'Deck brand'},
             {'intakePage':2}, {'snapshot': 'two'},
             {'fill': 'The deck’s brand', 'value': 'example-labs'}, {'intakePage':2}, {'snapshot': 'other'},
             {'click': 'No deck'}, {'intakePage':2}, {'snapshot': 'none'},
@@ -5108,6 +5111,62 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
             {'id': 'abcd5678', 'heading': 'Rolling a deploy', 'text': 'Second section.'}],
             'versions': {'abcd1234': 1}, 'working': None, 'jobs': []}
 
+    def test_guide_review_preview_and_check_never_approve_or_run_a_job(self):
+        guide, body = self.readable()
+        desk = a_desk(guide, levels=('101',), running=False)
+        body.update(opening='# First heading\n\nIntroductory text.', desk=desk['body'],
+                    outcomes={'O1': {'outcome': 'Apply', 'task': 'Try this', 'success': 'Explain'},
+                              'O2': {'outcome': 'Decide', 'task': '', 'success': ''}},
+                    point_goals={'K1.1': ['O1']})
+        run = a_desk_run()
+        run['body']['guide_first'] = True
+        result = self.open_desk(self.on_desk(desk, run, **{
+            'GET /api/drafts/card': [ok(body)]}), [
+            {'snapshot': 'open'}, {'click': 'Learner view'}, {'snapshot': 'learner'},
+            {'click': 'Next'}, {'snapshot': 'next'}, {'click': 'Back to review'},
+            {'snapshot': 'returned'}, {'click': 'Review & continue'}, {'poll': True},
+            {'click': 'Teaching review · 1 item to check'}, {'snapshot': 'review'}])
+        shots = result['snapshots']
+        self.assertIn('Introductory text.', shots['learner']['text'])
+        self.assertIn('When capacity holds', shots['next']['text'])
+        self.assertEqual(shots['returned']['fields']['Section of Guide'], 'opening')
+        self.assertIn('1 of 3 reviewed', shots['review']['text'])
+        self.assertIn('Decide — missing guide coverage, practice, success criterion', shots['review']['text'])
+        self.assertIn('Approve guide', shots['review']['buttons'])
+        self.assertFalse(self.posts(result))
+
+    def test_escape_from_ask_returns_to_the_passage_without_reopening_the_toolbar(self):
+        self.editing = 'Guide'
+        desk, card_view = self.editable()
+        result = self.open_desk(self.on_desk(desk, **{
+            'GET /api/drafts/card': [ok(card_view)]}), [
+            {'select': 'Text of When capacity holds', 'start': 5, 'end': 9},
+            {'click': 'Ask…'}, {'pressFocused': 'Escape'}, {'snapshot': 'closed'},
+            {'select': 'Text of When capacity holds', 'start': 0, 'end': 4},
+            {'snapshot': 'again'}])
+        closed = result['snapshots']['closed']
+        self.assertEqual(closed['focus'], 'Text of When capacity holds')
+        self.assertNotIn('Simplify', closed['buttons'])
+        self.assertNotIn('Go', closed['buttons'])
+        self.assertIn('Simplify', result['snapshots']['again']['buttons'])
+        self.assertFalse(self.posts(result))
+
+    def test_example_action_uses_exact_selected_passage_and_revision(self):
+        self.editing = 'Guide'
+        desk, card_view = self.editable()
+        result = self.open_desk(self.on_desk(desk, **{
+            'GET /api/drafts/card': [ok(card_view)],
+            'POST /api/drafts/selection': [ok(card_view)]}), [
+            {'select': 'Text of When capacity holds', 'start': 5, 'end': 9},
+            {'snapshot': 'selection'}, {'click': 'Add an example'}])
+        for action in ('Illustrate', 'Simplify', 'Expand'):
+            self.assertIn(action, result['snapshots']['selection']['buttons'])
+        [(route, change)] = self.posts(result)
+        self.assertEqual(route, '/api/drafts/selection')
+        self.assertEqual((change['action'], change['seen'], change['text'], change['start']),
+                         ('ask', 3, 'text', 5))
+        self.assertIn('hypothetical', change['instruction'])
+
     def test_chapter_picker_and_next_keep_the_section_across_active_polls(self):
         guide, card_view = self.readable()
         card_view['sections'] += [
@@ -6173,7 +6232,8 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
         changed = {**card_view, 'revision': 5, 'sections': [
             {**card_view['sections'][0], 'text': 'Changed elsewhere.'}]}
         result = self.open_desk(self.on_desk(desk, **{
-            'GET /api/drafts/card': [ok(card_view), ok(card_view), ok(changed)],
+            'GET /api/drafts': [desk, desk, a_desk(a_card('document@101', seen='updated'), levels=('101',), running=False)],
+            'GET /api/drafts/card': [ok(card_view), ok(changed)],
             'POST /api/drafts/save': [ok({**card_view, 'revision': 4, 'sections': [
                 {**card_view['sections'][0], 'text': 'My typing.'}]})]}), [
             {'fill': 'Text of When capacity holds', 'value': 'My typing.'},
@@ -6185,7 +6245,7 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
                          'My typing.')
         self.assertEqual(result['snapshots']['updated']['fields']['Text of When capacity holds'],
                          'Changed elsewhere.')
-        self.assertGreaterEqual(len(self.asked(result, 'drafts/card')), 2)
+        self.assertEqual(len(self.asked(result, 'drafts/card')), 2)
 
     def test_section_note_and_sources_on_the_card(self):
         self.editing = 'Guide'
@@ -6581,16 +6641,15 @@ class DeskKitAdapterTests(unittest.TestCase):
     id, and the runner takes {path, name} with every other field the kit sent."""
 
     def requests(self, calls: list) -> dict:
-        kit = PAGE / 'drafting.js'
-        script = (PAGE / 'drafts.js').read_text(encoding='utf-8')
+        scripts = [str(PAGE / name) for name in ('drafting.js', 'lessons.js', 'drafts.js')]
         code = (
             "const vm = require('vm'); const fs = require('fs'); const made = [];\n"
             "const context = vm.createContext({ console, URLSearchParams, TextEncoder,\n"
             "  view: { path: '/somewhere/else' },\n"
             "  ask: (endpoint, params) => made.push(['GET', endpoint, params]),\n"
             "  send: (endpoint, body) => made.push(['POST', endpoint, body]) });\n"
-            f"vm.runInContext(fs.readFileSync({json.dumps(str(kit))}, 'utf8'), context);\n"
-            f"vm.runInContext({json.dumps(script)}, context);\n"
+            f"for (const file of {json.dumps(scripts)}) "
+            "vm.runInContext(fs.readFileSync(file, 'utf8'), context, {filename: file});\n"
             "const failed = [];\n"
             f"for (const call of {json.dumps(calls)}) {{\n"
             "  try { vm.runInContext(call, context); } catch (error) { failed.push(error.message); }\n"

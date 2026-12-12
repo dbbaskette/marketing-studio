@@ -6,6 +6,11 @@ Intake is settled: preserve audience, purpose, scope and source permission. With
 sites under Source scope, search them first; save pages only from under them
 unless the public web is chosen too, and then use it only for gaps.
 
+On the native guide path, use each lesson's approved outcomes and boundaries to filter
+evidence. A saved contribution can be read early. It remains provisional until the
+combined evidence passes review or the creator resolves the flags. An example needs
+evidence for its factual claims even when the situation itself is hypothetical.
+
 ## Fresh synthesis research
 
 1. Follow the installed helper's synthesis workflow in `.studio-research/`.

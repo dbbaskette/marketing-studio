@@ -1,37 +1,46 @@
 # Marketing Studio
 
-Bring your material, choose what you want to make, and work with your signed-in Codex or Claude Code assistant on a local editing desk. You can install the whole suite or just the studio you need.
+![Marketing Studio with a printed article, a presentation slide, a spiral workbook and a folded infographic.](docs/assets/marketing-studio-banner.jpg)
 
-![Marketing Studio beside a printed article, a presentation slide, a spiral workbook, and a folded infographic.](docs/assets/marketing-studio-banner.jpg)
+**Turn the same source material into a post, a presentation, a lesson or a one-page visual.** Work in your browser with Codex or Claude Code. Your projects live in a folder you choose, and you decide what to accept, send or publish.
+
+[Get started](#get-started) · [Choose a studio](#choose-a-studio) · [Try the new lesson workflow](#teach-a-decision-in-25-minutes) · [Release notes](docs/release-notes.md)
 
 ## Choose a studio
 
-| I want to… | Start here | Bring along |
+Suppose your team just changed how it handles support incidents. Put the new policy in the **Document Library** once. Here’s how four people could use it.
+
+| Open | Give it a goal | Review the result |
 | --- | --- | --- |
-| Write a post in my voice or get edits on a draft | [Blog Studio](studios/blog/README.md) | A point you want to make, rough notes or a draft |
-| Present an idea or refresh an existing deck | [Presentation Studio](studios/presentation/README.md) | The audience, a brief or slides, and your brand |
-| Teach someone to do a task | [Training Studio](studios/training/README.md) | The learner’s starting point, their goal and reference documents |
-| Explain a process or comparison on one page | [Infographic Studio](studios/infographic/README.md) | Source text or measurements and the point readers should remember |
+| [Blog Studio](studios/blog/README.md) | Explain what changes for customers on Monday. | Edit in your voice. Review suggestions and comments before sending them to a Google Doc. |
+| [Presentation Studio](studios/presentation/README.md) | Brief the support team at the next staff meeting. | Check the story and slide text, then refine the branded slides in PowerPoint or Google Slides. |
+| [Training Studio](studios/training/README.md) | Teach a new engineer when to escalate a ticket. | Try the lesson as a learner. Approve the guide, then add slides or practice if needed. |
+| [Infographic Studio](studios/infographic/README.md) | Put the escalation decision beside the help desk. | Check the steps at their intended size, then export the approved page. |
+
+Each project gets a copy of the [library revision you picked](docs/shared-setup.md#the-document-library). A later policy update won’t silently change a lesson you already approved.
 
 ## Get started
 
-1. **Choose a download.** Get the suite or a single studio for your computer. Have Git and a signed-in Codex or Claude Code assistant available. [Downloads](https://github.com/dbbaskette/marketing-studio/releases) · [Platforms and requirements](docs/installation.md)
-2. **Install.** Unzip the download, open a terminal in the unpacked folder, and run the installer.
+Have **Git** and a signed-in **Codex** or **Claude Code** assistant available. Choose the full suite or a single studio on the [downloads page](https://github.com/dbbaskette/marketing-studio/releases). Check the version on the download. For the latest changes on `main`, use the source instructions below.
 
-   ```sh
-   bash install.sh
-   ```
+**1. Install.** Unzip the download, open a terminal in the unpacked folder and run
 
-3. **Open your desk.** For the suite, run the command below and keep the terminal open. On first launch, pick your assistant and a folder where you want your work saved. If you installed one studio independently, its README gives its own launch command.
+```sh
+bash install.sh
+```
 
-   ```sh
-   marketing-studio
-   ```
+**2. Open Marketing Studio.** Keep the terminal open while you work. On first launch, choose your assistant and a folder for your projects.
 
-4. **Start a project.** Choose a studio from Home. Its README walks you through a first project, including what to bring, when to review, and how to get the finished file.
+```sh
+marketing-studio
+```
+
+**3. Choose a studio on Home.** To go directly to the lesson example below, run `marketing-studio open training`. Individual installations have their own launch commands in the studio READMEs above.
 
 <details>
-<summary>Install from a source checkout</summary>
+<summary><strong>Install the current source or choose a subset of studios</strong></summary>
+
+Source setup uses Python 3.11+, Git, Node.js and npm. Use Node.js 22+ for the suite. Setup may download prerequisites. See [platforms and installer options](docs/installation.md#source-installers).
 
 ```sh
 git clone https://github.com/dbbaskette/marketing-studio.git
@@ -39,25 +48,35 @@ cd marketing-studio
 bash install.sh
 ```
 
-To install one studio, add `--studios blog`, `--studios presentation`, `--studios training` or `--studios infographic` to the install command. Source installs may download prerequisites. [Installer options](docs/installation.md#source-installers)
+For a smaller installation, replace the last command with, for example, `bash install.sh --studios blog training`. The other choices are `presentation` and `infographic`.
 
 </details>
 
-## Find your way back to work
+## Teach a decision in 25 minutes
 
-Home lists unfinished drafts and projects waiting for you. On a desk, **Your move** shows the decision you can make next. **Working now** shows what your assistant is doing. Use the **Document Library** on Home to reuse a source across projects. Choosing a library document copies that revision into the project. [Document Library](docs/shared-setup.md#the-document-library)
+**New in 4.26.0** · Open **Training Studio → New training**. Start with what the learner needs to do. For example,
 
-<details>
-<summary>See how the four studios move from brief to finished work</summary>
+> A new support engineer can triage a ticket but struggles to decide when to escalate. In 25 minutes, teach them to make the call and write the handoff. Walk through one ticket, then give them a different one to try.
 
-![Brief, Plan, Make and Ship, with the corresponding milestones for each studio.](docs/assets/marketing-studio-roadmap.svg)
+1. **Set the scope.** Add the policy and select **Learner guide**. Check the proposed lessons against the time available. Cut any detour that won’t help the engineer make the decision.
+2. **See the work early.** Choose **Approve outline & research**. Open a saved lesson while others are still being written. Follow a finding back to its source or decide how to handle a flagged passage.
+3. **Try it yourself.** Open **Learner view** and make the call before revealing the answer. If the reasoning feels thin, return to **Edit Guide**, select the passage and choose **Add an example**.
+4. **Decide when you’re done.** Choose **Approve guide** to finish a guide-only project. Want slides? Request the words first. **Approve slide text** and **Design deck** are separate decisions.
 
-</details>
+[Walk through Training Studio](studios/training/README.md) · [Review a guide](studios/training/docs/the-desk.md#review-a-guide)
 
-| When you need to… | Where to go |
+## Pick up where you left off
+
+Home lists unfinished projects. On a desk, **Your move** shows the next decision and **Working now** shows what the assistant is doing.
+
+![Brief, Plan, Make and Ship with the review steps for each studio.](docs/assets/marketing-studio-roadmap.svg)
+
+| I need to… | What to do |
 | --- | --- |
-| Open one studio directly | Run `marketing-studio open` followed by `blog`, `presentation`, `training` or `infographic` |
-| Set a default brand, assistant or graphics provider | Open **Shared settings**. [Setup and brands](docs/shared-setup.md) |
-| Check why a tool is unavailable | Run `marketing-studio doctor`. [Installation and recovery](docs/installation.md) |
-| Resume an older project or work from a phone | [Saved work](docs/saved-work-compatibility.md) · [Private phone access](docs/local-network.md) |
-| Build or contribute | [Architecture](docs/architecture.md) · [Testing](docs/testing.md) · [Packaging](docs/packaging.md) |
+| Send local Blog Studio edits to a linked Google Doc | Choose **Review changes to send**, expand **What would be sent**, then confirm with **Send to Google Doc**. **Bring accepted changes** handles the other direction. |
+| Reopen a studio directly | Run `marketing-studio open` followed by `blog`, `presentation`, `training` or `infographic`. |
+| Change my assistant, brand or graphics provider | Open [Shared settings](docs/shared-setup.md). |
+| Check a missing tool | Run `marketing-studio doctor` and see [installation and recovery](docs/installation.md). |
+| Resume an older project or use my phone | See [saved work](docs/saved-work-compatibility.md) or [private phone access](docs/local-network.md). |
+
+[Architecture](docs/architecture.md) · [Testing](docs/testing.md) · [Build an installer](docs/packaging.md) · [License](LICENSE)

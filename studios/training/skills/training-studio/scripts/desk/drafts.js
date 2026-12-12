@@ -275,6 +275,7 @@ if (typeof Drafting === 'undefined') {
 }
 
 const deskKit = Drafting.kit({
+  selectionActions: GuideReview.editingActions,
   ui: {
     button: (label, action, kind) => {
       const node = capsule(label, kind === 'filled' && view.sheet ? 'filled' : 'quiet', () => action(node));
@@ -816,9 +817,7 @@ function sourcesStep(draft, brand, looks) {
     // Training Studio offers Keep in library for each file the editor captures.
     draft.sourceEditor = new StudioResearch.Editor({request: sent => send('research-sources', sent),
       resume: draft.sourceDraft, entry: draft.sourceEntry, keepChoice: true,
-      // The scan follows the person's own plan for the session when one is among these.
-      primarySummary: 'If one of these is your own outline or agenda for the session, it is '
-        + 'followed, and the others fill in its detail.',
+      primarySummary: 'These sources support your learning goal. Use Upload an outline on Goal to set the lesson order.',
       // Add from library: documents kept on this computer, pinned when the training starts.
       library: (editor) => pickStartLibrary(draft, editor),
       libraryFull: () => startPicks(draft).length >= START_PICKS,
@@ -833,12 +832,10 @@ function sourcesStep(draft, brand, looks) {
   return [draft.sourceEditor ? draft.sourceEditor.node : documentsPart(draft, retell, true),
     ...(draft.sourceEditor ? [] : [researchFields(draft, retell, ['documents'])]), looks,
     questionsField(draft),
-    // What the independent check flags is decided by an assistant so the training carries
-    // on; a person can ask to decide those items themself.
     add(make('div', 'field'),
       trainingTick('Decide flagged research myself', draft.flagsReview,
         (on) => { draft.flagsReview = on; }, 'flags-review'),
-      make('p', 'quiet field-hint', 'Optional. Without it an assistant decides what the independent check flags: it keeps minor points, warns on real doubt, and leaves out only an important claim a source directly contradicts, with newer documents usually winning. Each choice and its reason is kept in the evidence.')),
+      make('p', 'quiet field-hint', 'Review uncertain passages before writing. Clear this to let the assistant decide and record its reasons.')),
     brand, copiesOption(draft),
     trainingOptions('Assistant and limits', 'training-assistant',
       ...agentFields(draft, 'new', 'For this training', told), drafted,
@@ -911,8 +908,7 @@ function startPickList(draft) {
 
 // The ways a training can start, as the form names them, each with what it makes.
 const START_KINDS = [
-  ['A full training', 'Research, a plan, then the materials you choose in step 3: a learner '
-    + 'guide, a reference brief, practice scenarios or a slide deck.'],
+  ['A full training', 'Review the outline first. Choose materials in step 3.'],
   ['Practice only, from my documents', 'Practice scenarios laid out for Yoodli, with the '
     + 'reference brief they are built on, made only from the documents you add in step 2. '
     + 'No learner guide, no slide deck and no web search. You can change any of this in '
@@ -922,16 +918,15 @@ const START_KINDS = [
 // layouts, no deck, and research that reads the person's documents and nothing else.
 function startKind(draft, practiceOnly) {
   draft.practiceOnly = practiceOnly;
-  const brand = sharedOf().brand || {};
+  draft.impliedMaterials = [];
   draft.materials = practiceOnly ? ['brief', 'scenario'] : ['document'];
   draft.yoodli = practiceOnly;
-  draft.deck = practiceOnly || !brand.brand ? DECKS.length - 1
-    : sharedOf().output === 'google' ? 1 : 0;
+  draft.deck = DECKS.length - 1;
   settleDeck(draft);
-  draft.research.web = !practiceOnly;
-  if (practiceOnly) draft.research.sites = false;
-  // The source editor keeps its own choice of external search, saved with its draft.
-  if (draft.sourceEditor) draft.sourceEditor.act('configure', { external: !practiceOnly });
+  if (practiceOnly) {
+    draft.research.web = draft.research.sites = false;
+    draft.sourceEditor?.act('configure', { external: false });
+  }
 }
 
 // The person's own outline for the training, given on the first step as a file or as a link
@@ -1076,6 +1071,37 @@ function outlineField(draft) {
 // The new-training sheet: three numbered steps in the order they are filled in, then Start
 // and a persistent footer. The runner prepares one outline review before building the
 // selected materials. Saved runs keep their original review behavior.
+function exportTrainingText(name, text) {
+  const link = make('a', 'offscreen', 'Download');
+  link.href = URL.createObjectURL(new Blob([text], {type:'text/plain;charset=utf-8'}));
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+
+// A local planning worksheet. Nothing is sent to an assistant and no search permission changes.
+function outlineOnly(draft) {
+  const box = make('details', 'training-options');
+  const text = make('textarea', 'input');
+  text.rows = 10;
+  text.setAttribute('aria-label', 'Outline worksheet');
+  text.addEventListener('input', () => { draft.worksheet = text.value; });
+  box.addEventListener('toggle', () => {
+    if (box.open && !text.value) text.value = draft.worksheet || [
+      '# ' + draft.title, 'Audience: ' + draft.audience, 'Learning goal: ' + draft.topic,
+      'Time: ' + (draft.time || 'To decide'), '', '## 1. The decision learners face',
+      'What should they be able to do? What can we leave out?', '',
+      '## 2. Work through an example', 'Show one choice and explain why it works.', '',
+      '## 3. Try a different case', 'Change one condition. What would count as success?'
+    ].join('\n');
+  });
+  return add(box, make('summary', '', 'Plan an outline without sources'),
+    make('p', 'quiet', 'Edit and download this worksheet locally. Add sources or allow search when you want a checked guide.'),
+    text, capsule('Download outline', 'quiet', () => exportTrainingText('outline.md', text.value), 'worksheet-download'));
+}
+
 function deskStart() {
   const draft = view.draft;
   const problem = alertLine('new-problem');
@@ -1088,7 +1114,11 @@ function deskStart() {
   form.noValidate = true;
   const [title, topic, audience, purpose] = topicStep(draft);
   // With the shared source editor, a long outline can be uploaded in place of typing it.
-  if (typeof StudioResearch !== 'undefined') topic.append(outlineField(draft));
+  if (typeof StudioResearch !== 'undefined') {
+    const existing = add(make('details','outline-notes'), make('summary','','Use an existing outline'), outlineField(draft));
+    existing.open = Boolean(draft.outline || draft.outlineLink);
+    topic.append(existing);
+  }
   const brand = brandOption(draft);
   const looks = make('p', 'quiet research-line');
   // A deck chosen or put away shows or hides its brand, a step on; a document or a source
@@ -1115,8 +1145,8 @@ function deskStart() {
     (index) => { startKind(draft, index === 1); drawSheet(); focusKey('start-kind ' + index); },
     'start-kind', START_KINDS[draft.practiceOnly ? 1 : 0][1]);
   const steps = [createStep(1,'Goal and audience',kinds,title,topic,audience,timeField(draft),purpose),
-    createStep(2,'Sources and questions',...sources),
-    createStep(3,'Outputs and review',summary,...shapeStep(draft),...advanced)];
+    createStep(2,'Sources and questions',outlineOnly(draft),...sources),
+    createStep(3,'Outputs and review',summary,...shapeStep(draft),trainingOptions('Advanced settings','training-advanced',...advanced))];
   const validate = (index,final = false) => {
     if(index === 0){
       const missing = [['new-title',draft.title,'Give it a title first.'],['new-topic',startOutline(draft) ? draft.topic || 'outline' : draft.topic,'Say what it should teach, or upload your outline, first.'],['new-audience',draft.audience,'Say who it is for first.']]
@@ -1125,9 +1155,14 @@ function deskStart() {
       return true;
     }
     if(index === 1){
-      const why = (final ? researchProblem(draft) : '') || questionsProblem(draft.researchQuestions);
+      const why = researchProblem(draft) || questionsProblem(draft.researchQuestions);
       say(problem,why);
-      if(why){focusKey(draft.sourceEditor ? 'research-urls' : 'research-web');return false;}
+      if(why){
+        const target = draft.sourceEditor?.node || problem;
+        target.tabIndex = -1;
+        target.focus();
+        return false;
+      }
       return true;
     }
     return startReady(draft);
@@ -1166,11 +1201,12 @@ function deskBody(draft) {
       .map(({ id, revision }) => ({ id, revision })) } : {}),
     research_questions: (draft.researchQuestions || '').split('\n'),
     ...(draft.flagsReview ? { flags_review: true } : {}),
+    ...(draft.materials.includes('document') ? {guide_first: true} : {}),
     deck_target: deck,
     brand: deck ? { brand: draft.brand, variant: draft.variant || null } : null,
     ...(deck ? { delivery: DELIVERIES[draft.delivery || 0][0],
-      walkthrough: Boolean(draft.walkthrough),
-      ...(draft.slideTextReview === false ? { slide_text_review: false } : {}) } : {}),
+      walkthrough: !draft.materials.includes('document') && Boolean(draft.walkthrough),
+      ...(!draft.materials.includes('document') && draft.slideTextReview === false ? { slide_text_review: false } : {}) } : {}),
     copies: COPIES.map((kind) => kind[0]).filter((kind) => draft.copies.includes(kind)),
     yoodli: draft.yoodli, materials: draft.materials,
     scenario_plan: draft.materials.includes('scenario') ? scenarioPlanBody(draft) : {mode: 'ai', scenarios: []},
@@ -1818,6 +1854,8 @@ async function drawDesk(fresh) {
     const found = await ask('drafts', { path });
     if (turn !== view.turn || held.request !== request || view.busy) return;
     held.view = found;
+    if (view.run?.guide_first && view.run.outline?.waiting && !held.sources
+        && !held.material[held.level || '']) held.reviewTextLevel = view.run.outline.level || '';
     if (Object.hasOwn(held, 'reviewTextLevel')) {
       const level = held.reviewTextLevel;
       const deck = list(found.cards).find(one => one.kind === 'deck' && (one.level || '') === level);
@@ -1881,6 +1919,7 @@ async function loadDeskMaterial(path, held, one, force = false) {
           loadedSeen: one.seen, pending: {}, notes: {}, session: String(Date.now()) + Math.random(), tab: 'draft' };
         recoverDeskMaterial(path, current);
       }
+      current.loadedState = one.state;
     } catch (failure) { held.materialErrors[one.name] = failure.message; held.drawn = ''; }
     finally { delete held.materialLoads[one.name]; }
   })();
@@ -1889,7 +1928,11 @@ async function loadDeskMaterial(path, held, one, force = false) {
 }
 
 async function loadDeskMaterials(path, held, found) {
-  await loadDeskMaterial(path, held, selectedDeskCard(found, held), true);
+  const card = selectedDeskCard(found, held);
+  const cached = held.materials[card?.name];
+  // A background rewrite can change working status before it changes the file hash.
+  await loadDeskMaterial(path, held, card, Boolean(cached?.view?.working || card?.state === 'writing'
+    || (cached && cached.loadedState !== card?.state)));
 }
 
 function ensureDeskMaterial(held, one) {
@@ -2106,7 +2149,7 @@ function deskCard(found) {
   // Each finished draft is the person's to mark as soon as it is written: what comes after
   // is built from it. Only marking the whole level at once waits for the level's drafts.
   if (actions.includes('ready')) {
-    const mark = press('Mark ready', 'ready', { name: found.name, seen: found.seen },
+    const mark = press(view.run?.guide_first && found.kind === 'document' ? 'Approve guide' : 'Mark ready', 'ready', { name: found.name, seen: found.seen },
       'desk-ready ' + found.name);
     if (!view.sheet && !view.run?.problem && !view.run?.question && !view.after && !deskHeld(view.path).unsent && !view.run?.outline?.waiting && !adding(view.run)) {
       mark.classList.add('button-filled');
@@ -2146,7 +2189,7 @@ function deskCard(found) {
   // A deck waiting for its slide text to be approved: nothing is writing it, and the one
   // way on is the decision, which this takes the person straight to.
   const text = view.run && view.run.outline;
-  if (found.state === 'decide' && text && text.content_first && text.waiting) {
+  if (!view.run?.guide_first && found.state === 'decide' && text && text.content_first && text.waiting) {
     // Quiet: the approval itself holds the screen's one filled button.
     bar.append(capsule('Review slide text', 'quiet', () => {
       const review = byId('slide-text-review');
@@ -2165,8 +2208,8 @@ function deskCard(found) {
     again.disabled = !!material.view.working;
     const summary = make('summary', 'button button-quiet', narrow() ? 'More' : 'Guide actions');
     summary.setAttribute('aria-label', 'Guide actions');
-    bar.append(add(menu, summary,
-      add(make('div', 'menu-list'), again)));
+    const download = view.run?.guide_first && Array.from(bar.children).find(item => item.dataset.key === 'desk-download ' + found.name);
+    bar.append(add(menu, summary, add(make('div', 'menu-list'), download, again)));
   }
   const editing = found.kind === 'deck' ? deckParts(found) : material ? materialParts(material, found) : deskMaterialLoading(found, held);
   const compact = found.seen && ['draft', 'ready'].includes(found.state)
@@ -2174,11 +2217,34 @@ function deskCard(found) {
     && !list(found.checks?.problems).length;
   if (compact) {
     node.classList.add('desk-card-compact');
-    const status = found.checks?.passed ? DESK_WORDS.tabs[found.state]
+    const status = found.kind === 'document' && view.run?.guide_first && found.checks?.passed ? DESK_WORDS.tabs[found.state]
+      : found.checks?.passed ? DESK_WORDS.tabs[found.state]
       + (found.state === 'draft' ? ' · Available to read' : ' · Approved by you') : found.says;
     node.replaceChildren(add(make('div', 'desk-material-head'),
       add(make('div', 'desk-material-title'), heading, state(DESK_WORDS.beads[found.state] || 'none', status)),
       bar.childNodes.length ? bar : null));
+    if (view.run?.guide_first && found.kind === 'document' && material && !deskEditing(material, found)) {
+      node.classList.add('guide-heading');
+      const tools = editing.querySelector('.guide-tools');
+      if (tools) {
+        const controls = tools.querySelector('.bar');
+        if (controls) bar.prepend(controls);
+      }
+      // Keep decisions next to the end of the review, with a shortcut for a returning author.
+      const mark = Array.from(bar.children).find(item => item.dataset.key === 'desk-ready ' + found.name);
+      if (mark) {
+        const decision = add(make('div', 'guide-decision'), make('p','quiet',
+          'Approval covers the entire saved guide. Slide design has its own approval.'), mark);
+        editing.append(decision);
+        const jump = capsule('Jump to approval', 'quiet', () => {
+          if (menu) menu.closest('details').open = false;
+          mark.focus({preventScroll:true}); mark.scrollIntoView({block:'center'});
+        }, 'guide-approval ' + found.name);
+        const menu = bar.querySelector('.menu-list');
+        if (menu) menu.prepend(jump);
+        else bar.append(jump);
+      }
+    }
     // Keep the reading and editing tools next to the title. Checks stay with the material.
     add(editing || node, checkedPart(found.checks, found.name, found.says), deskLibraryKept(found));
   } else add(node, state(DESK_WORDS.beads[found.state] || 'none', found.says),
@@ -2458,7 +2524,10 @@ function deckParts(found) {
   heldDeck.slide ||= {};
   heldDeck.slideTask ||= {};
   const issues = list(found.proposals?.review?.items).filter(item => item.state === 'open' && item.present !== false);
-  if (!slides.some(slide => slide.id === heldDeck.slide[found.name])) {
+  heldDeck.slide[found.name] ||= readingPosition(found.name);
+  if (slides.length && !slides.some(slide => slide.id === heldDeck.slide[found.name])) {
+    if (heldDeck.slide[found.name]) area.append(make('p','quiet','The saved slide changed. Showing slide 1.'));
+    readingPosition(found.name, slides[0].id);
     heldDeck.slide[found.name] = slides[0]?.id;
   }
   const preview = make('div', 'desk-slide-preview');
@@ -2474,6 +2543,7 @@ function deckParts(found) {
     select.value = heldDeck.slide[found.name];
     select.addEventListener('change', () => {
       heldDeck.slide[found.name] = select.value;
+      readingPosition(found.name, select.value);
       // This is an in-place review choice, not navigation to another page.
       // Keep the selector mounted, including its focus and viewport position.
       selection.bar.hidden = true;
@@ -3025,20 +3095,55 @@ function editToggle(held, found, editing) {
 
 // One part as learners receive it: its Markdown rendered on an opaque reading surface, the
 // exact saved text to copy, and its teaching details folded away.
+// Persist identifiers only. A qualified name includes the level.
+function readingPosition(name, value) {
+  const key = 'training-studio-position:' + JSON.stringify([view.path, name]);
+  try {
+    if (value === undefined) return sessionStorage.getItem(key);
+    sessionStorage.setItem(key, value);
+  } catch (_) { /* Private storage may be disabled. */ }
+  return null;
+}
+
 function readingPart(held, found, section) {
   const text = section.id === 'opening' ? held.view.opening || '' : section.text || '';
   const node = make('article', 'paper doc desk-reading');
   node.setAttribute('aria-label', section.heading);
-  add(node, make('h2', 'doc-title', section.heading));
+  const guide = found.kind === 'document' && view.run?.guide_first;
+  if (guide) {
+    node.classList.add('guide-paper');
+    const index = list(held.view.sections).findIndex(s => s.id === section.id);
+    const position = index + 1 + (held.view.opening ? 1 : 0);
+    node.append(make('p', 'guide-kicker', 'Section ' + position + ' of '
+      + (list(held.view.sections).length + (held.view.opening ? 1 : 0))));
+  }
+  const heading = make('h2', 'doc-title', section.heading);
+  if (guide && section.id === 'opening' && /^#\s/.test(text.trim())) heading.classList.add('offscreen');
+  node.append(heading);
   if (held.view.working && (held.view.working.part === section.id
       || held.view.working.part === 'whole')) {
     const working = make('p', 'quiet', 'Being changed now. The saved text is shown.');
     working.setAttribute('role', 'status');
     node.append(working);
   }
-  node.append(text.trim() ? window.StudioMarkdown.render(text)
+  node.append(text.trim() ? (guide ? GuideReview.content({text}) : window.StudioMarkdown.render(text))
     : make('p', 'quiet', 'Nothing is written here yet.'));
-  if (list(section.covers).length) {
+  if (held.view.outcomes) {
+    const ids = section.id === 'opening' ? Object.keys(held.view.outcomes)
+      : list(section.covers).flatMap(key => held.view.point_goals?.[key] || [key]);
+    const outcomes = [...new Set(ids)].map(key => held.view.outcomes[key]).filter(Boolean);
+    if (outcomes.length) {
+      const goals = add(make('details', 'card-part'), make('summary', '', 'What learners should be able to do'));
+      goals.dataset.key = 'lesson-goals-' + section.id;
+      for (const goal of outcomes) {
+        add(goals, make('h3','sheet-part',goal.outcome),
+          goal.task ? make('p','',goal.task) : null,
+          goal.success ? make('p','quiet','Look for — ' + goal.success) : null);
+      }
+      if (guide) node.append(goals);
+      else node.insertBefore(goals,node.querySelector('h2').nextSibling);
+    }
+  } else if (list(section.covers).length) {
     node.append(add(make('details', 'card-part'), make('summary', '', 'Teaching details'),
       make('p', 'quiet', 'Covers ' + section.covers.join(', '))));
   }
@@ -3050,11 +3155,12 @@ function materialParts(held, found) {
   const area = make('div', 'desk-material stack');
   held.area = area;
   const editing = deskEditing(held, found);
-  const sections = [...(held.view.opening || held.view.whole ? [{id: 'opening', heading: held.view.whole ? 'Whole file' : 'Opening'}] : []),
+  const sections = [...(held.view.opening || held.view.whole ? [{id: 'opening', heading: held.view.whole ? 'Whole file' : 'Opening', text: held.view.opening || ''}] : []),
     ...list(held.view.sections)];
   const fielded = found.kind === 'yoodli' && !editing && list(held.view.fields).length;
   if (fielded) sections.splice(0, sections.length);
-  const usePicker = sections.length > 3;
+  const guide = found.kind === 'document' && sections.length > 0 && view.run?.guide_first;
+  const usePicker = guide || sections.length > 3;
   const status = make('p', 'quiet desk-save-state', held.refused
     && Object.keys(held.pending || {}).length ? held.refused + ' Your text is kept here.'
     : held.saved || '');
@@ -3105,15 +3211,23 @@ function materialParts(held, found) {
       make('p', 'desk-plain', edit.text), copyButton('Copy', 'Copied.', edit.text)));
     area.append(copies);
   }
-  if (!sections.some(section => section.id === held.section)) held.section = sections[0]?.id;
+  held.section ||= readingPosition(found.name);
+  if (sections.length && !sections.some(section => section.id === held.section)) {
+    if (held.section) status.textContent = 'The saved section changed. Showing the first section.';
+    held.section = sections[0].id;
+    readingPosition(found.name, held.section);
+  }
   const sectionKey = headingId(found.name) + '-sections';
   // A Yoodli layout is read as Yoodli takes it: its fields once, in order, each to copy.
-  if (usePicker) {
+  if (guide && !editing) {
+    area.append(GuideReview.controls(held, found, sections, toggle));
+  } else if (usePicker) {
     const select = make('select', 'input'); select.setAttribute('aria-label', 'Section of ' + cardTitle(found));
     select.dataset.key = sectionKey;
     for (const section of sections) { const option = make('option', '', section.heading); option.value = section.id; select.append(option); }
     select.value = held.section;
     const chooseSection = (id, key) => {
+      readingPosition(found.name, id);
       held.section = id; deskHeld(view.path).drawn = ''; paintDesk(false);
       if (!focusKey(key)) focusKey(sectionKey);
     };
@@ -3128,7 +3242,7 @@ function materialParts(held, found) {
       add(make('div', 'bar desk-section-navigation'), previous, next), toggle));
   } else if (sections.length > 1) area.append(workspaceTabs('Section of ' + cardTitle(found),
     sections.map(section => ({id: section.id, label: section.heading})), held.section,
-    id => { held.section = id; deskHeld(view.path).drawn = ''; paintDesk(false); }, sectionKey));
+    id => { readingPosition(found.name, id); held.section = id; deskHeld(view.path).drawn = ''; paintDesk(false); }, sectionKey));
   for (const section of sections.filter(section => section.id === held.section)) {
     let part;
     if (!editing) {
@@ -3141,6 +3255,10 @@ function materialParts(held, found) {
       const panel = make('section', 'desk-section-panel'); panel.setAttribute('aria-label', sections.find(section => section.id === held.section).heading);
       area.append(add(panel, part));
     } else area.append(sections.length > 1 ? workspacePanel(sectionKey, sections.indexOf(section), part) : part);
+  }
+  if (guide && !editing) {
+    area.append(GuideReview.reviewBar(held, found, sections),
+      GuideReview.teachingCheck(held.view, sections));
   }
   if (fielded) area.append(...deskYoodliFields(held, found));
   const job = held.view.working || list(held.view.jobs).at(-1);
@@ -3346,7 +3464,7 @@ function needsPart(found, held, run) {
 }
 
 // An overall map reads the same survey/cards as the desk. Navigation starts no work.
-function progressMap(found, held, canOpenMaterials, hasPlanReview) {
+function progressMap(found, held, canOpenMaterials, hasPlanReview, compact = false) {
   const flow = found.progress?.map;
   if (!flow?.stages?.length) return null;
   const stages = flow.stages;
@@ -3398,7 +3516,9 @@ function progressMap(found, held, canOpenMaterials, hasPlanReview) {
   const available = canOpenMaterials && list(found.cards).find(card => card.seen && card.state !== 'left-out');
   const open = available ? capsule('Open draft', 'quiet', () => openMaterial(available), 'desk-open-draft') : null;
   if (open) open.setAttribute('aria-label', 'Open draft: ' + available.label);
-  add(summary, status, open); box.append(summary);
+  add(summary, status, open);
+  if (!compact) box.append(summary);
+  else if (current?.warning) box.append(make('p', 'desk-flow-warning', current.warning));
   if (flow.note) box.append(make('p', 'quiet', flow.note));
   const expanded = make('details', 'desk-flow-expanded'); expanded.dataset.key = 'desk-flow-expanded';
   const toggle = make('summary', '', 'Explore workflow'); toggle.dataset.key = 'desk-flow-toggle';
@@ -3461,6 +3581,8 @@ function progressPart(found, held, lead) {
     }
   }
   if (!progress.running && !controls.childNodes.length) return null;
+  if (run.guide_first && run.research_progress?.phase === 'complete' && !progress.running)
+    return controls.childNodes.length ? controls : null;
   if (researching(run)) return researchActivity(run, controls);
   // The line is blank while something on the desk needs the person.
   const line = progress.line ? make('p', '', progress.line) : null;
@@ -3764,7 +3886,7 @@ function slideTextReview(outline, held) {
     state=held.slideTextReviews[key]={basis:outline.sha256,note:'',edits:null,
       draft:new Drafting.ReviewDraft(sent=>sent.action==='read'?ask('slide-text-draft',{path,level:outline.level||''}):send('slide-text-draft',{path,level:outline.level||null,...sent}),outline.sha256)};
   }
-  const review=Drafting.slideContent({slides:outline.slides,
+  const review=Drafting.slideContent({slides:outline.slides, separateDesign:Boolean(view.run.guide_first),
     label:'Review slide text'+(outline.level?' · Level '+outline.level:''),persistence:state.draft,
     note:state.note,onNote:note=>state.note=note,
     // Words written with each slide's design are corrected by asking for changes: an edit
@@ -3778,9 +3900,55 @@ function slideTextReview(outline, held) {
       if(view.turn!==turn)return;
       // Stay where the person was reading: the desk is redrawn in place, not from the top.
       state.note='';state.edits=null;view.run=result;await drawDesk(false);
+      if (view.turn === turn && result.production?.expected) focusKey('production-start');
     }});
   review.id='slide-text-review';
+  if (view.run.guide_first) review.append(slideTextExport(() => state.edits || outline.slides));
   return review;
+}
+
+function slideTextExport(read) {
+  return capsule('Download slide text', 'quiet', () => {
+    const text = read().map((slide, index) => [
+      '## ' + (index + 1) + '. ' + slide.title, ...[slide.subtitle, slide.detail, slide.focal].map(slideWordsText),
+      ...list(slide.points).map(point => '- ' + (typeof point === 'string' ? point
+        : [point.label, point.text].filter(Boolean).join(' — '))),
+      slideWordsText(slide.caveat), slideWordsText(slide.source), slide.notes && 'Speaker notes\n' + slide.notes
+    ].filter(Boolean).join('\n\n')).join('\n\n');
+    exportTrainingText('slide-text.md', text);
+  }, 'export-slide-text');
+}
+
+function productionChoice(run) {
+  const gate = run.production;
+  if (!gate?.expected || run.state !== 'waiting' || run.question || run.problem) return null;
+  const path = view.path, turn = view.turn;
+  const design = gate.id.split('@')[0] === 'design';
+  const title = (design ? 'Slide text approved' : 'Guide approved') + (gate.id.includes('@') && !gate.id.startsWith('level@')
+    ? ' · ' + gate.id.split('@')[1] : '');
+  const box = moveCard({ title, text: design
+    ? 'Download the words or start visual design and rendering.'
+    : 'This next step starts additional work and may incur cost.' });
+  const problem = make('p', 'problem'); problem.setAttribute('role','alert');
+  const start = capsule(gate.label, 'filled', async () => {
+    if (view.busy) return;
+    view.busy = true; start.disabled = true;
+    try {
+      const result = await send('production', {path, action:gate.id, expected:gate.expected});
+      if (turn !== view.turn) return;
+      view.run = result;
+      const held = deskHeld(path);
+      held.sources = false; held.level = gate.target.split('@')[1] || '';
+      held.material[held.level] = gate.target;
+    } catch (error) { problem.textContent = error.message; return; }
+    finally { view.busy = false; start.disabled = false; }
+    if (turn === view.turn) {
+      await drawDesk(false);
+      if (turn === view.turn) byId(headingId(gate.target))?.focus();
+    }
+  }, 'production-start');
+  return add(box, add(make('div','bar'), start,
+    design && run.outline ? slideTextExport(() => run.outline.slides) : null), problem);
 }
 
 function slideTextNotice(outline,held,shown){
@@ -3809,7 +3977,17 @@ function outlinePlanReview(plan, held) {
   const status=plan.inputs_changed ? 'The inputs changed since this scan. Revise this starting outline for the current goal and source choices; no extra scan ran automatically.' : plan.scan.fallback ? 'The quick scan ended before a complete outline was accepted. This starting outline is incomplete and ready for your edits.' : 'One Quick scan prepared this provisional outline.';
   const allowed=plan.research_from||{};
   const scope=[allowed.documents?'your supplied documents':'',list(allowed.sites).length?'your selected sites':'',allowed.web?'the public web':''].filter(Boolean).join(', ');
-  box.append(make('p','quiet','Edit this provisional outline’s sections, objectives and questions. Approval starts detailed research from '+scope+'.'));
+  const actionBar = make('div','bar lesson-actions');
+  if (plan.guide_first) box.classList.add('lesson-outline');
+  else box.append(actionBar, saved);
+  if (plan.guide_first) {
+    const brief = plan.brief || {};
+    const goal = add(make('details', 'outline-notes'), make('summary', '', 'Check against your original goal'),
+      make('p', '', brief.topic), make('p','quiet',brief.audience));
+    box.append(make('p', 'lesson-purpose', value.overview), goal);
+  }
+  const consequence = make('p','quiet','Approval starts research from '+(scope || 'your selected sources')+'.');
+  if (!plan.guide_first) box.append(consequence);
   if(plan.inputs_changed||plan.scan.fallback)box.append(make('p','quiet',status));
   const sampled = plan.scan.inputs || [];
   if (sampled.length) {
@@ -3831,7 +4009,7 @@ function outlinePlanReview(plan, held) {
     ...list(value.coverage).map(one=>make('p','',one.source+': '+one.covers)),bullets(value.gaps,'outline-points'));
   overview.dataset.key='outline-approach';
   overview.querySelector('summary').dataset.key='outline-approach-toggle';
-  box.append(overview);
+  if (!plan.guide_first) box.append(overview);
   const local=(label,initial,key,update,long=true)=>{
     const node=make(long?'textarea':'input','input');if(long)node.rows=3;else node.type='text';
     node.id=key;node.dataset.key=key;node.value=held.outlineRaw[key]??initial;
@@ -3840,7 +4018,30 @@ function outlinePlanReview(plan, held) {
     return field;
   };
   const array=raw=>raw.split('\n').map(s=>s.trim()).filter(Boolean);
-  const sections=make('ol','slide-text-list');
+  const sections=make('ol',plan.guide_first ? 'outline-lessons' : 'slide-text-list');
+  const picker=make('select','input');
+  picker.dataset.key='outline-picker';
+  picker.setAttribute('aria-label','Lesson to edit');
+  const duration=make('p','quiet');
+  const tally=()=>{
+    const minutes=value.sections.reduce((sum,section)=>sum+(section.minutes||0),0);
+    const time=plan.brief?.['time limit'];
+    duration.textContent=value.sections.length+' lessons'+(minutes?' · '+minutes+' min planned':'')
+      +(time && time!=='None given'?' · Requested '+time:'');
+  };
+  const choose=id=>{
+    held.lesson=id;
+    picker.value=id;
+    for (const item of sections.children) {
+      const active = item.dataset.lesson === id;
+      if (!plan.guide_first) item.hidden = !active;
+      else {
+        item.querySelector('.lesson-fields').hidden = !active;
+        item.querySelector('.lesson-expand').setAttribute('aria-expanded', String(active));
+      }
+    }
+  };
+  picker.addEventListener('change',()=>choose(picker.value));
   for(const [index,section] of value.sections.entries()){
     const key='outline-'+section.id;
     const remove=capsule('Remove section '+(index+1),'quiet',()=>{
@@ -3851,16 +4052,65 @@ function outlinePlanReview(plan, held) {
       local('Section '+(index+1)+' learning objectives',section.objectives.join('\n'),key+'-objectives',text=>section.objectives=array(text)),
       local('Section '+(index+1)+' research questions',section.questions.join('\n'),key+'-questions',text=>section.questions=array(text)),
       make('p','field-hint','One objective per line, up to six. One research question per line, up to three.'),remove);
+    const option=make('option','',(index+1)+'. '+section.title);
+    option.value=section.id;picker.append(option);
+    row.dataset.lesson=section.id;
+    row.querySelector('input').addEventListener('input',()=>{option.textContent=(index+1)+'. '+section.title;});
+    if(plan.guide_first){
+      const optional=(label,field,long=true)=>local(label,section[field]??'',key+'-'+field,raw=>{
+        if(raw.trim())section[field]=field==='minutes'?Number(raw):raw.trim();
+        else delete section[field];
+        tally();
+      },long);
+      const more=add(make('details','outline-notes'),make('summary','','Research questions and options'),
+        row.querySelector('[data-key="'+key+'-questions"]').closest('label'),row.querySelector('.field-hint'),remove);
+      row.append(optional('Practice and success criteria','exercise'),optional('Leave out','exclude',false),
+        optional('Minutes','minutes',false),more);
+    }
+    if (plan.guide_first) {
+      const fields = make('div', 'lesson-fields');
+      fields.id = key + '-fields';
+      const title = make('span','lesson-title');
+      const time = make('span','lesson-time');
+      const aim = make('p','lesson-aim');
+      const practice = make('p','lesson-practice');
+      const summary = () => {
+        title.textContent = section.title || 'Untitled lesson';
+        time.textContent = Number.isInteger(section.minutes) && section.minutes > 0 ? section.minutes + ' min' : 'Set time';
+        aim.textContent = section.objectives.join(' · ') || 'Add a learning goal.';
+        practice.textContent = section.exercise ? 'Practice · ' + section.exercise : 'Add a practice task and a success criterion.';
+      };
+      summary();
+      for (const field of Array.from(row.querySelectorAll('input,textarea'))) field.addEventListener('input', summary);
+      const expand = button('', 'lesson-expand', () => choose(held.lesson === section.id ? '' : section.id), key + '-expand');
+      expand.setAttribute('aria-controls', fields.id);
+      add(expand, make('span', 'guide-number', String(index + 1)), title, time, make('span','lesson-chevron'));
+      fields.append(...Array.from(row.childNodes).slice(1));
+      row.replaceChildren(expand, aim, practice, fields);
+    }
     sections.append(row);
   }
+  tally();
+  choose(value.sections.some(s=>s.id===held.lesson)?held.lesson:plan.guide_first?'':value.sections[0].id);
+  if (plan.guide_first) {
+    duration.className = 'guide-kicker';
+    box.append(duration);
+  } else box.append(duration,picker);
   const addSection=capsule('Add section','quiet',()=>{
     let at=1;while(value.sections.some(one=>one.id==='section-new-'+at))at++;
     const id='section-new-'+at;
     value.sections.push({id,title:'New section',objectives:['Describe the learning objective.'],questions:['What should research establish for this section?']});
-    held.outlineDirty=true;paintDesk(true);focusKey('outline-'+id+'-title');
+    held.lesson=id;held.outlineDirty=true;paintDesk(true);focusKey('outline-'+id+'-title');
   },'outline-add');addSection.disabled=value.sections.length>=8;
-  box.append(sections,addSection,local('Your additional research questions',value.personal_questions.join('\n'),'outline-personal',text=>value.personal_questions=array(text)),
-    make('p','field-hint','Questions from the form stay here in your words. Edit or remove them before approval; research includes every question you keep. Up to eight, one per line.'));
+  const extra = local('Your additional research questions',value.personal_questions.join('\n'),'outline-personal',text=>value.personal_questions=array(text));
+  const hint = make('p','field-hint','Research includes every question you keep. Up to eight, one per line.');
+  box.append(sections,addSection);
+  if (plan.guide_first) {
+    const questions = add(make('details','outline-notes'),make('summary','','Additional questions'), extra, hint);
+    questions.dataset.key = 'outline-questions';
+    questions.open = value.personal_questions.length > 0;
+    box.append(questions,overview,consequence,saved,actionBar);
+  } else box.append(extra,hint);
   const problem=make('p','problem');problem.setAttribute('role','alert');
   if(held.outlineBasis!==plan.expected)problem.textContent='The inputs or saved outline changed while you edited. Your answers are kept here. Copy them before reloading the latest outline.';
   const save=capsule('Save outline','quiet',()=>decide('save'),'outline-save');
@@ -3868,16 +4118,20 @@ function outlinePlanReview(plan, held) {
   async function decide(decision){
     if(view.busy)return;
     problem.textContent='';
-    const fail=(key,message)=>{problem.textContent=message;const node=box.querySelector('[data-key="'+key+'"]');if(node){node.setAttribute('aria-invalid','true');node.focus();}return false;};
+    const fail=(key,message)=>{problem.textContent=message;const node=box.querySelector('[data-key="'+key+'"]');if(node){const row=node.closest('[data-lesson]');if(row)choose(row.dataset.lesson);
+      const more=node.closest('details');if(more)more.open=true;
+      node.setAttribute('aria-invalid','true');node.focus();}return false;};
     for(const [index,section] of value.sections.entries()){
       const key='outline-'+section.id,at='Section '+(index+1)+': ';
+      if(section.minutes!==undefined&&(!Number.isInteger(section.minutes)||section.minutes<1||section.minutes>1440))return fail(key+'-minutes',at+'use 1 to 1,440 whole minutes.');
+      for(const field of ['exercise','exclude'])if(section[field]?.length>500)return fail(key+'-'+field,at+'use at most 500 characters.');
       if(!section.title.trim()||section.title.length>160)return fail(key+'-title',at+'give a title of 160 characters or fewer.');
       if(!section.objectives.length||section.objectives.length>6||section.objectives.some(s=>s.length>500))return fail(key+'-objectives',at+'keep one to six learning objectives, each at most 500 characters.');
       if(!section.questions.length||section.questions.length>3||section.questions.some(s=>s.length>400))return fail(key+'-questions',at+'ask one to three research questions, each at most 400 characters.');
     }
     if(value.personal_questions.length>8||value.personal_questions.some(s=>s.length>300))return fail('outline-personal','Keep up to eight additional questions, each at most 300 characters.');
     view.busy=true;
-    const controls=[...box.querySelectorAll('input,textarea,button')];controls.forEach(node=>node.disabled=true);
+    const controls=[...box.querySelectorAll('input,textarea,button')].filter(node=>!node.disabled);controls.forEach(node=>node.disabled=true);
     try{
       const result=await send('training-plan',{path,expected:held.outlineBasis,decision,outline:value});
       if(view.turn!==turn)return;
@@ -3888,7 +4142,8 @@ function outlinePlanReview(plan, held) {
     // Saving draws the outline afresh; approving carries on in place, not from the top.
     if(view.turn===turn&&!problem.textContent)await drawDesk(decision!=='approve');
   }
-  return add(box,problem,saved,add(make('div','bar'),save,approve));
+  add(actionBar,approve,save,problem);
+  return box;
 }
 
 async function openOutlineFlow(){
@@ -4182,6 +4437,82 @@ function deskProgress(box, progress, ticking) {
   kept.node = next;
 }
 
+// These are saved contributions from the existing bounded research workers. Only the
+// checked guide can be approved. Keep a readable lesson selected as its peers arrive.
+function lessonRows(run) {
+  const progress = run.research_progress;
+  if (!progress || run.problem?.creator_review || ['invalidated', 'creator-approved'].includes(progress.phase)) return [];
+  const combined = list(progress.combining);
+  return list(progress.streams).map(area => {
+    const lesson = run.lessons?.[area.id];
+    const row = combined.find(item => item.id === area.id);
+    if (row?.preview || !lesson || !area.evidence?.facts?.length || area.status !== 'kept')
+      return {...(row || area), lesson, evidence:area.status === 'kept' ? area.evidence : null};
+    // Show the approved task alongside accepted evidence immediately, even when
+    // another investigation stalls. Never claim that a writer has finished it.
+    const evidence = area.evidence;
+    const sections = [{title:lesson.title, text:lesson.objectives.join('\n')},
+      {title:'What the sources say',text:evidence.facts.map(fact => fact.statement).join('\n\n')}];
+    if (lesson.exercise) sections.push({title:'Try it', text:lesson.exercise});
+    return {id:area.id, lesson, evidence, status:row?.status || 'evidence', early:true,
+      preview:{sections,sources:evidence.sources,truncated:evidence.truncated,
+        digest:JSON.stringify([evidence.basis,evidence.generation,evidence.attempt])}};
+  });
+}
+
+function lessonPreview(rows, held) {
+  const states = {kept:'Saved', evidence:'Evidence available', working:'Writing', waiting:'Queued',
+    failed:'Needs attention', stopped:'Stopped'};
+  const available = rows.filter(row => row.preview?.sections?.length);
+  const selected = available.find(row => row.id === held.previewID)
+    || available.find(row => !row.early) || available[0];
+  held.previewID = selected.id;
+  const picker = make('select', 'input');
+  picker.dataset.key = 'provisional-lesson';
+  picker.setAttribute('aria-label', 'Preview lesson');
+  rows.forEach((row, index) => {
+    const title = row.lesson?.title || row.preview?.sections?.[0]?.title || 'Lesson ' + (index + 1);
+    const option = make('option', '', title + ' · ' + (states[row.status] || 'Queued'));
+    option.value = row.id;
+    option.disabled = !row.preview?.sections?.length;
+    picker.append(option);
+  });
+  picker.value = selected.id;
+  picker.addEventListener('change', () => {
+    held.previewID = picker.value;
+    held.drawn = '';
+    paintDesk(false);
+    focusKey('provisional-lesson');
+  });
+  const preview = selected.preview;
+  const sources = add(make('details','outline-notes'), make('summary','','Lesson sources'));
+  // Citations refer to the investigation's own source IDs, before the final registry is assembled.
+  const evidence = selected.evidence;
+  const catalog = list(evidence?.sources);
+  for (const fact of list(evidence?.facts)) {
+    const item = add(make('details','outline-notes'), make('summary','',fact.statement));
+    for (const cite of list(fact.citations)) {
+      const source = catalog.find(entry => entry.id === cite.source);
+      item.append(make('p','quiet',[source?.title || cite.source, cite.locator].filter(Boolean).join(' · ')),
+        make('blockquote','desk-plain',cite.quote));
+    }
+    sources.append(item);
+  }
+  for (const note of list(evidence?.limitations)) sources.append(make('p','quiet',note));
+  for (const source of catalog.length ? catalog : list(preview.sources))
+    sources.append(make('p','quiet',[source.title,source.origin,source.permission].filter(Boolean).join(' · ')));
+  sources.dataset.key = 'preview-sources-' + selected.id;
+  return add(make('section','paper stack'), make('h2','doc-title',selected.early ? 'Lesson evidence' : 'Lesson preview'),
+    make('p','quiet',rows.filter(row => row.preview && !row.early).length + ' of ' + rows.length
+      + ' lessons drafted. ' + (selected.early ? 'Early findings for your learning goal. ' : '')
+      + 'Provisional only. Edit and approve in the finished guide.'),
+    picker, ...preview.sections.flatMap((part, index) => [
+      make('h3','doc-title', index === 0 && selected.lesson?.title && /^Section section-/.test(part.title)
+        ? selected.lesson.title : part.title),
+      make('p','desk-plain',part.text)]),
+    preview.truncated ? make('p','quiet','Showing an excerpt of the saved lesson.') : null, sources);
+}
+
 function paintDesk(fresh, fromPoll = false) {
   const active = document.activeElement;
   const editing = !fresh && active && ['TEXTAREA', 'INPUT'].includes(active.tagName)
@@ -4208,7 +4539,15 @@ function paintDesk(fresh, fromPoll = false) {
   const selectedMaterial = selectedDeskCard(found, held);
   ensureDeskMaterial(held, selectedMaterial);
   const lead = deskLead(run, held, ours);
-  const drawn = JSON.stringify([found, deskSettled(run),
+  const lessons = run.guide_first && selectedMaterial?.kind === 'document' && !selectedMaterial.seen
+    ? lessonRows(run) : [];
+  const preview = lessons.some(row => row.preview?.sections?.length);
+  const partialStop = preview && run.problem?.action === 'more-time'
+    && !run.problem.creator_review && !run.problem.objections && !run.problem.ways?.length
+    && !run.problem.settings && !run.question && !held.unsent && ours
+    && lessons.some(row => row.status === 'failed');
+  const revisions = preview ? lessons.map(row => [row.id,row.status,row.preview?.digest]) : null;
+  const drawn = JSON.stringify([found, deskSettled(run), revisions,
     researching(run), view.issued, view.setup && view.setup.workspace,
     held.level, held.sources, held.material, held.said, held.mapStage, Boolean(view.sheet),
     held.unsent && list(held.unsent.files).map((file) => file.name), held.unsent
@@ -4259,9 +4598,9 @@ function paintDesk(fresh, fromPoll = false) {
   // Change settings, while the run is not working (#296).
   if (ours && !conversation) {
     if(!run.outline_first && (run.state === 'stopped' || run.state === 'paused' || run.problem))actions.push(capsule('Plan before research','',openOutlineFlow,'outline-flow'));
-    const change = settingsButton(run, 'desk-settings');
+    const change = !partialStop && settingsButton(run, 'desk-settings');
     if (change) actions.push(change);
-    const models = modelsButton(run, 'desk-models', '');
+    const models = !partialStop && modelsButton(run, 'desk-models', '');
     if (models) actions.push(models);
   }
   // A finished training: its index to read, and Publish, as the Published screen says.
@@ -4293,13 +4632,21 @@ function paintDesk(fresh, fromPoll = false) {
   const selectedTab = selectedCard ? groupId(selectedCard) : selected;
   // The part shown is the one the address keeps (deskAddress).
   deskAddress(held, false);
-  const partsList = () => (preparingPlan || waitingPlan ? null : deskParts(found, held, selectedTab));
+  const partsList = () => {
+    if (preparingPlan || waitingPlan) return null;
+    const parts = deskParts(found, held, selectedTab);
+    if (parts && guideReader && !editable) {
+      const map = GuideReview.map(materialHeld, selectedCard.name);
+      if (map) parts.prepend(map);
+    }
+    return parts;
+  };
   // Runtime timing and sibling jobs must not tear down an unchanged reading surface.
   // Explicit navigation/editing always draws; a changed document or permissions does too.
   const materialView = held.materials[selectedCard?.name]?.view;
   const {desk: ignoredDesk, start: ignoredProgress, ...readerView} = materialView || {};
   const readerStamp = JSON.stringify([selectedTab, options.map(one => one.id), selectedCard, readerView,
-    groups[selectedCard?.kind], ours, found.execution,
+    groups[selectedCard?.kind], ours, found.execution, revisions, Boolean(view.sheet), run.outline?.waiting, run.outline?.sha256,
     found.library?.[selectedCard?.name], narrow()]);
   // A material being edited, with the focus in it or typing not saved yet, is kept through
   // every redraw the person did not cause, with what is typed in it and its Undo, whatever
@@ -4309,10 +4656,12 @@ function paintDesk(fresh, fromPoll = false) {
   const unsaved = Boolean(materialHeld && Object.keys(materialHeld.pending || {}).length);
   const materialStamp = JSON.stringify(readerView);
   const editable = Boolean(materialView && deskEditing(materialHeld, selectedCard));
+  const guideReader = run.guide_first && selectedCard?.kind === 'document' && materialView && !held.sources
+    && materialHeld.loadedSeen === selectedCard.seen && !finishingMaterial();
   const editingReader = editable && Boolean(unsaved
     || (held.reader?.node && active && held.reader.node.contains(active)));
   const keepReader = fromPoll && !fresh && !held.sources
-    && !finishingMaterial() && !preparingPlan && !waitingPlan && (materialView || selectedCard?.kind === 'deck')
+    && !finishingMaterial() && !preparingPlan && !waitingPlan && (preview || materialView || selectedCard?.kind === 'deck')
     && held.reader?.node.parentNode === main()
     && (editingReader ? held.reader.material === selectedCard.name && held.reader.editing
       && (unsaved || held.reader.materialStamp === materialStamp)
@@ -4323,7 +4672,7 @@ function paintDesk(fresh, fromPoll = false) {
     let layout;
     if (keepReader) layout = held.reader.node;
     else {
-      const column = add(make('div', 'desk-column'), ...shown.filter(one => one.name === selected).map(deskCard));
+      const column = add(make('div', 'desk-column'), ...(preview ? [lessonPreview(lessons, held)] : shown.filter(one => one.name === selected).map(deskCard)));
       if (selectedCard && groups[selectedCard.kind]) {
         const items = groups[selectedCard.kind], select = make('select', 'input');
         const label = DESK_WORDS.kinds[selectedCard.kind] + ' to review';
@@ -4366,6 +4715,8 @@ function paintDesk(fresh, fromPoll = false) {
       // The part shown, in the middle, named as the list down the left names it.
       layout = add(make('section', 'stack'), held.sources ? sourcesPart(found) : reading);
       layout.id = 'desk-material-panel';
+      if (guideReader) layout.classList.add('guide-work');
+      if (preview) layout.classList.add('guide-early');
       layout.setAttribute('aria-label', held.sources ? 'Research & sources'
         : options.find(one => one.id === selectedTab)?.name || 'The material');
     }
@@ -4384,28 +4735,33 @@ function paintDesk(fresh, fromPoll = false) {
   };
   // Everything about whose turn it is, in one rail beside the work. Its progress card is
   // drawn again by itself as the run moves (deskProgress).
-  const progress = () => (conversation || waitingPlan ? null : progressPart(found, held, lead));
+  const progress = () => (conversation || waitingPlan || partialStop ? null : progressPart(found, held, lead));
   const railPart = () => {
     const progressNode = progress();
+    const recovery = Boolean(list(run.problem?.ways).length);
     const box = gathered('rail', [
-      workbenchArc(found, run, { preparingPlan, waitingPlan }),
-      ours ? workbenchMove(found, held, run) : null,
+      waitingPlan || recovery || preview || run.production || run.outline?.waiting ? null : workbenchArc(found, run, { preparingPlan, waitingPlan }),
+      ours && !run.problem && !preview && !waitingPlan && !run.outline?.waiting
+        ? productionChoice(run) || workbenchMove(found, held, run) : null,
       waitingPlan || found.progress?.map ? null : pageHead(preparingPlan ? (run.outline_first ? 'One Quick scan prepares an editable outline. Detailed research waits for your approval.' : 'I’ll prepare the topics and teaching plan for you to check, then build the training.') : conversation ? 'Read the retained materials. Make checked edits in conversation; only you mark a material ready.' : DESK_WORDS.lede),
       notice,
       conversation ? add(card('Editing in conversation'), make('p', '', 'No work is scheduled. Checked edits to the listed existing material parts and explicit broader scope changes happen in conversation; Mark ready is your decision.')) : null,
       found.saved_status ? savedHistory(found.saved_status) : null,
       !ours && run.mine === false ? theirsPart(run, !view.sheet && !run.driver) : null,
       ours && run.notice ? noticePart(run) : null,
+      recovery ? problemPart(run, lead === 'problem') : null,
       ours ? needsPart(found, held, run) : null,
       progressNode,
-      ours && run.outline?.content_first && run.outline.waiting ? slideTextNotice(run.outline, held, shown) : null,
+      ours && run.outline?.content_first && run.outline.waiting && selectedCard?.kind !== 'deck' ? slideTextNotice(run.outline, held, shown) : null,
       run.question && ours ? questionPart(run, found.title) : null,
-      run.problem ? problemPart(run, lead === 'problem') : null,
+      run.problem && !recovery ? problemPart(run, lead === 'problem', partialStop ? lessons : null) : null,
       ours && run.deck_aside ? deckAsidePart() : null,
       adding(run) && ours && !held.unsent ? documentsCard(run, lead === 'documents') : null,
-      preparingPlan || waitingPlan ? null : levelStanding(found, level),
+      preparingPlan || waitingPlan || preview || (guideReader && available.length === 1)
+        ? null : levelStanding(found, level),
       finished ? publishCard(run, published) : null,
     ]);
+    if (box && partialStop) box.classList.add('guide-interrupted');
     if (box) DESK_PROGRESS.set(box, { node: progressNode, ticking });
     return box;
   };
@@ -4418,7 +4774,7 @@ function paintDesk(fresh, fromPoll = false) {
     // Under the work: the steps behind the four phases, what Ready means, and what the
     // assistant did in each job. None of it is about whose turn it is.
     ['desk-map', () => zoned('foot', progressMap(found, held, !preparingPlan && !waitingPlan,
-      waitingPlan))],
+      waitingPlan, Boolean(guideReader || preview || (waitingPlan && run.guide_first))))],
     ['desk-ready', () => zoned('foot', preparingPlan || waitingPlan ? null : readyExplanation())],
     ['desk-log', () => zoned('foot', conversation ? null : activityLogCard(view.path))]];
   const built = new Map(held.drawnRound === round ? []
@@ -4428,7 +4784,7 @@ function paintDesk(fresh, fromPoll = false) {
     : builders.find(([one]) => one === name)[1]()), fill];
   // A direct question, decision or failure still precedes the work. Routine status follows
   // the selected draft in DOM order and sits beside it when the work area is wide enough.
-  const workFirst = selectedCard?.seen && !preparingPlan && !waitingPlan && !run.question
+  const workFirst = !run.production?.expected && (selectedCard?.seen || preview) && !preparingPlan && !waitingPlan && !run.question
     && !run.problem && !held.unsent && !run.notice && !adding(run) && !run.outline?.waiting;
   const rail = part('desk-rail', (box) => deskProgress(box, progress, ticking));
   placeParts({ title: found.title || 'Untitled', back: true, compact: narrow(),
@@ -4490,6 +4846,10 @@ async function deskDecide(route, sent, pressed, { flush = true, path: at = null 
     const { undo, ...body } = sent;
     answer = await send('drafts/' + route, { path, ...body });
     if (turn === view.turn) held.view = answer;
+    if (turn === view.turn && view.run?.guide_first && ['ready','reviewed-ready','draft'].includes(route)) {
+      const updated = await ask('run', {path});
+      if (turn === view.turn && view.path === path) view.run = updated;
+    }
   } catch (failure) {
     if (turn === view.turn) held.said = failure.message;
   }
@@ -4535,7 +4895,8 @@ async function deskDecide(route, sent, pressed, { flush = true, path: at = null 
   paintDesk(false);
   // A card's Mark ready or Return to draft is gone once pressed: the toast's Undo, or the
   // card's Mark ready again, or its heading, takes the focus.
-  if (answer && route === 'ready' && !focusKey('desk-ready ' + sent.name)) focusKey('desk-undo');
+  if (answer && route === 'ready' && !(view.run.production?.expected && focusKey('production-start'))
+      && !focusKey('desk-ready ' + sent.name)) focusKey('desk-undo');
   if (answer && route === 'draft' && !sent.undo) {
     const name = Object.keys(sent.seen || {})[0];
     if (name && !focusKey('desk-ready ' + name)) byId(headingId(name))?.focus();

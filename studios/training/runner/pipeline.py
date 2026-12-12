@@ -419,6 +419,7 @@ class Survey:
     # On the desk, the Yoodli layouts not written yet that wait for their brief's copy
     # (`handoff_waits`).
     waits: frozenset = frozenset()
+    production: dict | None = None
 
 
 # --- the form ----------------------------------------------------------------------------
@@ -661,6 +662,10 @@ def check_form(sent: dict, brands=None, *, conversation=False) -> dict:
     if {'review_level', 'review_seen', 'review_default'} & sent.keys():
         raise WorkspaceError('New desk work does not accept review preferences. Remove those fields.')
     # New runner starts require desk flow. Saved fixtures and readers retain omitted flow.
+    if sent.get('guide_first') is True:
+        if 'document' not in form['materials'] or not form['slide_text_review'] or form['walkthrough']:
+            raise WorkspaceError('Guide-first work needs a guide and separate slide text approval before design.')
+        form['guide_first'] = True
     if sent.get('flow') is not None:
         if sent['flow'] not in workspace.FLOWS:
             raise WorkspaceError(workspace.NO_FLOW)
@@ -715,6 +720,11 @@ def create(space: gitstate.Workspace, form: dict) -> Path:
                        delivery=form.get('delivery') or 'live',
                        walkthrough=bool(form.get('walkthrough')),
                        approval='page', flow=form.get('flow'))
+        if form.get('guide_first'):
+            with workspace.locked(root):
+                session = workspace.load(root)
+                session['guide_first'] = True
+                workspace.store(root, session)
         if 'scenario_plan' in form:
             with workspace.locked(root):
                 session = workspace.load(root)
@@ -1422,11 +1432,18 @@ def survey(root: Path, run: dict | None = None, copies=(), supplied=(),
     waits = handoff_waits(listed, done, seen.copyable, state)
     first = next((step for step in listed if step.id not in done
                   and step.artifact not in waits), None)
+    production = material_flow.checkpoint(root, session, run, state, first, decks)
+    if production:
+        stop = Step('production:' + production['id'], 'review', production['label'],
+                    production['label'], first.stage, first.artifact)
+        at = listed.index(first)
+        listed = (*listed[:at], stop, *listed[at:])
+        first = stop
     return Survey(session, state, listed, done,
                   _next(first, session, state, asked, found, decks,
                         drafts.updates(run) if drafts.on_desk(run) else None), found, asked, named,
                   own, tuple(copies), (given or {}).get('scope') or SCOPE, decks, missing,
-                  research_of(run), waits)
+                  research_of(run), waits, production=production)
 
 
 def handoff_waits(listed, done, copyable, state=None) -> frozenset[str]:
@@ -1575,6 +1592,8 @@ def _about(root: Path, session: dict) -> str:
                                   if session['settings']['brief_kind'] == 'competitive'
                                   else 'product'),
              f"Time limit: {said.get('time limit') or 'none given'}"]
+    if session.get('guide_first') and 'brief' not in wanted(session):
+        lines = [line for line in lines if not line.startswith('Kind of brief:')]
     names = {'document': 'learner guide', 'brief': 'reference brief', 'deck': 'slide deck',
              'scenario': 'practice scenarios', 'yoodli': 'Yoodli scenarios'}
     lines.append('Selected materials: ' + ', '.join(names[stage]
@@ -1815,6 +1834,9 @@ def approved_outline(root: Path) -> str | None:
     for section in outline['sections']:
         lines += [f"## {section['title']} ({section['id']})", '']
         lines += [f'- {objective}' for objective in section['objectives']]
+        for field, label in [('minutes', 'Minutes'), ('exclude', 'Leave out'), ('exercise', 'Learner task')]:
+            if field in section:
+                lines.append(f'{label}: {section[field]}')
         lines.append('')
     if outline.get('personal_questions'):
         lines += ['## What the person asked to have answered', '']
@@ -1914,7 +1936,10 @@ def blueprint_work(root: Path, found: Survey, step: Step, request: dict | None,
             + (f'This blueprint is for level {level}.\n' if level else '')
             + f'{practice}\n\n'
             f'Your inputs are {_inputs(inputs)}.\n'
-            + (DOCUMENTS + SPECIFICS if offered else '')
+            + (('Use the supplied documents to check a specific example only when it serves the '
+                'approved task. Include an exact figure, date or name only if changing it would '
+                'change the learner’s choice. Rely on checked findings for factual claims.\n'
+                if session.get('guide_first') else DOCUMENTS + SPECIFICS) if offered else '')
             + f'Hand the blueprint back with submit_artifact under the name "{name}".'
             + _again(request, _text(root, session, step.artifact), error, answered,
                      'the blueprint', found.state.get(step.artifact) == 'stale'))

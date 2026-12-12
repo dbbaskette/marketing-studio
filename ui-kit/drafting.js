@@ -494,10 +494,10 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
   }
 
   function slideContent({slides, label, note = '', onNote = () => {}, onDecision, edits = null,
-    onEdit = null, toolbar = false, persistence = null}) {
+    onEdit = null, toolbar = false, persistence = null, separateDesign = false}) {
     const box = add(make('section', 'paper slide-text-review'),
       make('h2', 'doc-title', label || 'Review slide text'),
-      make('p', 'quiet', 'Check the message, slide order, copy and speaker notes. Design and rendering start only after you approve this text.'));
+      make('p', 'quiet', separateDesign ? 'Approve the words and speaker notes. Design is a separate choice.' : 'Check the message, slide order, copy and speaker notes. Design and rendering start only after you approve this text.'));
     const editing = typeof onEdit === 'function';
     const given = JSON.stringify(slides || []);
     const work = editing ? JSON.parse(Array.isArray(edits) ? JSON.stringify(edits) : given) : null;
@@ -574,7 +574,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     const problem = make('p', 'problem'); problem.setAttribute('role', 'alert');
     const actions = make('div', 'bar');
     const ask = make('button', 'button', 'Ask for changes');
-    const approve = make('button', 'button' + (toolbar ? '' : ' button-filled'), 'Approve text & design deck');
+    const approve = make('button', 'button' + (toolbar ? '' : ' button-filled'), separateDesign ? 'Approve slide text' : 'Approve text & design deck');
     ask.type = approve.type = 'button';
     ask.dataset.key = 'slide-text-changes';
     approve.dataset.key = 'slide-text-approve';
@@ -623,7 +623,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     without.addEventListener('click', () => decide('approve', 'drop'));
     box.decide = decide;
     feedback = add(make('details','outline-notes'),make('summary','','Ask your assistant for slide-text changes'),field); feedback.open=Boolean(note);
-    add(box,navigation,position,items,feedback,earlier,saved,problem,add(actions,ask,approve),pending);
+    if (separateDesign) add(box,add(actions,approve,ask),pending,problem,navigation,position,items,feedback,earlier,saved);
+    else add(box,navigation,position,items,feedback,earlier,saved,problem,add(actions,ask,approve),pending);
     drawSlide();
     if(persistence){
       const save=make('button','button','Save corrections'),discard=make('button','button button-quiet','Discard corrections');save.type=discard.type='button';
@@ -830,7 +831,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
         const box = make('input', 'input'); box.type = 'text'; box.maxLength = 2000; box.placeholder = 'What should change?'; box.setAttribute('aria-label', 'What should change in the selected text?');
         const go = a.ui.button('Go', async control => { const instruction = box.value.trim(); if (!instruction) { a.ui.notice('Say what to do with the passage.', true); box.focus({ preventScroll: true }); return; } await run('ask', instruction)(control); }, 'filled');
         const closeAsk = () => {
-          held.asking = false; bar.hidden = true;
+          held.asking = false; held.selection = null; bar.hidden = true;
           if (held.selectionInput && held.selectionInput.isConnected !== false && typeof held.selectionInput.focus === 'function') held.selectionInput.focus({ preventScroll: true });
         };
         const cancel = a.ui.button('Cancel', closeAsk);
@@ -842,7 +843,10 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
         if (typeof box.focus === 'function') box.focus({ preventScroll: true });
         return;
       }
-      bar.replaceChildren(...SELECTION.map(([action, label]) => a.ui.button(label, run(action))), a.ui.button('Ask…', () => { held.asking = true; k.barContent(held); }));
+      const extra = a.selectionActions?.(held.view) || [];
+      bar.replaceChildren(...SELECTION.map(([action, label]) => a.ui.button(label, run(action))),
+        ...extra.map(([label, instruction]) => a.ui.button(label, run('ask', instruction))),
+        a.ui.button('Ask…', () => { held.asking = true; k.barContent(held); }));
     };
 
     // A Finishing tool by its key; nothing reads a tool by its place in the list.
@@ -898,8 +902,19 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       if (single) { input.type = 'text'; input.maxLength = 500; } else { input.rows = Math.min(24, Math.max(3, Math.ceil(text.length / 90) + text.split('\n').length)); }
       input.readOnly = working || !a.canEdit(held); card.deskInput = input;
       input.addEventListener('input', () => k.typed(held, part, input.value));
-      if (!single) { for (const kind of ['select', 'mouseup', 'keyup']) input.addEventListener(kind, () => k.selected(held, part, input)); }
-      else input.addEventListener('select', () => k.selected(held, part, input));
+      input.addEventListener('select', () => k.selected(held, part, input));
+      if (!single) {
+        input.addEventListener('mouseup', () => k.selected(held, part, input));
+        input.addEventListener('keyup', event => {
+          // Escape in Ask returns focus here on keydown. Its keyup is not a new selection.
+          if (event?.key === 'Escape') {
+            if (held.bar) held.bar.hidden = true;
+            held.selection = null;
+            return;
+          }
+          k.selected(held, part, input);
+        });
+      }
       card.append(input);
       const extra = hook('extra', held, part); if (extra) card.append(extra);
       const comments = k.comments(held, part); if (comments) card.append(comments);

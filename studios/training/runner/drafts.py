@@ -960,6 +960,8 @@ def _cards(engine, root: Path, record: dict, found, *, snapshot=None) -> list[di
         for base in ORDER:
             for name in names:
                 kind = workspace.split(name)[0].partition(':')[0]
+                if kind == 'blueprint' and session.get('guide_first'):
+                    continue  # an internal dependency, never a second document to approve
                 if workspace.split(name)[1] != level or kind != base:
                     continue
                 spec = workspace.artifact(root, session, name)
@@ -1265,6 +1267,12 @@ def standing(engine, root, record: dict | None = None, found=None,
         if outline_first.enabled(record):
             words, said = 'Needs your outline approval', OUTLINE_WAITS
             nxt['label'] = 'Review the training outline'
+    elif found.production:
+        action = found.production
+        card = next((one for one in cards if one['name'] == action['target']), None)
+        phase, now, words, said = 'decision', 'needs-you', action['label'], sentence
+        if card:
+            nxt, level = to(card, label=action['label']), card['level']
     elif deciding:
         phase, now, words = 'decision', 'needs-you', 'Needs your text approval'
         said = TEXT_WAITS.format(it=deciding['label'])
@@ -1983,12 +1991,38 @@ def card(engine, root, name: str, draft: dict | None = None,
     job = whole['job']
     run = run_of(root) or {}
     return {**found, **parts_of(desk, name, draft), **whole_parts(engine, root, name, draft),
+            **teaching_details(root, run, name, found),
             'finishing': draft_finish.proposals(engine, root, name).summary(name, draft),
             'finish_prices': draft_finish.prices(name),
             'working': job if job and job.get('name') == name else None,
             'jobs': [dict(one) for one in (run.get('drafts') or {}).get('jobs', []) if one.get('name') == name],
             'chain': _chain(run, name), 'start': _start(whole),
             'readonly': _reading(engine, root, name), 'desk': whole}
+
+
+def teaching_details(root, run, name, found):
+    # Human-readable support for a creator checking the guide. These are planned
+    # assessments and declared coverage, never a verdict on the learner's success.
+    from runner import material_flow, pipeline
+    from studio_core import teaching_plan
+    kind, level = workspace.split(name)
+    if kind != 'document' or not material_flow.guide_first(run) or found.get('held'):
+        return {}
+    session = workspace.load(root)
+    key = workspace.qualify('blueprint', level)
+    plan = pipeline._text(root, session, key)
+    if not plan:
+        return {}
+    parsed = checks.parse_blueprint(plan)
+    mapped = {ident: {'outcome': outcome, 'task': task, 'success': success}
+              for ident, outcome, _, task, success in teaching_plan.alignment(parsed)}
+    # Keep planned time at module level. Sections and modules are not one-to-one.
+    modules = [{'title': module['title'], 'minutes': module['minutes'],
+                'objectives': module['objectives'], 'has_example': bool(module['examples'])}
+               for module in parsed['modules'].values()]
+    return {'teaching_modules': modules, 'outcomes': mapped, 'point_goals': {
+        point: module['objectives'] for module in parsed['modules'].values()
+        for point in module['key_points']}}
 
 
 def whole_parts(engine, root, name, draft):

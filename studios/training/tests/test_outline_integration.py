@@ -104,7 +104,164 @@ class OutlineIntegrationTests(StudioCase):
         self.material(tools,'document',DOCUMENT)
 
     def begin_outline(self, **changes):
-        return self.start(materials=['document'], **changes)
+        return self.start(**{'materials': ['document'], **changes})
+
+    def guided(self, **changes):
+        import checks
+        self.engine.content_first = True
+        root = self.begin_outline(guide_first=True, **changes)
+        plan = self.view(root)['training_plan']
+        self.assertTrue(plan['guide_first'])
+        value = plan['outline']
+        value['sections'] = value['sections'][:1]
+        parsed = checks.parse_blueprint(BLUEPRINT)
+        value['sections'][0].update(title=parsed['modules']['M1']['title'],
+            objectives=[goal['text'] for goal in parsed['objectives'].values()])
+        after = training_plan.decide(self.engine, root, plan['expected'], 'approve', outline=value)
+        self.assertFalse(after['problem'], after['problem'])
+        return root
+
+    def test_guide_is_the_only_deliverable_and_one_approval_finishes(self):
+        from runner import drafts
+        import workspace
+        root = self.guided()
+        cards = drafts.view(self.engine, root)['cards']
+        self.assertEqual([card['name'] for card in cards], ['document'])
+        self.assertIn('download', cards[0]['actions'])
+        with self.engine.files:
+            guide = drafts.card(self.engine, root, 'document')
+        self.assertIn('batches', guide['outcomes']['O1']['success'])
+        self.assertTrue(guide['outcomes']['O1']['task'])
+        self.assertEqual(guide['teaching_modules'][0]['minutes'], 25)
+        self.assertTrue(guide['teaching_modules'][0]['has_example'])
+        self.assertIn('matching numbered', self.workers.of('document')[0].guidance)
+        self.assertIn('O1', guide['point_goals']['K1.1'])
+        for kind in ('document', 'blueprint'):
+            self.assertIn('Act as an educator', self.workers.of(kind)[0].guidance)
+        before = len(self.workers.jobs)
+        with self.assertRaises(workspace.WorkspaceError):
+            self.engine.mark_ready(root, 'document', 'wrong')
+        self.engine.mark_ready(root, 'document', cards[0]['seen'])
+        self.assertTrue(drafts.view(self.engine, root)['index_written'])
+        self.engine.wake(root)
+        self.assertEqual(len(self.workers.jobs), before)
+
+    def test_guide_then_text_then_design_need_separate_receipts(self):
+        from runner import drafts, material_flow, settings
+        from runner_support import Slides, Brand, CHOSEN
+        from dataclasses import replace
+        import workspace
+        self.slides, self.brand = Slides(), Brand()
+        settings.save(replace(settings.load(), previews='drive'))
+        root = self.guided(deck_target='pptx', brand=CHOSEN)
+        self.assertEqual(self.view(root)['production']['id'], 'guide')
+        guide = drafts.view(self.engine, root)['cards'][0]
+        before = len(self.workers.jobs)
+        self.engine.mark_ready(root, 'document', guide['seen'])
+        gate = self.view(root)['production']
+        self.assertEqual(gate['id'], 'slides')
+        self.assertEqual(len(self.workers.jobs), before)
+        with self.assertRaises(workspace.WorkspaceError):
+            material_flow.request(self.engine, root, 'slides', 'stale')
+        shown = material_flow.request(self.engine, root, 'slides', gate['expected'])
+        self.assertFalse(shown['problem'], shown['problem'])
+        self.assertTrue(shown['outline']['waiting'])
+        before = len(self.workers.jobs)
+        with self.assertRaises(workspace.WorkspaceError):
+            material_flow.request(self.engine, root, 'slides', gate['expected'])
+        after = self.engine.outline(root, None, 'approve', seen=shown['outline']['sha256'])
+        self.assertEqual(after['production']['id'], 'design')
+        self.engine.wake(root)
+        self.assertEqual(len(self.workers.jobs), before)
+
+        self.assertFalse(after['outline']['waiting'])
+        from unittest import mock
+        with mock.patch.object(self.engine, 'carry_on') as wake:
+            material_flow.request(self.engine, root, 'design', after['production']['expected'])
+            wake.assert_called_once()
+            with self.assertRaises(workspace.WorkspaceError):
+                material_flow.request(self.engine, root, 'design', after['production']['expected'])
+
+        # An explicit return to text after a design failure invalidates the
+        # design request even if the creator approves exactly the same words.
+        with self.engine.files:
+            record = self.engine._load(root)
+            record['problem'] = {'state': 'failed', 'step': 'deck-sections'}
+            self.engine._store(root, record)
+        again = self.engine.act(root, 'slide-text')
+        self.assertTrue(again['outline']['waiting'])
+        self.assertEqual(again['outline']['sha256'], shown['outline']['sha256'])
+        after = self.engine.outline(root, None, 'approve', seen=again['outline']['sha256'])
+        self.assertEqual(after['production']['id'], 'design')
+        self.assertEqual(len(self.workers.jobs), before)
+
+    def test_next_level_is_opt_in_and_requires_the_previous_guide(self):
+        from runner import drafts, material_flow
+        def blueprint(tools, job):
+            level = tools.job['artifacts']['blueprint']['level']
+            self.material(tools, 'blueprint', BLUEPRINT.replace('Time: 25 min', f'Time: 25 min\nLevel: {level}'))
+        self.workers.queued['blueprint'] = [blueprint, blueprint]
+        self.workers.queued['document'] = [self.document, self.document]
+        root = self.guided(levels=['101', '201'])
+        self.assertEqual(self.view(root)['production']['target'], 'document@101')
+        guide = drafts.view(self.engine, root)['cards'][0]
+        self.engine.mark_ready(root, guide['name'], guide['seen'])
+        gate = self.view(root)['production']
+        self.assertEqual(gate['id'], 'level@201')
+        self.assertEqual(gate['target'], 'document@201')
+        self.assertEqual(len(self.workers.of('document')), 1)
+        after = material_flow.request(self.engine, root, gate['id'], gate['expected'])
+        self.assertIsNone(after['problem'], after['problem'])
+        self.assertEqual(len(self.workers.of('document')), 2)
+
+    def test_addons_each_wait_for_an_explicit_request(self):
+        from runner import drafts, material_flow
+        from runner_support import BRIEF, SCENARIO
+        import re
+
+        def write(kind, text):
+            def author(tools, job):
+                self.material(tools, kind, re.sub(r'<!-- findings: .*? -->',
+                    '<!-- findings: section-foundations -->', text))
+            return author
+
+        self.workers.queued['brief'] = [write('brief', BRIEF)]
+        self.workers.queued['scenario'] = [write('scenario', SCENARIO)]
+        root = self.guided(materials=['document', 'brief', 'scenario'], yoodli=True)
+        guide = drafts.view(self.engine, root)['cards'][0]
+        self.engine.mark_ready(root, guide['name'], guide['seen'])
+        for kind in ('brief', 'scenario', 'yoodli'):
+            if kind == 'yoodli':
+                # Yoodli depends on a ready reference brief for its handoff.
+                brief = next(c for c in drafts.view(self.engine, root)['cards'] if c['name'] == 'brief')
+                self.engine.mark_ready(root, 'brief', brief['seen'])
+            gate = self.view(root)['production']
+            self.assertIsNotNone(gate, (kind, self.engine._survey(root, self.engine._load(root)).next))
+            self.assertEqual(gate['id'], kind)
+            self.assertEqual(len(self.workers.of(kind)), 0)
+            after = material_flow.request(self.engine, root, kind, gate['expected'])
+            self.assertIsNone(after['problem'], after['problem'])
+            self.assertEqual(len(self.workers.of(kind)), 1)
+        self.assertIsNone(self.view(root)['production'])
+
+    def test_deck_can_be_requested_after_a_completed_guide(self):
+        from runner import drafts
+        from runner_support import Slides, Brand, CHOSEN
+        from dataclasses import replace
+        from runner import settings
+        settings.save(replace(settings.load(), previews='drive'))
+        self.slides, self.brand = Slides(), Brand()
+        root = self.guided()
+        guide = drafts.view(self.engine, root)['cards'][0]
+        self.engine.mark_ready(root, guide['name'], guide['seen'])
+        form = self.engine.settings_form(root)
+        before = len(self.workers.jobs)
+        sent = dict(form['values'], expected=form['revision'], deck_target='pptx', brand=CHOSEN)
+        self.engine.change_settings(root, sent, preview=True)
+        self.engine.change_settings(root, sent)
+        self.engine.act(root, 'retry')
+        self.assertEqual(len(self.workers.jobs), before)
+        self.assertEqual(self.view(root)['production']['id'], 'slides')
 
     def test_removed_section_never_enters_research_and_materials_receive_scope(self):
         root = self.begin_outline(research_questions=['Which failure modes remain?'])
@@ -207,6 +364,15 @@ class OutlineIntegrationTests(StudioCase):
         self.engine._store(root, saved)
         with self.assertRaisesRegex(WorkspaceError, 'material scheduling policy'):
             engines.read_record(root)
+
+    def test_guide_reference_does_not_demand_an_inventory_of_prices_or_names(self):
+        from runner import pipeline
+        root = self.guided()
+        found = self.engine._survey(root, self.engine._load(root))
+        step = next(step for step in found.steps if step.stage == 'blueprint')
+        work = pipeline.blueprint_work(root, found, step, None, None, [], sources=([], [{'id': 'S1'}]))
+        self.assertNotIn(pipeline.SPECIFICS, work.task)
+        self.assertIn('only when it serves the approved task', work.task)
 
     def test_supplied_only_stays_selected_after_approval(self):
         self.supplied=True

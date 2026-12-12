@@ -42,7 +42,7 @@ REFUSED = (
     '/api/drafts/stop', '/api/drafts/stop-updates', '/api/drafts/update',
     '/api/drafts/update-all', '/api/drafts/write-whole', '/api/fetch', '/api/intake-draft',
     '/api/library', '/api/library-document', '/api/library-filters', '/api/library-matching',
-    '/api/outline', '/api/outline-flow', '/api/research-decision',
+    '/api/outline', '/api/outline-flow', '/api/production', '/api/research-decision',
     '/api/research-note', '/api/research-site', '/api/research-sources', '/api/restart',
     '/api/run', '/api/setup', '/api/setup/check', '/api/share', '/api/shared',
     '/api/slide-text-draft', '/api/training-models', '/api/training-plan',
