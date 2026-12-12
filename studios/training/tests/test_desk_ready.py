@@ -292,10 +292,10 @@ class ReadyJourneyTests(RunnerAnswers, ReadyCase):
     def test_row_200_the_sheet_names_each_material_and_cancel_changes_nothing(self):
         commits, shelf = self.log(), self.shelf()
         result = self.journey(self.shell(), [
-            {'click': 'Mark every material ready'}, {'snapshot': 'sheet'},
+            {'click': 'More'}, {'click': 'Mark every material ready'}, {'snapshot': 'sheet'},
             {'click': 'Cancel'}, {'snapshot': 'cancelled'},
             # Read here, the guide is opened in the version shown; Escape changes nothing too.
-            {'click': 'Guide, Draft'}, {'click': 'Mark every material ready'},
+            {'click': 'Guide, Draft'}, {'click': 'More'}, {'click': 'Mark every material ready'},
             {'snapshot': 'read'}, {'key': 'Escape'}, {'snapshot': 'escaped'}])
         sheet = result['snapshots']['sheet']
         self.assertIn('Mark every material ready?', sheet['sheet'])
@@ -312,14 +312,14 @@ class ReadyJourneyTests(RunnerAnswers, ReadyCase):
         self.assertEqual(buttons[buttons.index('Mark 1 material ready') + 1], 'Cancel')
         cancelled = result['snapshots']['cancelled']
         self.assertEqual(cancelled['sheet'], '')
-        self.assertEqual(cancelled['focus'], 'Mark every material ready')
+        self.assertEqual(cancelled['focus'], 'More')
         read = result['snapshots']['read']['sheet']
         for words in ('Guide\nOpened', 'Not opened yet: Brief.',
                       'Guide is kept in the Document Library as Markdown'):
             self.assertIn(words, read)
         self.assertEqual(result['snapshots']['read']['filled'], ['Mark 2 materials ready'])
         self.assertEqual(result['snapshots']['escaped']['sheet'], '')
-        self.assertEqual(result['snapshots']['escaped']['focus'], 'Mark every material ready')
+        self.assertEqual(result['snapshots']['escaped']['focus'], 'More')
         self.assertEqual(self.posts(result), [])
         self.assertEqual((self.log(), self.shelf()), (commits, shelf))
 
@@ -337,7 +337,7 @@ class ReadyJourneyTests(RunnerAnswers, ReadyCase):
         # Each is read first: only what was opened is marked.
         result = self.journey(answers, [
             {'click': 'Guide, Draft'}, {'click': 'Brief, Draft'},
-            {'click': 'Mark all ready'}, {'click': 'Mark 3 materials ready'},
+            {'click': 'More'}, {'click': 'Mark all ready'}, {'click': 'Mark 3 materials ready'},
             {'snapshot': 'marked'}, {'click': 'Undo'}, {'snapshot': 'undone'},
             # The toast's leaving, later, never takes the focus Undo put back.
             {'timer': 'gone'}, {'snapshot': 'gone'}], narrow=True)
@@ -353,9 +353,9 @@ class ReadyJourneyTests(RunnerAnswers, ReadyCase):
         self.assertIn('Undone. 3 materials are drafts again. The Document Library keeps '
                       'revision 1 of Guide until you mark it ready again. The Document Library '
                       'keeps revision 1 of Brief until you mark it ready again.', shot['toasts'])
-        self.assertIn('Mark all ready', shot['buttons'])
-        self.assertEqual(shot['focus'], 'Mark all ready')
-        self.assertEqual(result['snapshots']['gone']['focus'], 'Mark all ready')
+        self.assertIn('More', shot['buttons'])
+        self.assertEqual(shot['focus'], 'More')
+        self.assertEqual(result['snapshots']['gone']['focus'], 'More')
         self.assertEqual(self.approvals(), before)
         self.assertEqual(self.shelf(), kept)
         self.assertEqual(len(kept), 2)
@@ -368,7 +368,7 @@ class ReadyJourneyTests(RunnerAnswers, ReadyCase):
                                       'seen': seen})]
         result = self.journey(answers, [
             {'click': 'Guide, Draft'}, {'click': 'Brief, Draft'},
-            {'click': 'Mark every material ready'}, {'click': 'Mark 3 materials ready'},
+            {'click': 'More'}, {'click': 'Mark every material ready'}, {'click': 'Mark 3 materials ready'},
             {'snapshot': 'marked'}, {'click': 'Home'}, {'snapshot': 'home'}])
         self.assertIn('Undo', result['snapshots']['marked']['buttons'])
         self.assertNotIn('Undo', result['snapshots']['home']['buttons'])

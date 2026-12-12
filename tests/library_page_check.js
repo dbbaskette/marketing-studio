@@ -205,7 +205,7 @@ async function post(route, body) {
   await tick(find(sheet, 'library-tick-doc-0'), true);
   assert.match(all(sheet).find((n) => n.className === 'selection-count').text, /1 selected/);
   await click(find(sheet, 'library-next'));
-  assert.equal(requests.at(-1)[1].offset, 25);
+  assert.equal(requests.at(-1)[1].offset, 10);
   assert.match(all(sheet).find((n) => n.className === 'selection-count').text, /1 of them is not in this view/);
   // A filter change keeps the tick and is remembered as a filter only.
   // Text typed in the search but not searched yet survives a filter change and a tick.

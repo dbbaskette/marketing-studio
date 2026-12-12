@@ -63,9 +63,20 @@ these offline checks.
 
 ## Looking at a screen in a browser
 
-There are no scripted browser journeys. Page behaviour is covered by the module suites,
-which drive each page's real script over a disposable DOM stand-in, and a change to how a
-screen looks or reads is checked by opening that screen in a browser.
+Keep the fast DOM tests in the module suites. Before releasing desk layout or refresh
+changes, also run `node tests/work_first_browser.cjs` from the repository root. Use Node
+with Playwright available to `require` (set `NODE_PATH` to an external test installation's
+`node_modules` if needed) and its installed Chromium or set `CHROMIUM` to a local executable.
+Set `PYTHON` to a supported Python executable if needed. No browser tools ship with the app.
+
+The script opens disposable loopback servers, blocks external browser traffic and reports
+the top of each working area in CSS pixels. It checks seven desktop through phone sizes,
+two narrow layouts equivalent to 200% zoom, reduced motion, theme contrast, keyboard
+and dialog focus, save and reopen, one redraw for five selected fixes, and a minute of
+simulated progress updates. It also injects a displaced manuscript and a reset selection
+to exercise the assertions. To isolate a failure, pass one or more case names after the
+script name (`training`, `slides`, `presentation`, `blog`, `info`, `editor`, `home`, `stopped`,
+`completed`).
 
 Each of these serves a real page over synthetic settings, a synthetic workspace and
 stand-in assistants, in a temporary folder, and prints its private address. None starts a

@@ -3219,12 +3219,14 @@ function savedFilesPart(run) {
 
 async function drawDeck(fresh) {
   const turn = view.turn;
+  const request = view.runRead = (view.runRead || 0) + 1;
+  const previous = view.run;
   if (fresh) {
     place({ title: 'Opening', back: true }, [make('p', 'quiet', 'Reading the deck.')], true);
   }
   try {
     const run = await ask('run', { path: view.path });
-    if (turn !== view.turn) return;
+    if (turn !== view.turn || request !== view.runRead || previous !== view.run) return;
     const first = fresh || !view.run;
     // The brands named on the deck (madeIn) come with Set-up, which may arrive after the
     // deck was first drawn: it is drawn again then.
@@ -3237,7 +3239,7 @@ async function drawDeck(fresh) {
     if (!view.busy && !view.sheet && !same) paintDeck(first);
     if (first) later();
   } catch (failure) {
-    if (turn !== view.turn) return;
+    if (turn !== view.turn || request !== view.runRead) return;
     unopened(failure, !fresh && view.run, fresh,
       { said: 'Nothing was changed. The deck itself is as it was.' });
   }

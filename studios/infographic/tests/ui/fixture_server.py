@@ -95,6 +95,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--renderer', required=True, type=Path)
     parser.add_argument('--research-runtime', type=Path)
+    parser.add_argument('--editor', action='store_true')
     parser.add_argument('--suite', action='store_true')
     parser.add_argument('--recover-image', action='store_true')
     parser.add_argument('--remote',action='store_true')
@@ -142,6 +143,14 @@ def main():
             remote_sources.Client=google_delivery.Client=Google
         engine = Engine(store, executable=args.renderer, assistant=Assistant(slow=args.slow, visual=args.visual, scenario=args.scenario, art=args.recover_image))
         engine.configuration = {'image_provider': 'codex'}
+        if args.editor:
+            from runner import scene
+            from test_visual_pages import project
+            example = project(store)
+            example['revision'] += 1
+            example['scene'] = scene.plan(example, arrangement='infographic')
+            with store.locked():
+                store.commit_locked(store.read(example['id']), example)
         if args.recover_image:
             from runner.images.base import result
             from graphics_fixtures import png

@@ -397,7 +397,9 @@
     const holder = main();
     const state = how.state;
     const active = document.activeElement;
-    const focused = !fresh && active && active.dataset ? active.dataset.key : '';
+    const focused = !fresh && active && active.dataset && !state.sheet ? active.dataset.key : '';
+    const anchor = !fresh && !state.sheet && focused && holder.contains?.(active)
+      ? active.getBoundingClientRect?.().top : null;
     const caret = focused && typeof active.selectionStart === 'number'
       ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
     const was = fresh ? new Map() : disclosed(holder, how.shut);
@@ -419,6 +421,14 @@
         && document.activeElement.dataset.key === focused && document.activeElement !== active
         && document.activeElement.setSelectionRange) {
       document.activeElement.setSelectionRange(...caret);
+    }
+    // Preserve an on-screen editor's visual anchor across sibling updates. Let the
+    // browser handle ordinary document scrolling and never move a background sheet.
+    const current = document.activeElement;
+    if (anchor >= 0 && anchor < window.innerHeight && Number.isFinite(anchor)
+        && current?.dataset?.key === focused && current.getBoundingClientRect) {
+      const delta = current.getBoundingClientRect().top - anchor;
+      if (Math.abs(delta) >= 1) window.scrollBy?.({top: delta, behavior: 'instant'});
     }
   }
 

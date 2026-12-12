@@ -4720,7 +4720,8 @@ class Engine(Reviewing):
                     self._problem(root, 'research', 'waiting', str(refusal),
                         'The draft, source citations and independent-check notes are saved. '
                         'Decide on flagged content without starting another model job.',
-                        detail={'creator_review': True, 'label': 'Try one correction attempt'})
+                        detail={'creator_review': True, 'flag_count': refusal.creator_review,
+                                'label': 'Try one correction attempt'})
                     return
                 if getattr(refusal, 'outcome', None) is not None:
                     return self._research_job_failed(root, refusal)
@@ -8016,6 +8017,7 @@ class Engine(Reviewing):
                                 or problem.get('check_incomplete') or problem.get('unreadable')
                                 or ((record.get('research_execution') or {}).get('progress') or {}).get('phase') == 'review')
                             and self._drafted(root) else {}),
+                         **({'flag_count': problem['flag_count']} if problem.get('flag_count') else {}),
                          **({'seconds': problem['seconds']} if problem.get('seconds') else {}),
                          # Waiting for Continue after Change settings: its words say so.
                          **({'settings': True} if problem.get('settings') else {}),

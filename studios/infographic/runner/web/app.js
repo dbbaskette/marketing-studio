@@ -181,7 +181,7 @@ function paintWork() {
       surface.replaceChildren(add(make('div','ig-work-heading'),bead,said,clock),detail);
       const controls=make('div','bar');
       // Stop waiting leaves the work running; nothing is cancelled or repeated.
-      if(work.id&&!work.quiet){const stop=button('Stop waiting',()=>{closeSheet();void home();});stop.dataset.free='';stop.dataset.key='ig-work-stop-waiting';controls.append(stop);}
+      if(work.id&&!work.quiet){const stop=button('Stop waiting',()=>{closeSheet();void home();});stop.dataset.free='';stop.dataset.key='ig-work-stop-waiting';controls.append(stop,make('span','quiet','The job keeps running.'));}
       // Stop ends the work itself: its assistant or image worker ends on this computer.
       if(work.id&&work.stoppable){const end=button('Stop',async()=>{if(!await Drafting.confirmInPlace(end,{message:'Stop '+work.label.charAt(0).toLowerCase()+work.label.slice(1)+'? Its assistant or image worker ends now. Saved work is kept; this step is not.',action:'Stop',keep:'Keep working'}))return;stopWork(work);});end.dataset.free='';end.dataset.key='ig-work-stop';end.classList.add('ig-work-end');controls.append(end);}
       if(work.cancel){const cancel=button('Cancel this request',()=>work.cancel());cancel.dataset.free='';cancel.dataset.key='ig-work-cancel';controls.append(cancel);}
@@ -556,7 +556,7 @@ async function newSheet() {
   let title = null;
   if (draft.step === 0) {
     title = field('Working title',draft.title); const text = field('Notes or text',draft.text,'textarea'); text.input.classList.add('ig-source-input');
-    retain(title.input,'title'); retain(text.input,'text'); add(form,title.wrap,text.wrap);
+    retain(title.input,'title'); retain(text.input,'text'); add(form,title.wrap);
     title.input.addEventListener('input',()=>{if(title.input.value.trim())invalid(title,'');});
     const upload = field('Upload files — text, Markdown, CSV, PDF, Word, HTML or Excel');
     upload.input.type = 'file'; upload.input.accept = '.txt,.md,.csv,.pdf,application/pdf,.docx,.html,.htm,.xlsx'; upload.input.multiple = true;
@@ -584,7 +584,13 @@ async function newSheet() {
         await newSheet();
       } catch (failure) { problem.textContent = failure.message; }
     });
-    add(form,upload.wrap,make('p','quiet',draft.upload?'Selected: '+draft.upload.name:'Files are read locally. No OCR, linked-resource fetch or assistant work starts during this preview.'));
+    const sources=make('details','ig-source-options');
+    const names=[...draft.library.map(one=>one.title),...draft.materials.map(one=>one.preview.name)];
+    if(draft.upload)names.push(draft.upload.name);
+    const opener=make('summary','button','Add sources'+(names.length?' ('+names.length+')':''));
+    opener.dataset.key='ig-add-sources';
+    const chips=add(make('div','bar ig-source-chips'),...names.map(name=>make('span','tag',name)));
+    add(sources,opener,upload.wrap,make('p','quiet',draft.upload?'Selected: '+draft.upload.name:'Files are read locally. No OCR, linked-resource fetch or assistant work starts during this preview.'));
     const researchFirst=make('input');researchFirst.type='checkbox';researchFirst.checked=!!draft.research_first;researchFirst.addEventListener('change',()=>{draft.research_first=researchFirst.checked;});
     form.append(add(make('label','check'),researchFirst,document.createTextNode('Research this topic first')),make('p','quiet','You can save a topic and brief without source material, then choose references and optional external search.'));
     const fromLibrary=button('Add from Document Library',()=>libraryPick(draftLibrary).then(done=>{if(done)void newSheet();}));fromLibrary.dataset.key='ig-new-library';
@@ -593,7 +599,10 @@ async function newSheet() {
       button('Import selected studio material',()=>handoffSheet(preview=>{draft.materials.push({preview,acknowledged:false});void newSheet();})),
       fromLibrary,
       button('Add a Google Doc, Slides, public page or a file of links',()=>remoteSheet(preview=>{draft.materials.push({preview,acknowledged:false});void newSheet();},previews=>{for(const preview of previews)draft.materials.push({preview,acknowledged:false});void newSheet();})));
-    form.append(sourceBar);
+    sources.append(sourceBar);
+    // The controls stay beside the brief even when new sources extend the form.
+    title.wrap.after(sources,chips,text.wrap);
+    chips.hidden=!names.length;
     for(const chosen of draft.library){
       const kept=card(chosen.title,make('p','quiet','From the Document Library, revision '+chosen.revision+' · '+chosen.characters+' readable characters. It becomes a source when you save the brief.'),list(chosen.gaps));
       if(chosen.gaps.length){const ack=make('input');ack.type='checkbox';ack.checked=chosen.acknowledged;ack.addEventListener('change',()=>{chosen.acknowledged=ack.checked;});kept.append(add(make('label','check'),ack,document.createTextNode('I reviewed these gaps. Use only the readable text.')));}
@@ -806,6 +815,11 @@ function renderProject() {
   }
   const shown=parts.filter(Boolean),light=shown[0]?.id==='ig-pulse'?shown.shift():null;
   const listed=typeof StudioShell!=='undefined'&&typeof StudioShell.parts==='function';
+  const canvas=shown.find(node=>node.dataset?.igPart==='page'&&node.dataset?.zone==='work');
+  if(canvas&&!held.recovery.length&&held.activity?.state!=='interrupted'&&!held.workflow_recovery?.state){
+    shown.splice(shown.indexOf(canvas),1);
+    shown.unshift(canvas);
+  }
   let column=shown;
   if(listed&&!shown.some(node=>node.dataset?.zone==='work')){const work=add(make('div','stack ig-column'),...shown);work.id='ig-column';work.dataset.zone='work';column=[work];}
   if(!partShown||partShown.project!==p.id){const kept=history.state?.infographicPart;partShown=kept&&kept.project===p.id&&typeof kept.part==='string'?{project:p.id,part:kept.part}:null;}
@@ -947,7 +961,27 @@ function workbench(p,delivery){
     showPicture(delivery,img,p.id);
   }else if(p.scene)add(view,make('p','','No preview yet. Rendering is local and starts no assistant or image request.'),primary==='Create preview'?null:button('Create preview',()=>action('preview')));
   const parts=[view];
-  if(p.scene&&names.length)parts.push(inspector(p,names,img,mark));
+  if(p.scene&&names.length){
+    const panel=inspector(p,names,img,mark);
+    panel.id='ig-inspector';
+    const toggle=free(button('Edit words',()=>showInspector(panel.hidden)));
+    toggle.dataset.key='ig-inspector-toggle';
+    toggle.setAttribute('aria-controls',panel.id);
+    function showInspector(open,focus=true){
+      bench.inspect=open;
+      panel.hidden=!open;
+      toggle.textContent=open?'Close editor':'Edit words';
+      toggle.setAttribute('aria-expanded',String(open));
+      if(focus)(open?panel.querySelector('select'):toggle).focus();
+    }
+    showInspector(bench.inspect??Boolean(Object.keys(bench.drafts).length),false);
+    (view.querySelector('.ig-page-tools')||view).append(toggle);
+    panel.addEventListener('keydown',event=>{
+      if(event.key==='Escape'){event.stopPropagation();showInspector(false);}
+    });
+    panel.append(button('Back to preview',()=>showInspector(false)));
+    parts.push(panel);
+  }
   return add(make('div','ig-workbench'),...parts);
 }
 function inspector(p,names,img,mark){
@@ -994,7 +1028,9 @@ function inspector(p,names,img,mark){
     img.addEventListener('click',event=>{
       const box=img.getBoundingClientRect(),x=(event.clientX-box.left)/box.width,y=(event.clientY-box.top)/box.height;
       const hit=names.filter(n=>x>=n.bounds[0]&&x<=n.bounds[0]+n.bounds[2]&&y>=n.bounds[1]&&y<=n.bounds[1]+n.bounds[3]).sort((a,b)=>a.bounds[2]*a.bounds[3]-b.bounds[2]*b.bounds[3])[0];
-      if(!hit)return;bench.element=hit.id;bench.saved=null;bench.failed='';bench.unchanged=false;keepBench();options();show();words.input.focus();
+      if(!hit)return;bench.element=hit.id;bench.saved=null;bench.failed='';bench.unchanged=false;keepBench();options();show();
+      if(panel.hidden)document.querySelector('[data-key="ig-inspector-toggle"]').click();
+      words.input.focus();
     });
     img.title='Select words on the page to edit them';
   }

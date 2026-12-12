@@ -269,11 +269,11 @@ const OUTLINE_SAID = {
     + 'your review.',
 };
 const OUTLINE_APPROVES = 'You are approving what each slide says. The slides are drawn from '
-  + 'these words and come to you again as a deck. If the blueprint or the guide changes, '
+  + 'these words and come to you again as a deck. If the plan or the guide changes, '
   + 'this comes back to you.';
 const OUTLINE_APPROVES_DESIGN = 'You are approving what each slide says and how it is '
   + 'drawn, together. The slides are drawn from both and come to you again as a deck. If the '
-  + 'blueprint or the guide changes, this comes back to you.';
+  + 'plan or the guide changes, this comes back to you.';
 const CLOSE = 'You can close this page; it says when it needs you again.';
 // What a team adds. Each of these is confirmed in the sheet before anything is sent: who
 // runs a training, publishing a finished one, and bringing one in from a conversation.
@@ -777,10 +777,11 @@ function toolbar(spec) {
 
 // On a phone, the one filled action stays in the toolbar and the rest go behind More, each
 // a full-height menu item, so the toolbar keeps to one row. Elsewhere they are unchanged.
-function folded(actions) {
+function folded(actions, secondary = false) {
   actions = list(actions).filter(Boolean);
-  if (!narrow()) return actions;
-  const filled = actions.filter((node) => node.classList.contains('button-filled'));
+  if (!narrow() && (!secondary || !actions.some(node => node.dataset.key === 'desk-level-ready'))) return actions;
+  const filled = actions.filter(node => !narrow() ? node.dataset.key !== 'desk-level-ready'
+    : node.classList.contains('button-filled'));
   const rest = actions.filter((node) => !filled.includes(node));
   if (!rest.length) return filled;
   const menu = make('details', 'menu');
@@ -921,7 +922,7 @@ function closeSheet() {
   view.picture = null;
   drawSheet();
   repaintUnder();
-  if (!focusKey(opener)) byId('title').focus({ preventScroll: true });
+  if (!focusKey(opener === 'desk-level-ready' ? 'more' : opener)) byId('title').focus({ preventScroll: true });
 }
 
 // The screen under a sheet, drawn again as a sheet opens or is put away: while one is open
@@ -1221,7 +1222,7 @@ function rows(title, trainings, build, className) {
 // How a training is started, as the invitation and the Start a training card say it.
 const START_SAYS = 'Say what it is about and who it is for. Training Studio proposes an '
   + 'outline with one Quick scan. Edit and approve it before detailed research starts. '
-  + 'It then writes the blueprint and the learner guide, with a brief, '
+  + 'It then writes the plan and the learner guide, with a brief, '
   + 'practice scenarios or a deck when you choose them, and puts each on its desk for you to '
   + 'edit and mark ready.';
 const ASK_SAYS = 'Make a folder for your topic, start your assistant in that folder, and ask '
@@ -1279,7 +1280,7 @@ function drawHome(fresh) {
   const whose = first && pick('needs-you').length > 1 ? ' for ' + (first.title || 'Untitled') : '';
   const lead = !first ? null : outline ? capsule('Review ' + outlineLabel(asked.outline) + whose,
     'filled', () => show('outline', { path: first.path }), 'lead')
-    : capsule(gate ? (next ? next.label : 'Review ' + first.waiting.label) + whose
+    : capsule(gate ? (next ? next.label.replace(/blueprint/gi, 'plan') : 'Review ' + first.waiting.label) + whose
       : 'Open ' + (first.title || 'Untitled'),
       'filled', gate ? reviewAction(first) : openTraining(first), 'lead');
   // With the runner, one button starts a new training. It is the filled one when nothing
@@ -2061,7 +2062,7 @@ function practiceCard(training) {
     ? levels.filter((level) => report[level]).map((level) => ['Level ' + level, report[level]])
     : (report.basis ? [['', report]] : []);
   if (!parts.length) {
-    return add(node, make('p', 'quiet', 'Nothing to report yet: there is no blueprint and '
+    return add(node, make('p', 'quiet', 'Nothing to report yet: there is no plan and '
       + 'scenario to compare.'));
   }
   for (const [title, part] of parts) {
@@ -3398,7 +3399,7 @@ function shapeStep(draft) {
   });
   scenarios.hidden = !draft.materials.includes('scenario');
   return [
-    make('p', 'quiet', 'Choose only what you need. Research and a blueprint connect every selected material.'),
+    make('p', 'quiet', 'Choose only what you need. Research and a plan connect every selected material.'),
     checkChoices('Levels', LEVELS.map((level) => [level, level]),
       (level) => draft.levels.includes(level), toggle('levels'), 'level',
       '101 introduces the subject; 201 applies it; 301 handles trade-offs; 401 explores advanced cases. '
@@ -3580,7 +3581,7 @@ function actionSays(run, found) {
     return 'The deck is drawn once its pictures are here. Carry on without it draws those '
       + 'slides with no picture, in the brand\'s own layout.';
   }
-  if (found.creator_review) return 'View flagged items to read the content, why it was flagged, and its sources. Opening the review changes nothing and starts no new work.';
+  if (found.creator_review) return 'Review flagged passages to read the content, why it was flagged, and its sources. Opening the review changes nothing and starts no new work.';
   if (found.action === 'resume') {
     return 'Carry on starts that step again; everything finished before it is kept.';
   }
@@ -3630,7 +3631,7 @@ function researchDecisionPart(run) {
   const state = view.researchDecision;
   if (!state || state.path !== view.path) return box;
   add(box, heading, make('p', '', state.plan.items.length + ' flagged ' + (state.plan.items.length === 1 ? 'item' : 'items') + '. Read the details below before deciding. Nothing changes until you press Save choices.'),
-    make('p', 'quiet', 'Include keeps the content. Include with warning adds a visible note. Exclude omits the claim and dependent passages. The independent-check notes are kept with your choices.'));
+    make('p', 'quiet', 'Include keeps the content. Add warning adds a visible note. Exclude omits the claim and dependent passages. The independent-check notes are kept with your choices.'));
   const report = make('details', 'card-part');
   add(report, make('summary', '', 'Read the complete draft'), window.StudioMarkdown.render(state.plan.report));
   box.append(report);
@@ -3648,7 +3649,7 @@ function researchDecisionPart(run) {
       } else line.append(document.createTextNode(source.origin));
       field.append(line);
     }
-    for (const [value, label] of [['include-plain', 'Include'], ['include', 'Include with warning'], ['exclude', item.kind === 'assessment' ? 'Reject this draft' : 'Exclude']]) {
+    for (const [value, label] of [['include-plain', 'Include'], ['include', 'Add warning'], ['exclude', item.kind === 'assessment' ? 'Reject this draft' : 'Exclude']]) {
       const choice = make('label', 'check');
       const input = make('input'); input.type = 'radio'; input.name = 'research-choice-' + item.id;
       input.value = value; input.checked = state.choices[item.id] === value;
@@ -3660,7 +3661,7 @@ function researchDecisionPart(run) {
   const problem = make('p', 'problem'); problem.setAttribute('role', 'status');
   const save = capsule('Save choices', 'filled', async () => {
     if (state.plan.items.some(item => !state.choices[item.id])) {
-      problem.textContent = 'Choose Include, Include with warning, or Exclude for every flag.'; return;
+      problem.textContent = 'Choose Include, Add warning, or Exclude for every flag.'; return;
     }
     save.disabled = true; view.busy = true;
     try {
@@ -3708,10 +3709,12 @@ function problemPart(run, lead) {
   const does = theirs ? '' : actionSays(run, found);
   const decisions = make('div');
   decisions.id = 'research-flags';
-  const decide = found.creator_review && !theirs ? capsule('View flagged items', 'filled', async () => {
+  const decide = found.creator_review && !theirs ? capsule(found.flag_count ? 'Review ' + count(found.flag_count, 'flagged passage', 'flagged passages') : 'Review flagged passages', 'filled', async () => {
+    const path = view.path, turn = view.turn;
     decide.disabled = true;
     try {
-      const plan = await send('research-decision', {path: view.path, action: 'read'});
+      const plan = await send('research-decision', {path, action: 'read'});
+      if (turn !== view.turn || path !== view.path || view.sheet) return;
       const old = view.researchDecision;
       view.researchDecision = {path: view.path, plan, choices: old && old.path === view.path && old.plan.expected === plan.expected ? old.choices : {}};
       decisions.replaceChildren(researchDecisionPart(run));
@@ -4642,6 +4645,8 @@ function paintRun(fresh, fromPoll = false) {
 
 async function drawRun(fresh) {
   const turn = view.turn;
+  const request = view.runRead = (view.runRead || 0) + 1;
+  const previous = view.run;
   if (fresh) {
     place({ title: 'Opening', back: true }, [make('p', 'quiet', 'Reading the run.')], true);
   }
@@ -4655,7 +4660,7 @@ async function drawRun(fresh) {
     const reread = fresh || !view.training || !record || record !== view.recorded;
     const [run, training] = await Promise.all([ask('run', { path: view.path }),
       reread ? ask('training', { path: view.path }).catch(() => null) : null]);
-    if (turn !== view.turn) return;
+    if (turn !== view.turn || request !== view.runRead || previous !== view.run) return;
     const first = fresh || !view.run;
     view.run = run;
     if (training) {
@@ -4676,7 +4681,7 @@ async function drawRun(fresh) {
     // A run just opened is read again at its own pace, not at the list's.
     if (first) later();
   } catch (failure) {
-    if (turn !== view.turn) return;
+    if (turn !== view.turn || request !== view.runRead) return;
     unopened(failure, !fresh && view.run, fresh,
       { said: 'Nothing was changed. The training itself is as it was.' });
   }

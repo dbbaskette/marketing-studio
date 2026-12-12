@@ -279,3 +279,32 @@
 .stack:has(>.review-head .review-status)>.lede,.stack:has(>.review-head .review-status)>.activity-holder{display:none}
 .review-status .activity-job-head>.row-title{display:none}
 .review-status .activity-jobs{margin:0;padding:0;list-style:none}
+
+/* Only the manuscript scrolls the page while reviewing a draft. */
+.review-board { display:grid; gap:1rem; min-width:0; align-items:start; container-type:inline-size }
+.review-board > .review-paper { min-width:0; margin:0 auto }
+.review-tools, .review-launch, .review-options { min-width:0 }
+.review-launch { display:flex; flex-wrap:wrap; gap:.5rem; align-items:start }
+.review-options[open] { flex-basis:100% }
+.review-options[open] > * + * { margin-top:.75rem }
+.review-tools .review-head { max-width:none }
+.review-tools .review-status { padding:.75rem }
+.review-tools .review-tally { padding:.65rem }
+.review-tools .bar { margin:0 }
+.stack:has(> .review-board) > [role="status"]:empty { display:none }
+.stack:has(> .review-board) { gap:.75rem }
+@media (min-width:72rem) {
+  .review-board { grid-template-columns:minmax(0,1fr) minmax(18rem,22rem) }
+  .review-tools { grid-column:2; grid-row:1; position:sticky; top:6rem; max-height:calc(100dvh - 7rem); overflow:auto; padding:.3rem }
+  .review-board > .review-paper { grid-column:1; grid-row:1 }
+}
+@media (max-width:52rem) {
+  .review-launch > .button { flex:1; min-width:0; padding-inline:.6rem }
+  .review-options > summary.button { padding-inline:.65rem }
+}
+
+.review-findings .desk-sides { grid-template-columns:minmax(0,1fr) }
+.review-findings .review-fix { min-width:0; overflow-wrap:anywhere }
+@media (max-width:72rem) {
+  .review-findings .review-fixes { max-height:46dvh; overflow:auto; padding:.35rem }
+}

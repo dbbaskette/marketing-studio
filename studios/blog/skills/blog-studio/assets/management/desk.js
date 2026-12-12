@@ -1094,8 +1094,7 @@ function sDeskBench(held){
     :working||finished?null
     :!hasText?{title:'Write the draft from your outline',text:view.kept_notes&&!view.sections.length?'Your saved outline notes are below. Shape the outline from them, then write the draft.':'Shape the outline, then write the draft or one section at a time.'}
     :fixes?{title:fixes===1?'1 fix to review in your text':fixes+' fixes to review in your text',text:'Accept or reject each one where it is marked. Nothing changes until you do.'}
-    :unchecked?{title:'Check your draft',text:'Start the check here, or choose what it covers below first. Nothing changes until you accept a fix.',
-      action:sDeskCan(held)?{label:'Check spelling and grammar',run:()=>{const go=held.review.head&&sReviewFind(held.review.head,'check');if(go)go.click();}}:null}
+    :unchecked?{title:'Check your draft',text:'Review each suggestion before accepting it.'}
     :sDeskCan(held)?{title:'Review your draft',text:'Finishing checks it before you publish. Nothing changes until you accept.',action:{label:'Open Finishing',run:()=>sDeskFinishFrom(held)}}:null;
   const head=sNode('div','workbench-head');head.dataset.key='workbench-head';
   // What is under way, in the words its own screen uses: a check in review mode, or the job.
@@ -1107,7 +1106,7 @@ function sDeskBench(held){
   // With a draft to read and nothing but the standing next step, the band is one quiet row
   // and the writing starts higher.
   const quiet=(hasText&&!stopped&&!working&&!fixes&&!unchecked)||check;  // a check has its own status box
-  const bench=sNode('div','workbench-top'+(quiet?' workbench-quiet':''));bench.dataset.zone='top';bench.append(...[StudioShell.pulse(move?'yours':working?'working':'still'),head,sDeskGeoPointer(held)].filter(Boolean));
+  const bench=sNode('div','workbench-top'+(hasText&&!stopped?' work-first':'')+(held.mode==='review'?' review-band':'')+(quiet?' workbench-quiet':''));bench.dataset.zone='top';bench.append(...[StudioShell.pulse(move?'yours':working?'working':'still'),head,sDeskGeoPointer(held)].filter(Boolean));
   return bench;
 }
 function sDeskRender(held){
@@ -1976,7 +1975,7 @@ function sReviewToolbar(held,state,force=false){
   // Before any check there is one way to start it, in the page: no Check again.
   const again=ran?sButton('Check again',button=>sReviewCheck(held,button)):null;if(again)again.disabled=!sDeskCan(held)||!!view.working;
   const full=sButton('Edit everything',()=>sReviewLeave(held,'full'));
-  sFrame(view.title,sFold([again,full,...sDeskShareActions(held)]),state.working?sReviewDoing(state):sDeskDocWords(view)||'Check spelling and grammar',()=>sReviewLeave(held));
+  sFrame(view.title,sFold([again,full,...sDeskShareActions(held)]),state.working?sReviewDoing(state):sDeskDocWords(view)||'Review draft',()=>sReviewLeave(held));
 }
 // What the check under way is doing, said in the toolbar and above the draft.
 function sReviewDoing(state){return state.working?.kind==='finish-humanize'?REVIEW_HUMAN:REVIEW_CHECKING;}
@@ -1985,12 +1984,15 @@ function sDeskReview(held,keep=null){
   const status=sNode('p','quiet desk-save-state');status.setAttribute('role','status');status.setAttribute('aria-live','polite');held.status=status;
   if(held.stale)sDeskStale(held);else status.textContent=held.saved||'';
   held.review.head=sReviewHead(held,state);held.review.headKey=sReviewHeadKey(held,state);held.review.paper=sReviewPaper(held,state);
-  held.review.lede=sNode('p','lede',sReviewLede(state));
+  held.review.lede=sNode('p','quiet',sReviewLede(state));
   held.bench=sDeskBench(held);
   // One set of activity lines: the check's status box holds them while a check runs (sReviewHead),
   // the page the rest of the time (sReviewActivitySync).
   held.review.activity=state.working?null:sActivityNow(held.view.activity,{id:held.id});
-  sPage(held.bench,held.review.lede,status,held.review.activity,held.review.head,held.review.paper,held.view.sections.length?null:sDeskKeptNotes(held.view),sActivityLog({id:held.id}));
+  const side=sAdd(sNode('aside','review-tools'),held.review.activity,held.review.head);
+  side.setAttribute('aria-label','Review tools');
+  const board=sAdd(sNode('div','review-board'),side,held.review.paper);
+  sPage(held.bench,status,board,held.review.lede,held.view.sections.length?null:sDeskKeptNotes(held.view),sActivityLog({id:held.id}));
   sDeskImagesLoad(held);sReviewProof(held);sReviewFocusAfter(held,keep);
 }
 // What needs the person first: the check under way, a problem, the count with Accept all and
@@ -2024,7 +2026,14 @@ function sReviewHead(held,state){
     const filter=state.human&&(both||state.filter!=='all')?sReviewFilter(held):null;
     const flagged=state.flagged.length?sNode('p','quiet',state.flagged.length===1?'1 '+noun[0]+' changes a fact, code or the shape of a part, so Accept all leaves it for you to check.':state.flagged.length+' '+noun[1]+' change a fact, code or the shape of a part, so Accept all leaves them for you to check.'):null;
     const overlap=state.overlapping.length?sNode('p','quiet',state.overlapping.length===1?'1 '+noun[0]+' changes words a Doc suggestion also changes, so Accept all leaves it for you.':state.overlapping.length+' '+noun[1]+' change words a Doc suggestion also changes, so Accept all leaves them for you.'):null;
-    sAdd(head,sAdd(sNode('div','card review-tally'),count,sAdd(sNode('div','bar'),all,none)),filter,flagged,overlap);
+    const findings=sNode('details','review-findings');
+    const summary=sNode('summary','button','Review individually ('+state.shown.length+')');
+    sReviewMark(summary,'individual');
+    findings.open=held.review.findingsOpen??(typeof matchMedia==='function'&&matchMedia('(min-width:72rem)').matches);
+    findings.addEventListener('toggle',()=>{held.review.findingsOpen=findings.open;});
+    if(state.shown.length)sAdd(findings,summary,sReviewFixes(held,state.shown));
+    sAdd(head,sAdd(sNode('div','card review-tally'),count,sAdd(sNode('div','bar'),all,none)),filter,
+      state.shown.length?findings:null,flagged,overlap);
   }else if(state.any&&!state.working)head.append(sReviewDone(held,state));
   if(state.doc.count)head.append(sDocPendingLine(state.doc.count),sDocKey());
   const kept=sDeskKeptLine(held.view);if(kept)head.append(kept);
@@ -2037,7 +2046,10 @@ function sReviewStart(held){
   const strength=sReviewMarks(sChoice('Strength',DESK_LEVELS,ask,'level'),'strength:');strength.hidden=!ask.on;
   const go=sButton('Check spelling and grammar',button=>{if(ask.voiceOn&&!ask.voiceGuide)return notice('Choose a voice guide, or turn Use a voice guide off.',true);return sReviewCheck(held,button,ask.on?ask.level:null,ask.voiceOn?ask.voiceGuide:null);},'filled');go.disabled=!sDeskCan(held);sReviewMark(go,'check');
   const tick=sCheck('review-humanize','Also suggest more human-sounding wording',ask,'on',REVIEW_HUMAN_SAYS,on=>{strength.hidden=!on;});sReviewMark(sReviewFindTag(tick,'input'),'review-humanize');
-  return sCard('Check spelling and grammar',sNode('p','','Each fix is marked in your text for you to accept or reject.'),tick,strength,sPolishVoiceChoice(ask,'review'),sAdd(sNode('div','bar'),go));
+  const options=sAdd(sNode('details','review-options'),sNode('summary','button','Options'),tick,strength,sPolishVoiceChoice(ask,'review'));
+  options.open=!!r.optionsOpen;
+  options.addEventListener('toggle',()=>{r.optionsOpen=options.open;});
+  return sAdd(sNode('div','review-launch'),go,options);
 }
 // A segmented choice's buttons, each marked to keep focus by its words.
 function sReviewMarks(box,prefix){for(const button of sReviewAll(box,'button'))sReviewMark(button,prefix+button.textContent);return box;}
@@ -2085,7 +2097,7 @@ function sReviewLede(state){
   if(state.any&&!state.pending.length&&!state.failed.length)return (state.human?'Every suggestion is reviewed.':'Every fix is reviewed.')+' Click any paragraph to keep editing, or Check again for the latest text.';
   return state.human?'Each suggestion is marked in your text, labelled as a fix or as more human-sounding wording: struck words go, highlighted words come in. Accept or reject each one, or click a paragraph to edit it yourself. Nothing changes until you accept.':'Each fix is marked in your text: struck words go, highlighted words come in. Accept or reject each one, or click a paragraph to edit it yourself. Nothing changes until you accept.';
 }
-function sReviewHeadKey(held,state){const g=held.review?.google,proof=sReviewFindings(held,state);return JSON.stringify([state.doc?.count||0,state.overlapping?.length||0,state.working?.id||null,state.working?.kind||null,state.failed,state.sets.map(([tool,set])=>[tool,set.job,set.items.length]),state.applied,state.pending.map(item=>[item.key,item.flag]),state.filter,state.human,sReviewFree(held),!!held.view.working,sDeskCan(held),!!held.view.google_suggestions,held.view.google?.url||'',g?[!!g.plan,!!g.sent,g.problem]:null,proof?[proof.findings.map(found=>found.key),proof.revision===held.view.revision]:null]);}
+function sReviewHeadKey(held,state){const g=held.review?.google,proof=sReviewFindings(held,state);return JSON.stringify([state.doc?.count||0,state.overlapping?.length||0,state.working?.id||null,state.working?.kind||null,state.failed,state.sets.map(([tool,set])=>[tool,set.job,set.items.length]),state.applied,state.pending.length,state.shown.map(item=>[item.key,item.number,item.flag,item.docFlag,item.after,item.carriedBy]),state.filter,state.human,sReviewFree(held),!!held.view.working,sDeskCan(held),!!held.view.google_suggestions,held.view.google?.url||'',g?[!!g.plan,!!g.sent,g.problem]:null,proof?[proof.findings.map(found=>found.key),proof.revision===held.view.revision]:null]);}
 function sReviewHeadShow(held){if(!held.review?.head)return;sReviewHeadReplace(held,sReviewState(held));}
 // The head drawn again with focus where it was: each control that can hold it is marked with
 // data-focus, and the same control in the new head takes it back. A Quick check finding that
@@ -2106,7 +2118,7 @@ function sReviewHeadReplace(held,state,key){
   // A control that is gone (Stop once the job ended, Accept all once nothing is left, the
   // last finding dismissed) hands focus to the head's first control, or to the count.
   const again=sReviewFind(head,was)||(/^(fix|dismiss):/.test(was)?sReviewFind(head,'quick'):null)||sReviewFirst(head)||sReviewFind(head,'count');
-  if(again&&typeof again.focus==='function')again.focus();
+  if(again&&typeof again.focus==='function')again.focus({preventScroll:true});
 }
 // After Accept, Reject, Accept all or Reject all, focus goes to the next suggestion's Accept,
 // or to the count, or to the summary once nothing is left: never to the page itself.
@@ -2124,6 +2136,8 @@ function sReviewFocusAfter(held,keep=null){
   const key=r.focusAfter;if(!key||!sDeskCurrent(held)){stay();return;}r.focusAfter=null;
   const find=name=>{for(const scope of [r.head,r.paper]){const node=sReviewFind(scope,name);if(node&&!node.disabled&&!node.hidden)return node;}return null;};
   const next=find(key),node=next||find('count')||find('done')||sReviewFirst(r.head);
+  const panel=node?.closest?.('.review-findings');
+  if(panel&&node.tagName!=='SUMMARY')panel.open=true;
   if(node&&typeof node.focus==='function')node.focus({preventScroll:true});
   stay();
   if(next)sReviewInView(next);
@@ -2153,13 +2167,11 @@ function sReviewPart(held,part,state){
   if(part==='opening'&&!text.trim()&&!marks.length)return null;
   const box=sNode(part==='title'?'header':'section','review-part');box.dataset.part=part;box.deskKey=sReviewKey(held,part,state);
   if(section)box.append(sNode('h3','review-heading',deskHeading(section.heading)));
-  // Suggestions that overlap one another, from either tool, are listed under the part, not
-  // marked in it; each stays independent of the others.
-  const placed=[],loose=[];let end=-1;
-  for(const item of marks){if(item.at>=end){placed.push(item);end=item.at+item.before.length;}else loose.push(item);}
+  // Overlapping suggestions remain individually available in the review panel.
+  const placed=[];let end=-1;
+  for(const item of marks){if(item.at>=end){placed.push(item);end=item.at+item.before.length;}}
   const blocks=part==='title'?[{start:0,end:text.length,text}]:reviewBlocks(text,placed);
   for(const block of blocks)box.append(sReviewBlock(held,part,block,placed.filter(item=>item.at>=block.start&&item.at<block.end||!block.text&&item.at===block.start)));
-  if(loose.length)box.append(sReviewFixes(held,loose,true));
   // One an accepted suggestion retired says which; the others whose words were edited away are counted.
   for(const item of gone.filter(row=>row.state==='retired')){const line=sAdd(sNode('p','quiet review-gone'),sNode('span','tag review-kind'+(item.tool==='humanize'?' review-kind-human':''),reviewLabel(item)),document.createTextNode(' '+reviewNoLonger(item)));line.dataset.item=item.id;line.dataset.tool=item.tool;box.append(line);}
   const lost=gone.filter(row=>row.state!=='retired').length;
@@ -2191,12 +2203,11 @@ function sReviewBlock(held,part,block,marks){
     wrap.append(shown);
   }
   if(part!=='title'){const thumbs=sDeskThumbsFor(view,block.text);if(thumbs)wrap.append(thumbs);}
-  if(marks.length)wrap.append(sReviewFixes(held,marks,false));
   return wrap;
 }
 // Each fix's number, reason and flag, with Accept and Reject; stacked on a phone.
-function sReviewFixes(held,items,loose){
-  const list=sNode('ol','review-fixes');list.setAttribute('aria-label',loose?'Fixes that overlap others':'Fixes in this paragraph');
+function sReviewFixes(held,items){
+  const list=sNode('ol','review-fixes');list.setAttribute('aria-label','Suggestions in this draft');
   const editable=sDeskCan(held)&&sReviewFree(held);
   for(const item of items){
     const human=item.tool==='humanize',what=human?'suggestion ':'fix ';
@@ -2208,7 +2219,7 @@ function sReviewFixes(held,items,loose){
     if(item.docFlag){if(!item.flag)said.append(sNode('span','tag doc-tag','Doc suggestion'));row.append(sNode('p','quiet doc-overlap',item.docFlag));}
     if(item.carriedBy?.length){const known=item.carriedBy.filter(Boolean);row.append(sNode('p','quiet review-carried',known.length?'Updated to fit accepted suggestion '+known.map(n=>'#'+n).join(', ')+'.':'Updated to fit an accepted suggestion.'));}
     if(item.alternatives?.length)row.append(sReviewChoices(held,item));
-    if(loose)row.append(deskSides(item.before,item.after));
+    row.append(deskSides(item.before,item.after));
     const accept=sButton('Accept',button=>sReviewAccept(held,item,button));accept.disabled=!editable;accept.setAttribute('aria-label','Accept '+what+item.number);sReviewMark(accept,'accept:'+item.key);
     const reject=sButton('Reject',button=>sReviewReject(held,item.job,[item.id],button,item));reject.disabled=!sDeskCan(held);reject.setAttribute('aria-label','Reject '+what+item.number);sReviewMark(reject,'reject:'+item.key);
     row.append(sAdd(sNode('div','bar'),accept,reject));list.append(row);

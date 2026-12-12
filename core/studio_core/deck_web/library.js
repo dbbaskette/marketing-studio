@@ -33,7 +33,7 @@
 (function () {
   'use strict';
 
-  const PAGE = 25;
+  const PAGE = 10;
   const make = (tag, cls, text) => {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
@@ -623,6 +623,7 @@
       count.dataset.key = 'library-count';
       count.setAttribute('role', 'status');
       heading.append(count);
+      if (this.selectable) heading.append(make('span', 'tag', this.ticked.size + ' selected'));
       // Show hidden lists what Remove from library hid, so it can be restored.
       if (this.manage && answer && (answer.hidden || this.showHidden)) {
         const shown = make('label', 'check select-page');
@@ -649,6 +650,16 @@
       parts.push(heading);
       const list = make('ul', 'library-list');
       list.setAttribute('aria-busy', String(this.loading));
+      list.addEventListener('keydown', (event) => {
+        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) ||
+            event.altKey || event.ctrlKey || event.metaKey) return;
+        const buttons = Array.from(list.querySelectorAll('.library-row-actions button:first-child'));
+        const at = buttons.indexOf(event.target);
+        if (at < 0) return;
+        const to = {Home: 0, End: buttons.length - 1, ArrowDown: at + 1, ArrowUp: at - 1};
+        event.preventDefault();
+        buttons[to[event.key]]?.focus();
+      });
       const preview = this.previewPart();
       const pinned = Boolean(preview && this.preview.pinned);
       const filtered = Object.values(this.filters).some(Boolean);
@@ -672,9 +683,9 @@
       if (answer && total > PAGE) {
         const end = Math.min(total, this.offset + items.length);
         parts.push(add(make('div', 'bar library-pages'),
-          button('Previous', 'button button-quiet', () => { this.offset = Math.max(0, this.offset - PAGE); this.load(); }, 'library-previous'),
+          button('Previous', 'button button-quiet', () => { this.offset = Math.max(0, this.offset - PAGE); this.focusAfter = 'library-count'; this.load(); }, 'library-previous'),
           make('span', 'quiet', (this.offset + 1) + '–' + end + ' of ' + total),
-          button('Next', 'button button-quiet', () => { this.offset += PAGE; this.load(); }, 'library-next')));
+          button('Next', 'button button-quiet', () => { this.offset += PAGE; this.focusAfter = 'library-count'; this.load(); }, 'library-next')));
         parts[parts.length - 1].querySelector('[data-key="library-previous"]').disabled = this.offset === 0;
         parts[parts.length - 1].querySelector('[data-key="library-next"]').disabled = end >= total;
       }

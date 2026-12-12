@@ -242,7 +242,10 @@ class UnitDecisionTests(StudioCase):
                          research_units.entry(os.environ['STUDIO_TEST_RESEARCH_RUNTIME']))
         self.assertGreater(len(self.units), 1)
         self.assertEqual(self.units[-1], research_units.FINAL)
-        self.assertTrue(self.view(root)['problem']['creator_review'])
+        problem = self.view(root)['problem']
+        self.assertTrue(problem['creator_review'])
+        flags = research_decision.dispatch(self.engine, root, {'action': 'read'})
+        self.assertEqual(problem['flag_count'], len(flags['items']))
         names = [name for name in record['steps'] if rc.job_round(name) == ('review', 1)]
         self.assertIn('research:review-1-final', names)
         self.assertEqual(len(names), len(self.units))

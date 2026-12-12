@@ -914,12 +914,12 @@ function renderWorkOverview(){
   let status=host.querySelector('.work-coverage');if(!status){status=element('p','','quiet work-coverage');status.setAttribute('role','status');host.append(status);}
   const values=Object.values(snapshot.work_overview||{}),unavailable=snapshot.studios.filter(studio=>snapshot.work_overview?.[studio.id]?.state==='unavailable');
   status.textContent=workOverviewStale?'Connection interrupted. Saved work shown may be out of date; reconnecting.'
-    :!rows.length?(unavailable.length?'Some saved work could not be read. Open its studio to check.'
+    :!rows.length?(unavailable.length?''
       :values.some(row=>row.limited)?'No recent work found. Open a studio to see all saved work.'
         :values.length?'No saved work yet. Choose a studio to get started.':'Open a studio to see your saved work.')
       :values.some(row=>row.limited)?'Recent saved work. Open a studio to see everything.'
         :'Saved work. Open an item to check its latest status.';
-  if(unavailable.length)status.textContent+=' Unavailable: '+unavailable.map(s=>s.name).join(', ')+'.';
+  if(unavailable.length)status.textContent+=(status.textContent?' ':'')+'Couldn’t load recent work for '+unavailable.map(s=>s.name).join(', ')+'. Open the studio to check saved work.';
   // Saved work that could not be read, or a lost connection, is a message: the kit's amber callout.
   const warn=Boolean(workOverviewStale||unavailable.length);status.className=warn?'paper callout work-coverage':'quiet work-coverage';
   if(warn)status.dataset.kind='yours';else delete status.dataset.kind;

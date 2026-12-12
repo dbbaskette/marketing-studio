@@ -75,8 +75,8 @@
 .ig-roadmap .bead { margin-right: .35rem; }
 .ig-finish-step + .ig-finish-step { padding-top: .9rem; border-top: 1px solid var(--hair); }
 /* From 72rem the list of the infographic's parts takes the left column (StudioShell.parts), so
-   the page keeps its full width and the inspector follows it, until there is room beside it
-   again at 112rem. A part chosen in the list comes into view clear of the toolbar. */
+   so reserve space for the canvas before a separate status rail. The editor uses the
+   actual remaining width, including on split screens. */
 @media (min-width: 72rem) {
   .ig-workbench { grid-template-columns: minmax(0, 1fr); }
   .ig-inspector { position: static; }
@@ -89,10 +89,11 @@
   #main:has(> .parts):has(> [data-zone="work"]) { grid-template-columns: [parts] 13rem [work] minmax(0, 1fr) [rail] 20rem; }
   #main:has(> .parts) > [data-zone="work"] { grid-row: 2 / -1; }
 }
-@media (min-width: 112rem) {
-  .ig-workbench { grid-template-columns: minmax(0, 1fr) 22rem; align-items: start; }
-  .ig-ledger { grid-column: 1 / -1; }
-  .ig-inspector { position: sticky; top: 5rem; }
+@media (min-width: 90rem) and (max-width: 112rem) {
+  #main:has(> .parts):has(.ig-inspector:not([hidden])) {
+    grid-template-columns: [parts] 13rem [work rail] minmax(0, 1fr);
+  }
+  #main:has(> .parts):has(.ig-inspector:not([hidden])) > [data-zone="work"] { grid-row: 2; }
 }
 [data-ig-part] { scroll-margin-top: 6rem; }
 @media (max-width: 52rem) {
@@ -106,4 +107,20 @@
   .ig-roadmap { flex-wrap: nowrap; gap: .2rem; margin-bottom: .2rem; }
   .ig-roadmap > .workflow-step { flex: 1 1 0; min-width: 0; padding-inline: .5rem; text-align: center; overflow-wrap: anywhere; }
   .ig-roadmap .bead { display: none; }
+}
+
+.ig-source-options > summary { width:fit-content; }
+.ig-source-options[open] > * + * { margin-top:.75rem; }
+.ig-source-chips, .ig-source-chips > .tag { min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+.ig-workbench { container-type:inline-size; }
+.ig-workbench:has(> .ig-inspector:not([hidden])) { align-items:start; }
+.ig-workbench:not(:has(> .ig-inspector:not([hidden]))) { grid-template-columns:minmax(0,1fr); }
+.ig-workbench > * { min-width:0; }
+@container (min-width: 42rem) {
+  .ig-workbench > .ig-view:has(+ .ig-inspector:not([hidden])) { grid-area:1 / 1; }
+  .ig-workbench > .ig-inspector:not([hidden]) { grid-area:1 / 2; width:18rem; position:sticky; top:5rem; max-height:calc(100dvh - 6rem); overflow:auto; }
+}
+@container (width < 42rem) {
+  .ig-workbench:has(> .ig-inspector:not([hidden])) .ig-preview-scroll { max-height:24dvh; }
+  .ig-workbench:has(> .ig-inspector:not([hidden])) .ig-preview-scroll + .ig-page-tools { margin-top:.4rem; }
 }

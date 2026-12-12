@@ -1608,6 +1608,23 @@ class WorkbenchTests(DeskPageCase):
                       'Suggested: Make the bars wider.', six['text'].split('\n'))
         self.assertEqual(self.posts(result), [])
 
+    def test_five_selected_fixes_make_one_explicit_redraw_request(self):
+        path = self.desk_deck()
+        shown = reviewed_on(self.run_of(path), 4)
+        proposals = shown['desk']['finishing']['review']
+        proposals['items'] = [dict(proposals['items'][0], id=f'fix-{i}', note=f'Fix {i}')
+                              for i in range(5)]
+        steps = [{'disclose': 'desk-summary'}, {'click': 'Go to slide 4'},
+                 {'click': 'Select all fixes'}, {'snapshot': 'picked'}]
+        selected = self.open_deck(path, shown, steps)
+        self.assertEqual(self.posts(selected), [])
+        self.assertIn('5 of 5 selected', selected['snapshots']['picked']['text'])
+        result = self.open_deck(path, shown, steps + [{'click': 'Apply and redraw once'}],
+                                **{'POST /api/desk-apply': [ok(shown)]})
+        self.assertEqual(self.posts(result), [('/api/desk-apply', {
+            'path': path, 'set': 'review-job', 'ids': [f'fix-{i}' for i in range(5)],
+            'seen': shown['desk']['seen']})])
+
     def test_a_fix_found_on_a_slide_says_what_it_redraws_before_it_is_applied_or_skipped(self):
         path = self.desk_deck()
         shown = reviewed_on(self.run_of(path), 4)
@@ -2179,9 +2196,8 @@ class ExistingDeskTests(DeskPageCase):
         self.assertIn('Change slide 2', shot['buttons'])
         self.assertFalse([name for name in shot['buttons'] if name.startswith('Redraw')])
         self.assertNotIn('Outline', shot['buttons'])
-        # Its slides are one part, with no Outline: a deck of your own has none.
-        self.assertEqual(shot['partsList'], [['Deck', ['> Slides, ' + str(len(cards_of(view['desk'])))
-                                                       + ' slides']]])
+        # The slide navigator is enough when there is no outline or second group.
+        self.assertEqual(shot['partsList'], [])
         self.assertIn('Before', shot['text'].split('\n'))
         (address, body), = self.posts(result)
         self.assertEqual(address, '/api/desk-words')
@@ -2229,18 +2245,19 @@ class UpgradePageTests(DeskPageCase):
     UPGRADE = 'Upgrade to Redesign, keep content'
     existing = ExistingDeskTests.existing
 
-    def test_selected_changes_offers_the_upgrade_in_its_head_and_where_notes_are_locked(self):
+    def test_selected_changes_offers_upgrade_under_redesign_and_where_notes_are_locked(self):
         from runner import desk as desks
         path, view = self.existing('selected')
         offer = view['desk']['upgrade']
         result = self.open_deck(path, view, [
-            {'snapshot': 'head'}, to(2), {'snapshot': 'card'}, {'click': self.UPGRADE},
+            {'disclose': 'desk-upgrade-options'}, {'snapshot': 'head'}, to(2),
+            {'snapshot': 'card'}, {'click': self.UPGRADE},
             {'snapshot': 'asked'}, {'click': 'Upgrade'}, {'snapshot': 'after'}],
             **{'POST /api/desk-upgrade': [ok(view)]})
         shots = result['snapshots']
         self.assertIn(desks.UPGRADE_LOCKED, shots['head']['text'])
         self.assertIn(desks.OWN_NOTES, shots['card']['text'])
-        # Once in the head and once where the speaker notes are locked; never filled, so
+        # Once under Redesign and once where the speaker notes are locked. Neither is filled, so
         # Deliver stays the one filled action.
         self.assertEqual(shots['card']['buttons'].count(self.UPGRADE), 2)
         self.assertNotIn(self.UPGRADE, shots['card']['filled'])
@@ -2275,7 +2292,8 @@ class UpgradePageTests(DeskPageCase):
         path, view = self.existing('selected')
         view = copy.deepcopy(view)
         view['desk']['upgrade']['refused'] = desks.UPGRADE_HALTED
-        result = self.open_deck(path, view, [{'snapshot': 'desk'}, to(2), {'snapshot': 'card'}])
+        result = self.open_deck(path, view, [{'disclose': 'desk-upgrade-options'},
+                                             {'snapshot': 'desk'}, to(2), {'snapshot': 'card'}])
         shot = result['snapshots']['card']
         # Said in the head and beside the locked speaker notes, as text a touch screen shows,
         # and both buttons are off.
