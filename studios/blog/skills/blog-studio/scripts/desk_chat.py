@@ -90,6 +90,7 @@ def create(root, data):
     if scope == 'part' and data.get('way', 'draft') != 'draft':
         raise ValueError('A part scope starts with a supplied draft.')
     before(root)
+
     def settle(made):
         # The conversation's own record, before the blog is shared with a Team Hub.
         ident = made['id']

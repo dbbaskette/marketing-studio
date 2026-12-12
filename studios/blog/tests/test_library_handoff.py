@@ -65,7 +65,9 @@ class FolderTests(IntakeCase):
             with self.assertRaisesRegex(ValueError, 'only on this computer'):
                 self.intake(folder=str(self.folder), local=False)
         sources.assert_not_called()
-        self.assertFalse((self.root / 'sources').exists() and any((self.root / 'sources').iterdir()))
+        self.assertFalse(
+            (self.root / 'sources').exists() and any((self.root / 'sources').iterdir())
+        )
 
     def test_room_and_names_already_taken_are_kept(self):
         result = self.intake(folder=str(self.folder), local=True, room=1)
@@ -121,8 +123,8 @@ class RemoteCallerTests(IntakeCase):
             self.assertLess(time.monotonic(), ends)
             time.sleep(0.02)
             _, _, reply, _ = self.server.desk.answer(
-                '/api/tool-job?job=' + job['id'], {k: v for k, v in headers.items() if k in (
-                    'Host', 'X-Blog-Studio-Token')}
+                '/api/tool-job?job=' + job['id'],
+                {k: v for k, v in headers.items() if k in ('Host', 'X-Blog-Studio-Token')},
             )
             job = json.loads(reply)
         return job
@@ -136,9 +138,13 @@ class RemoteCallerTests(IntakeCase):
         # A page cannot say for itself that it is on this computer.
         self.assertEqual(self.post({**request, 'local': True})['status'], 'failed')
         # A link that says the request came over the network is believed.
-        said = self.post(request, **{'X-Blog-Studio-Local': '1', 'X-Marketing-Studio-Via': 'network'})
+        said = self.post(
+            request, **{'X-Blog-Studio-Local': '1', 'X-Marketing-Studio-Via': 'network'}
+        )
         self.assertEqual(said['status'], 'failed')
-        self.assertFalse((self.root / 'sources').exists() and any((self.root / 'sources').iterdir()))
+        self.assertFalse(
+            (self.root / 'sources').exists() and any((self.root / 'sources').iterdir())
+        )
         # From this computer's own page it is read and saved.
         taken = self.post(request, **{'X-Blog-Studio-Local': '1'})
         self.assertEqual(taken['status'], 'ready', taken)
@@ -171,8 +177,14 @@ class RemoteCallerTests(IntakeCase):
 
         def take(given, **options):
             seen.append(options['store'].account())
-            return {'uploads': {}, 'documents': [], 'skipped': [], 'said': 'Nothing.',
-                    'next': None, 'report': {}}
+            return {
+                'uploads': {},
+                'documents': [],
+                'skipped': [],
+                'said': 'Nothing.',
+                'next': None,
+                'report': {},
+            }
 
         with (
             patch.object(source_intake, 'take', take),
@@ -189,8 +201,14 @@ class RemoteCallerTests(IntakeCase):
         )
 
     def test_a_drive_folder_link_is_taken_from_afar(self):
-        found = {'uploads': {'Plan.md': b'# Plan\n'}, 'documents': [], 'skipped': [],
-                 'said': '1 document was added from Plans.', 'next': None, 'report': {}}
+        found = {
+            'uploads': {'Plan.md': b'# Plan\n'},
+            'documents': [],
+            'skipped': [],
+            'said': '1 document was added from Plans.',
+            'next': None,
+            'report': {},
+        }
         seen = []
 
         def take(given, **options):

@@ -137,7 +137,7 @@ def phase_words(phase, number, data):
     if phase == 'investigate' and isinstance(stream, str):
         words += ' ' + stream.removeprefix('area')[:40]  # Areas are area1, area2, …
     unit = (data.get('_execution') or {}).get('unit') if isinstance(data, dict) else None
-    if phase == 'review' and isinstance(unit, str):   # one review unit of the check (#378)
+    if phase == 'review' and isinstance(unit, str):  # one review unit of the check (#378)
         words += ' as a whole' if unit == 'final' else ', one part'
     if phase != 'discovery' and isinstance(number, int) and number > 1:
         words += ', round ' + str(number)

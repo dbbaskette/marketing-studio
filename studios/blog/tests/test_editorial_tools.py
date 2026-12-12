@@ -2766,7 +2766,9 @@ class HubMaterialTests(Fixture):
         (head,) = graph['heads'][item]
         self.assertEqual(graph['revisions'][head]['kind'], 'article')
         self.assertEqual(graph['revisions'][head]['title'], title)
-        self.assertIn('New blog', [entry.get('label') for entry in management.receipts(self.root)['items']])
+        self.assertIn(
+            'New blog', [entry.get('label') for entry in management.receipts(self.root)['items']]
+        )
 
     def test_a_blog_started_in_conversation_is_shared_when_it_is_made(self):
         import blog_runner
@@ -2800,7 +2802,12 @@ class HubMaterialTests(Fixture):
         shown = management.dispatch(
             self.root,
             'desk-repurpose',
-            {'id': found['id'], 'job': job['id'], 'title': 'A feed copy', 'content': 'Copy for a feed.'},
+            {
+                'id': found['id'],
+                'job': job['id'],
+                'title': 'A feed copy',
+                'content': 'Copy for a feed.',
+            },
         )
         self.shared_on_making(shown['made']['id'], 'A feed copy')
 
@@ -2830,7 +2837,9 @@ class HubMaterialTests(Fixture):
             self.root, {'title': 'A chat post', 'manuscript': 'An opening.\n\n## One\n\nWords.\n'}
         )
         shared = self.hub_record(made['id'])
-        self.assertEqual((shared.get('execution'), shared.get('conversation_scope')), ('conversation', 'draft'))
+        self.assertEqual(
+            (shared.get('execution'), shared.get('conversation_scope')), ('conversation', 'draft')
+        )
 
     def repurpose_job(self, article):
         import secrets
@@ -2857,11 +2866,17 @@ class HubMaterialTests(Fixture):
         import desk_chat
 
         self.addCleanup(lambda: blog_runner.ENGINES.pop(str(self.root), None))
-        broken = patch.object(management, 'share', side_effect=RuntimeError('Synthetic Hub failure'))
+        broken = patch.object(
+            management, 'share', side_effect=RuntimeError('Synthetic Hub failure')
+        )
         noted = patch.object(management, 'note_unexpected')
         # The page's New blog, asked again with the same operation.
         operation = uuid.uuid4().hex
-        asked = {'operation': operation, 'title': 'A team post', 'manuscript': 'An opening.\n\n## One\n\nWords.\n'}
+        asked = {
+            'operation': operation,
+            'title': 'A team post',
+            'manuscript': 'An opening.\n\n## One\n\nWords.\n',
+        }
         before = self.blogs()
         with broken, noted:
             first = management.dispatch(self.root, 'desk-create', dict(asked))
@@ -2873,14 +2888,20 @@ class HubMaterialTests(Fixture):
         before = self.blogs()
         with broken, noted:
             made = desk_chat.create(
-                self.root, {'title': 'A chat post', 'manuscript': 'An opening.\n\n## One\n\nWords.\n'}
+                self.root,
+                {'title': 'A chat post', 'manuscript': 'An opening.\n\n## One\n\nWords.\n'},
             )
         self.assertEqual(made['share_problem'], desk.NOT_SHARED)
         self.assertEqual(len(self.blogs()), len(before) + 1)
         # A repurposed copy, asked again for the same job.
         job = self.repurpose_job(first['id'])
         before = self.blogs()
-        request = {'id': first['id'], 'job': job, 'title': 'A feed copy', 'content': 'Copy for a feed.'}
+        request = {
+            'id': first['id'],
+            'job': job,
+            'title': 'A feed copy',
+            'content': 'Copy for a feed.',
+        }
         with broken, noted:
             copy = management.dispatch(self.root, 'desk-repurpose', dict(request))
             twice = management.dispatch(self.root, 'desk-repurpose', dict(request))

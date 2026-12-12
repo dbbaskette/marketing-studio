@@ -54,6 +54,7 @@ def repurpose(root, ident, job_id, title, content):
         )
         if lines:
             data['manuscript'] = content.rstrip() + '\n\n' + '\n\n'.join(lines) + '\n'
+
     def settle(made):
         # The job's receipt names the new blog first, so asking again returns it.
         job['applied'] = {'desk': {'id': made['id'], 'title': made['title']}, 'posted': False}

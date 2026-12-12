@@ -687,7 +687,11 @@ class DeskDriverTests(TeamCase):
             'desk-create',
             {'operation': 'c' * 32, 'title': 'Started topic', 'way': 'topic', 'point': 'P.'},
         )
-        (job,) = [found for found in desk_jobs.jobs(self.root, started['id']) if found['status'] == 'queued']
+        (job,) = [
+            found
+            for found in desk_jobs.jobs(self.root, started['id'])
+            if found['status'] == 'queued'
+        ]
         runner = blog_runner.engine(self.root)
         other = self.other()
         shown = management.view(other, 'desk', {'id': [started['id']]})

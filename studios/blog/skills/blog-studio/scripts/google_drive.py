@@ -41,9 +41,7 @@ ROUTES = (
     google_api.Route('docs.googleapis.com', r'/v1/documents/.+', ('GET', 'POST')),
 )
 # A Doc's image, at the address a Docs read gives it: Google's image host, no token.
-IMAGE_ROUTES = (
-    google_api.Route('*.googleusercontent.com', r'/.*', ('GET',)),
-)
+IMAGE_ROUTES = (google_api.Route('*.googleusercontent.com', r'/.*', ('GET',)),)
 
 
 class GoogleError(Exception):
@@ -291,7 +289,9 @@ class Client:
                 for k in ('unknown name', 'not supported', 'unsupported', 'not available')
             )
         )
-        return GoogleError(message, status=exc.status, review_unavailable=unsupported, labels=labels)
+        return GoogleError(
+            message, status=exc.status, review_unavailable=unsupported, labels=labels
+        )
 
     def drive(self, path, **query):
         return self.request(DRIVE + path + '?' + urllib.parse.urlencode(query))
@@ -516,14 +516,22 @@ class Client:
         already tied to this reader by Google, so no token is sent with it, and it is fetched
         only from Google's own image host."""
         parsed = urllib.parse.urlsplit(uri if isinstance(uri, str) else '')
-        if parsed.scheme != 'https' or not (
-            parsed.netloc == 'googleusercontent.com'
-            or parsed.netloc.endswith('.googleusercontent.com')
-        ) or not google_api.allowed(uri, 'GET', IMAGE_ROUTES):
+        if (
+            parsed.scheme != 'https'
+            or not (
+                parsed.netloc == 'googleusercontent.com'
+                or parsed.netloc.endswith('.googleusercontent.com')
+            )
+            or not google_api.allowed(uri, 'GET', IMAGE_ROUTES)
+        ):
             raise GoogleError('This image is not at a Google image address.')
         try:
             data = google_api.send(
-                'GET', uri, routes=IMAGE_ROUTES, opening=self.opener.open, timeout=60,
+                'GET',
+                uri,
+                routes=IMAGE_ROUTES,
+                opening=self.opener.open,
+                timeout=60,
                 limit=IMAGE_LIMIT,
             ).data
         except (google_api.Refused, urllib.error.URLError, OSError, ValueError) as exc:

@@ -72,7 +72,9 @@ try:
         import blog_runner
 
         expected = blog_runner.survey(root, ident)['expected']
-        management.dispatch(root, 'team-take', {'id': ident, 'expected': expected, 'confirmed': True})
+        management.dispatch(
+            root, 'team-take', {'id': ident, 'expected': expected, 'confirmed': True}
+        )
         shown['finished'] = ident
     elif mode == 'team':
         from studio_sync import support
