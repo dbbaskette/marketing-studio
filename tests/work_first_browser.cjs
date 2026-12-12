@@ -306,6 +306,21 @@ async function interact(p, studio) {
       await focusVisible(p.locator('.ig-source-options summary'));
       await p.keyboard.press('Enter');
       await p.locator('.ig-source-options[open]').waitFor();
+      for (const [width, height] of sizes) {
+        await p.setViewportSize({ width, height });
+        const sheet = p.locator('.ig-sheet:visible');
+        assert(
+          await sheet.evaluate((dialog) => {
+            const bounds = dialog.getBoundingClientRect();
+            const controls = dialog.querySelectorAll('button, input, textarea, summary');
+            return Array.from(controls).every((node) => {
+              const rect = node.getBoundingClientRect();
+              return !rect.width || (rect.left >= bounds.left && rect.right <= bounds.right);
+            });
+          }),
+          'Expanded source picker clips a control at ' + width,
+        );
+      }
       break;
     case 'editor':
       await p.locator('[data-key=ig-inspector-toggle]').click();

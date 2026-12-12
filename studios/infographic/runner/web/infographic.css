@@ -14,7 +14,11 @@
 .ig-sheet pre, .ig-sheet .field, .ig-sheet .card, .page pre { min-width: 0; overflow-wrap: anywhere; }
 .ig-sheet .create-flow { min-width: 0; }
 .ig-sheet .create-flow > * + * { margin-top: .9rem; }
-.ig-sheet form, .ig-fields { display: grid; gap: .75rem; }
+.ig-sheet form, .ig-fields { display: grid; grid-template-columns:minmax(0,1fr); gap: .75rem; }
+.ig-sheet .ig-source-options, .ig-sheet .ig-source-options .button {
+  min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere;
+}
+.ig-sheet .ig-source-options input[type="file"] { width:100%; min-width:0; box-sizing:border-box; }
 .ig-sheet textarea { width: 100%; box-sizing: border-box; }
 .ig-csv-preview { max-height: 14rem; overflow: auto; }
 .ig-page-tools { display: flex; flex-wrap: wrap; gap: .6rem; }
