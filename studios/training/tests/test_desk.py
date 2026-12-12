@@ -1395,10 +1395,12 @@ class PageFileTests(unittest.TestCase):
         self.assertNotIn('followPointer', script)
         self.assertIn("(prefers-reduced-motion: reduce)", script)
 
-    def test_the_system_colour_and_the_system_type_are_used(self):
+    def test_forced_colors_use_the_system_accent_and_type_remains_native(self):
         styles = self.read('style.css')
-        self.assertIn('@supports (color: AccentColor)', styles)
-        self.assertIn('--accent: AccentColor;', styles)
+        normal, forced = styles.split('@media (forced-colors: active)', 1)
+        self.assertNotIn('--accent: AccentColor;', normal)
+        self.assertIn('--accent: AccentColor;', forced)
+        self.assertIn('--on-accent: AccentColorText;', forced)
         self.assertIn('--plain: -apple-system, BlinkMacSystemFont, "SF Pro Text", '
                       '"Helvetica Neue", sans-serif;', styles)
         self.assertIn('--typed: ui-monospace, "SF Mono", monospace;', styles)
