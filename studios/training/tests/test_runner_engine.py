@@ -1561,7 +1561,9 @@ class LiveTests(StudioCase):
         self.assertEqual(listed[str(root)]['activity_at'], worker['started_at'])
         self.engine.act(root, 'pause')    # where a saved run waited: after this step
         go.set()
-        self.until(lambda: self.state(root) == 'paused')
+        # Pause also reports 'paused' while the step in hand finishes. Wait for
+        # that worker's activity to be recorded before checking the idle view.
+        self.until(lambda: self.state(root) == 'paused' and self.engine.activity(root)['jobs'])
         self.assertEqual(self.view(root)['workers'], [])
         self.assertIsNone(self.engine.brief(root)['busy_since'])
         job, = self.engine.activity(root)['jobs']

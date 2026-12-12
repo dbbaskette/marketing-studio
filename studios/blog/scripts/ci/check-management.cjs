@@ -4273,7 +4273,8 @@ async function deskOrderAndOnePath(){
   assert.equal(f.run('studio.desk.mode'),'review');
   // A first check: one action, no "again", and words for a check that has not run.
   assert.ok(!descendants(f.get('actions')).some(n=>n.textContent==='Check again'),'no Check again before any check');
-  assert.equal(page().find(n=>n.className==='lede').textContent,'Check the draft to see fixes marked in the text. Nothing changes until you accept one.');
+  assert.ok(page().some(n=>n.textContent==='Check the draft to see fixes marked in the text. Nothing changes until you accept one.'));
+  assert.equal(page().filter(n=>n.textContent==='Check spelling and grammar'&&n.listeners.click).length,1);
   assert.equal(page().filter(n=>/button-filled/.test(n.className||'')).length,1,'one primary action');
   for(const label of ['Copy','Download','Mark as published'])assert.ok(descendants(f.get('actions')).some(n=>n.textContent===label),label+' stays in Review mode');
   assert.deepEqual(page().filter(n=>n.className==='review-part').map(n=>n.dataset.part),['title','opening','00000001','aaaaaaaa','12345678'],'Review mode reads in the same order');
@@ -4589,7 +4590,9 @@ async function deskReviewMode(){
   await press(row('p5'),'Reject');
   // 6. Nothing left: the accepted changes go to the Google Doc, the plan saying how many.
   assert.ok(nodes().some(n=>n.textContent==='Nothing left to review'));
-  assert.equal(nodes().find(n=>n.className==='lede').textContent,'Every fix is reviewed. Click any paragraph to keep editing, or Check again for the latest text.');
+  const hint=nodes().find(n=>n.textContent==='Every fix is reviewed. Click any paragraph to keep editing, or Check again for the latest text.');
+  const manuscript=nodes().find(n=>n.className.split(' ').includes('review-paper'));
+  assert.ok(hint&&manuscript&&nodes().indexOf(hint)>nodes().indexOf(manuscript),'review guidance follows the manuscript');
   assert.ok(words(head()).includes('Accepted 3 of 6 fixes.'));
   assert.ok(words(head()).includes('Nothing is sent during this check; the next screen shows what will be sent and has the Send button.'),'the preview is distinct from the single send decision');
   assert.equal(descendants(head()).filter(n=>n.tagName==='button'&&/^Send\b/.test(n.textContent)).length,0,'preflight must not look like another send approval');
@@ -4855,15 +4858,16 @@ async function deskReviewHumanize(){
   editor.listeners.input();await tick();f.run('document.activeElement=null');editor.listeners.blur();await tick();
   assert.equal(last('/api/desk-save').text.includes('Timing and context are everything, truly.'),true);
   const order=()=>nodes().filter(n=>/(^| )review-fix( |$)/.test(n.className)&&n.dataset.tool).map(n=>[n.dataset.tool,n.dataset.item,descendants(n).find(c=>/review-kind/.test(c.className)).textContent]);
-  // Each part's marked suggestions in place, then those that overlap them, listed under it.
-  assert.deepEqual(order(),[['copyedit','p1','Spelling'],['humanize','p1','Sounds human'],['humanize','p2','Sounds human'],['copyedit','p2','Wording'],['copyedit','p3','Grammar'],['humanize','p4','Sounds human']],'by part, then place in it, labelled');
-  assert.deepEqual(nodes().filter(n=>/(^| )review-fix( |$)/.test(n.className)&&n.dataset.tool).map(n=>descendants(n).find(c=>c.className==='review-num').textContent),['1','5','4','2','3','7'],'the fixes keep their numbers, and the later suggestions are numbered after them in reading order');
+  // The panel lists overlapping suggestions in reading order, including those without a mark.
+  assert.ok(descendants(head()).includes(row('humanize','p2')));
+  assert.deepEqual(order(),[['copyedit','p1','Spelling'],['humanize','p2','Sounds human'],['humanize','p1','Sounds human'],['copyedit','p2','Wording'],['copyedit','p3','Grammar'],['humanize','p4','Sounds human']],'by part, then place in it, labelled');
+  assert.deepEqual(nodes().filter(n=>/(^| )review-fix( |$)/.test(n.className)&&n.dataset.tool).map(n=>descendants(n).find(c=>c.className==='review-num').textContent),['1','4','5','2','3','7'],'the fixes keep their numbers, and the later suggestions are numbered after them in reading order');
   assert.deepEqual(nodes().filter(n=>n.className==='review-num'&&n.tagName==='sup').map(n=>n.textContent),['1','5','2','3'],'the overlapping ones are not marked over the others');
   assert.ok(words(part('aaaaaaaa')).includes('1 suggestion no longer fits this text, so it was left out.'),'the edited sentence’s suggestion drops out');
   assert.match(mark('humanize','p1').className,/review-human/,'Humanize marked as its own');
   assert.equal(nodes().find(n=>n.className==='review-count').textContent,'6 suggestions to review','the count covers both');
-  // Two that overlap (a fix and a Humanize suggestion at the same words) are listed under
-  // the part; Accept all leaves the flagged one from each tool.
+  // Two that overlap (a fix and a Humanize suggestion at the same words) are listed in
+  // the review panel. Accept all leaves the flagged one from each tool.
   assert.ok(descendants(head()).some(n=>n.textContent==='Accept all (4)'));
   assert.ok(words(head()).includes('2 suggestions change a fact, code or the shape of a part, so Accept all leaves them for you to check.'));
   // 5. A wording fix's alternatives: pick one, the text shows it, and Accept applies it.
@@ -4879,7 +4883,7 @@ async function deskReviewHumanize(){
   assert.ok(words(part('aaaaaaaa')).includes('A workflow links the agents.'));
   // 6. Accepting a fix retires the Humanize suggestion that reworded the same words, which
   // would undo it, and says which suggestion changed them.
-  assert.ok(row('humanize','p2'),'the overlapping one waits first');assert.equal(mark('humanize','p2'),undefined,'listed under the part');
+  assert.ok(row('humanize','p2'),'the overlapping one waits first');assert.equal(mark('humanize','p2'),undefined,'listed in the review panel');
   await press(row('copyedit','p1'),'Accept');
   assert.equal(view.finishing.humanize.items[1].state,'retired');assert.equal(row('humanize','p2'),undefined);
   assert.ok(descendants(part('opening')).some(n=>/review-gone/.test(n.className)&&words(n)==='Sounds human  No longer fits: its words were changed by suggestion #1.'),'it names the fix');
@@ -5056,11 +5060,11 @@ async function deskReviewHumanizeFixes(){
   // The last finding dismissed: focus goes to the head's first control.
   for(const row of descendants(quick()).filter(n=>n.dataset?.finding).map(n=>n.dataset.finding)){const left=descendants(quick()).find(n=>n.dataset?.finding===row);const button=descendants(left).find(n=>n.textContent==='Dismiss');focusOn(button);await button.listeners.click();}
   assert.equal(quick(),undefined);assert.equal(descendants(head()).find(n=>/^Accept all/.test(n.textContent)).focused,true,'focus goes to the first control left');
-  // Stop gone once the job ends: focus goes to the first control, here the checkbox.
+  // When Stop disappears, return focus to the visible check button.
   f.set('next',{...view,finishing:{},working:{id:'h9',kind:'finish-humanize',status:'queued',busy:true,part:'finishing'}});await f.run('studio.desk.view=next;studio.desk.review.ask=null;sDeskReview(studio.desk)');
   const stop=descendants(head()).find(n=>n.textContent==='Stop');focusOn(stop);
   f.set('next',{...view,finishing:{},working:null});await f.run('studio.desk.view=next;sDeskReviewRefresh(studio.desk,studio.desk.view)');
-  assert.equal(nodes().find(n=>n.id==='review-humanize').focused,true,'focus does not fall off the page');
+  assert.equal(descendants(head()).find(n=>n.dataset?.focus==='check').focused,true,'focus does not fall off the page');
   assert.equal(nodes().find(n=>n.className==='review-count'),undefined);
   // 5. The checkbox in Review mode's first check keeps focus across a redraw.
   f.set('next',{...view,finishing:{}});await f.run('studio.desk.view=next;studio.desk.review.ask=null;sDeskReview(studio.desk)');

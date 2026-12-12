@@ -1811,11 +1811,12 @@ async function drawDesk(fresh) {
   const turn = view.turn;
   const path = view.path;
   const held = deskHeld(path);
+  const request = held.request = (held.request || 0) + 1;
   // Opened from the history (a reload, Back or Forward): at the part it was showing.
   if (fresh) deskFromAddress(held, window.history && window.history.state?.path === path ? window.history.state : null);
   try {
     const found = await ask('drafts', { path });
-    if (turn !== view.turn) return;
+    if (turn !== view.turn || held.request !== request || view.busy) return;
     held.view = found;
     if (Object.hasOwn(held, 'reviewTextLevel')) {
       const level = held.reviewTextLevel;
@@ -1828,9 +1829,9 @@ async function drawDesk(fresh) {
       delete held.reviewTextLevel;
     }
     await loadDeskMaterials(path, held, found);
-    if (turn !== view.turn) return;
+    if (turn !== view.turn || held.request !== request || held.view !== found) return;
   } catch (failure) {
-    if (turn !== view.turn) return;
+    if (turn !== view.turn || held.request !== request) return;
     unopened(failure, Boolean(held.view), fresh,
       { said: 'Nothing was changed. The training itself is as it was.' });
     if (!held.view) return;
@@ -1965,7 +1966,9 @@ function levelStanding(found, level) {
     left.querySelector('summary').dataset.key = 'desk-level-left-toggle ' + (level || '');
   }
   add(node, make('h2', 'section-title', level ? 'Review materials · Level ' + level : 'Review materials'),
-    make('p', 'row-title', available + ' of ' + counts.materials + ' ready to read · ' + parts.join(' · ') + '.'),
+    make('p', 'row-title', count(available, 'draft', 'drafts') + ' available'
+      + (remaining.length ? ' · ' + remaining.length + (found.progress?.running ? ' being written' : ' queued') : '')),
+    make('p', 'quiet', parts.join(' · ') + '.'),
     left);
 
   return node;
@@ -2103,8 +2106,12 @@ function deskCard(found) {
   // Each finished draft is the person's to mark as soon as it is written: what comes after
   // is built from it. Only marking the whole level at once waits for the level's drafts.
   if (actions.includes('ready')) {
-    bar.append(press('Mark ready', 'ready', { name: found.name, seen: found.seen },
-      'desk-ready ' + found.name));
+    const mark = press('Mark ready', 'ready', { name: found.name, seen: found.seen },
+      'desk-ready ' + found.name);
+    if (!view.sheet && !view.run?.problem && !view.run?.question && !view.after && !deskHeld(view.path).unsent && !view.run?.outline?.waiting && !adding(view.run)) {
+      mark.classList.add('button-filled');
+    }
+    bar.append(mark);
   }
   // The way back from Ready, on purpose: quiet, and bound to the version shown. What the
   // Document Library keeps is said beside it.
@@ -2163,7 +2170,8 @@ function deskCard(found) {
   }
   const editing = found.kind === 'deck' ? deckParts(found) : material ? materialParts(material, found) : deskMaterialLoading(found, held);
   const compact = found.seen && ['draft', 'ready'].includes(found.state)
-    && !list(found.needs).length && !list(found.notes).length && !list(found.checks?.problems).length;
+    && !list(found.needs).length && (!list(found.notes).length || found.kind === 'deck')
+    && !list(found.checks?.problems).length;
   if (compact) {
     node.classList.add('desk-card-compact');
     const status = found.checks?.passed ? DESK_WORDS.tabs[found.state]
@@ -2171,7 +2179,8 @@ function deskCard(found) {
     node.replaceChildren(add(make('div', 'desk-material-head'),
       add(make('div', 'desk-material-title'), heading, state(DESK_WORDS.beads[found.state] || 'none', status)),
       bar.childNodes.length ? bar : null));
-    add(node, checkedPart(found.checks, found.name, found.says), deskLibraryKept(found));
+    // Keep the reading and editing tools next to the title. Checks stay with the material.
+    add(editing || node, checkedPart(found.checks, found.name, found.says), deskLibraryKept(found));
   } else add(node, state(DESK_WORDS.beads[found.state] || 'none', found.says),
     checkedPart(found.checks, found.name), bar.childNodes.length ? bar : null, deskLibraryKept(found));
   if (list(found.needs).length) add(node, add(make('details', 'card-part'),
@@ -2183,7 +2192,7 @@ function deskCard(found) {
       make('p', 'quiet', 'The review fixed what it could and left these. Nothing here waits on you.'),
       bullets(found.notes, 'reasons'));
     notes.dataset.key = found.name + ':review-notes';
-    add(node, notes);
+    add(compact && editing ? editing : node, notes);
   }
   if (found.kind === 'blueprint') add(node, updateChainPart(found.level));
   return editing ? add(make('div', 'desk-material-group stack'), node, editing) : node;
@@ -2496,6 +2505,8 @@ function deckParts(found) {
   function renderSlide() {
     const slide = slides.find(slide => slide.id === heldDeck.slide[found.name]);
     const node = card(slide.number + '. ' + slide.title, 'desk-slide-card');
+    const title = node.querySelector('.card-title');
+    if (title) title.classList.add('offscreen');
     const picture = make('div', 'stack desk-slide-canvas');
     picture.setAttribute('aria-label', 'Slide preview');
     const changes = make('div', 'stack');
@@ -2720,7 +2731,7 @@ function slideReviewChoices(found, slide, ours) {
       make('p', '', item.reason || item.says), make('p', 'desk-plain', item.after),
       item.ask ? make('p', 'quiet', 'The review asked you: ' + item.ask) : null));
   });
-  if (ours) add(box, make('p', 'quiet', items[0].price || slide.price
+  if (ours) add(box, make('p', 'quiet', 'Apply sends the selected fixes in one section redraw, followed by a deck check.'), make('p', 'quiet', items[0].price || slide.price
     || 'Selected fixes are sent together in one redraw, followed by a deck check.'),
     !can ? make('p', 'quiet', !found.local ? 'Draw the deck here before applying fixes.'
       : found.state === 'working' ? 'Wait for the current drawing to finish before applying fixes.'
@@ -4046,6 +4057,9 @@ function workbenchMove(found, held, run) {
   const standing = found.standing;
   if (!standing) return null;
   const next = standing.next;
+  // The open draft already offers its own Mark ready action.
+  if (next?.material && !held.sources && next.material === held.material[held.level]
+      && levelWaiting(list(found.cards)).some(card => card.name === next.material)) return null;
   // Open a material's card on the desk: its level, the material, then into view.
   const open = (to) => {
     deskGoTo(held, { next: to }, null);
@@ -4075,7 +4089,7 @@ function workbenchMove(found, held, run) {
     if (act) calm.append(add(make('div', 'bar'), act));
     return calm;
   }
-  const go = capsule(next.label || 'Open it', '', () => open(next), 'workbench-move-go');
+  const go = capsule((next.label || 'Open it').replace(/blueprint/gi, 'plan'), '', () => open(next), 'workbench-move-go');
   // The move counts the whole training; the standing below it counts the level in view.
   const levels = Object.keys(standing.levels || {}).filter(Boolean);
   const across = levels.length > 1 ? ' That is across levels '
@@ -4196,7 +4210,7 @@ function paintDesk(fresh, fromPoll = false) {
   const lead = deskLead(run, held, ours);
   const drawn = JSON.stringify([found, deskSettled(run),
     researching(run), view.issued, view.setup && view.setup.workspace,
-    held.level, held.sources, held.material, held.said, held.mapStage,
+    held.level, held.sources, held.material, held.said, held.mapStage, Boolean(view.sheet),
     held.unsent && list(held.unsent.files).map((file) => file.name), held.unsent
       && held.unsent.why, lead, narrow()]);
   const ticking = deskTicking(run);
@@ -4222,7 +4236,7 @@ function paintDesk(fresh, fromPoll = false) {
   if (ours && !conversation && lead !== 'slide-text' && !preparingPlan && !waitingPlan
       && (levelCanBeReviewed(shown) || waiting.length > 1) && waiting.length) {
     const mark = capsule(named.length ? 'Mark this level ready' : 'Mark every material ready',
-      lead === 'ready' ? 'filled' : '', () => confirmLevel(level), 'desk-level-ready');
+      '', () => confirmLevel(level), 'desk-level-ready');
     // A phone's toolbar has one row: shorter words that still say the whole level is marked,
     // apart from a card's own Mark ready, with the level in its name.
     if (narrow()) {
@@ -4297,8 +4311,8 @@ function paintDesk(fresh, fromPoll = false) {
   const editable = Boolean(materialView && deskEditing(materialHeld, selectedCard));
   const editingReader = editable && Boolean(unsaved
     || (held.reader?.node && active && held.reader.node.contains(active)));
-  const keepReader = fromPoll && !fresh && !held.sources && selectedCard?.kind !== 'deck'
-    && !finishingMaterial() && !preparingPlan && !waitingPlan && materialView
+  const keepReader = fromPoll && !fresh && !held.sources
+    && !finishingMaterial() && !preparingPlan && !waitingPlan && (materialView || selectedCard?.kind === 'deck')
     && held.reader?.node.parentNode === main()
     && (editingReader ? held.reader.material === selectedCard.name && held.reader.editing
       && (unsaved || held.reader.materialStamp === materialStamp)
@@ -4412,14 +4426,20 @@ function paintDesk(fresh, fromPoll = false) {
   held.drawnRound = round;
   const part = (name, fill) => [name, round, () => (built.has(name) ? built.get(name)
     : builders.find(([one]) => one === name)[1]()), fill];
+  // A direct question, decision or failure still precedes the work. Routine status follows
+  // the selected draft in DOM order and sits beside it when the work area is wide enough.
+  const workFirst = selectedCard?.seen && !preparingPlan && !waitingPlan && !run.question
+    && !run.problem && !held.unsent && !run.notice && !adding(run) && !run.outline?.waiting;
+  const rail = part('desk-rail', (box) => deskProgress(box, progress, ticking));
   placeParts({ title: found.title || 'Untitled', back: true, compact: narrow(),
     above: named.length ? [make('span', '', levelsText(named))] : [],
-    actions: folded(actions), mark: ['desk', view.path, round] }, [
+    actions: folded(actions, true), mark: ['desk', view.path, round] }, [
     part('desk-top'),
-    part('desk-rail', (box) => deskProgress(box, progress, ticking)),
+    workFirst ? null : rail,
     part('desk-parts'),
     part('desk-plan'),
     part('desk-work'),
+    workFirst ? rail : null,
     part('desk-map'),
     part('desk-ready'),
     part('desk-log'),
@@ -4444,6 +4464,8 @@ async function deskDecide(route, sent, pressed, { flush = true, path: at = null 
   // the person is when they press it.
   const path = at || view.path;
   const held = deskHeld(path);
+  held.request = (held.request || 0) + 1;
+  view.runRead = (view.runRead || 0) + 1;
   view.busy = true;
   held.said = '';
   if (pressed) pressed.disabled = true;
@@ -4614,7 +4636,7 @@ function confirmLevel(level, kind, every = false, also = false) {
       const answer = await markReviewed(level, mark, go, kind, every, also ? unread : []);
       if (view.sheet === 'desk-kit') closeSheet();
       // The button is gone once nothing waits: the toast's Undo is the way back.
-      if (answer && !focusKey(kind ? 'desk-group-ready' : 'desk-level-ready')) focusKey('desk-undo');
+      if (answer && !(kind && focusKey('desk-group-ready'))) focusKey('desk-undo');
     }, 'desk-level-ready-confirm') : null;
   // A training with levels can be marked level by level or all at once.
   const scope = !kind && named.length > 1 ? segmented('Mark',
@@ -4673,7 +4695,7 @@ function readyToast(answer, names) {
   toast(text, { label: 'Undo', key: 'desk-undo', run: async (control) => {
     const undone = await deskDecide('draft', { seen, undo: true }, control, { path });
     if (undone && view.screen === 'run' && view.path === path
-        && !focusKey('desk-level-ready')) {
+        && !focusKey('more')) {
       if (!focusKey('desk-ready ' + undoable[0].name)) byId('title').focus({ preventScroll: true });
     }
   } });

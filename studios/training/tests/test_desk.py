@@ -1395,10 +1395,12 @@ class PageFileTests(unittest.TestCase):
         self.assertNotIn('followPointer', script)
         self.assertIn("(prefers-reduced-motion: reduce)", script)
 
-    def test_the_system_colour_and_the_system_type_are_used(self):
+    def test_forced_colors_use_the_system_accent_and_type_remains_native(self):
         styles = self.read('style.css')
-        self.assertIn('@supports (color: AccentColor)', styles)
-        self.assertIn('--accent: AccentColor;', styles)
+        normal, forced = styles.split('@media (forced-colors: active)', 1)
+        self.assertNotIn('--accent: AccentColor;', normal)
+        self.assertIn('--accent: AccentColor;', forced)
+        self.assertIn('--on-accent: AccentColorText;', forced)
         self.assertIn('--plain: -apple-system, BlinkMacSystemFont, "SF Pro Text", '
                       '"Helvetica Neue", sans-serif;', styles)
         self.assertIn('--typed: ui-monospace, "SF Mono", monospace;', styles)
@@ -3152,7 +3154,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
                                                 {'snapshot': 'form'}])
         self.assertIn('proposes an outline with one Quick scan. Edit and approve it before '
                       'detailed research starts.', result['snapshots']['home']['text'])
-        self.assertIn('writes the blueprint and the learner guide, with a brief, '
+        self.assertIn('writes the plan and the learner guide, with a brief, '
                       'practice scenarios or a deck when you choose them',
                       result['snapshots']['home']['text'])
         self.assertIn('Learner guide', result['snapshots']['form']['intakeTicked'])
@@ -4965,15 +4967,15 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
             ['Level 201', ['Plan, Draft', 'Guide, Draft', 'Brief, Draft', 'Deck, Draft', 'Practice, Draft']],
             ['Behind it', ['Research & sources']]])
         self.assertEqual(shot['partsControl'], [['Level 101: Plan, Draft', 'false']])
-        self.assertEqual(shot['parts'][:2], ['Researching', 'Plan'])
+        self.assertEqual(shot['parts'][:2], ['Plan', 'Researching'])
         self.assertIn('Guide, Draft', shot['buttons'])
         self.assertNotIn('Guide', shot['parts'])
         self.assertIn('10 of 10 drafts available.', shot['text'])
         self.assertNotIn('in about 12 minutes', shot['text'])
         self.assertIn('Research & sources', shot['buttons'])
-        self.assertEqual(shot['filled'], ['Mark this level ready'])
+        self.assertEqual(shot['filled'], ['Mark ready'])
         self.assertEqual([control['name'] for control in shot['toolbar']],
-                         ['Mark this level ready', 'Export & share', 'Finishing'])
+                         ['Export & share', 'Finishing', 'More'])
         self.assertIn('Back', shot['buttons'])
         self.assertEqual(shot['heading'], 'Rolling restarts')
         for name in ('blueprint@101', 'deck@201'):
@@ -5043,7 +5045,8 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
         self.assertIn('It needs you.', status_text)
         desk_shot = shots['desk']
         self.assertIn('Deck, Needs you', desk_shot['buttons'])
-        self.assertIn('5 of 5 ready to read · 0 of 5 marked ready · 4 drafts awaiting your '
+        self.assertIn('5 drafts available', desk_shot['text'])
+        self.assertIn('0 of 5 marked ready · 4 drafts awaiting your '
                       'review · 1 needs attention.', desk_shot['text'])
         self.assertNotIn('What is left', desk_shot['text'])   # every draft is written
         self.assertIn(reviewing, desk_shot['text'])
@@ -5923,16 +5926,15 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
                                       {'snapshot': 'more'}], narrow=True)
         wide = self.open_desk(desk, [{'snapshot': 'wide'}])
         shot = phone['snapshots']['phone']
-        # Mark ready, with its level in its name, and More: nothing else in the toolbar.
+        # Only the selected draft has a primary action. Bulk actions live under More.
         self.assertEqual([(one['name'], one['filled']) for one in shot['toolbar']],
-                         [('Mark level ready: 101', True), ('More', False)])
+                         [('More', False)])
         self.assertEqual(phone['snapshots']['more']['toolbarButtons'],
                          ['Mark level ready: 101', 'Export & share',
                           'Finishing'])
-        # Elsewhere the toolbar is as it was.
+        # The desktop toolbar keeps sharing and finishing visible.
         self.assertEqual([one['name'] for one in wide['snapshots']['wide']['toolbar']],
-                         ['Mark this level ready', 'Export & share',
-                          'Finishing'])
+                         ['Export & share', 'Finishing', 'More'])
         self.assertEqual(self.posts(phone) + self.posts(wide), [])
 
     def test_253_finishing_on_the_plan_says_why_it_has_no_checks(self):
@@ -6274,7 +6276,7 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
         answered = a_desk(marked=[], left=[{'name': 'deck@101', 'why': 'refused', 'said': said}])
         result = self.open_desk(self.on_desk(a_desk(), **{
             'POST /api/drafts/reviewed-ready': [answered]}),
-            [{'click': 'Deck, Draft'}, {'click': 'Mark this level ready'}, {'snapshot': 'sheet'},
+            [{'click': 'Deck, Draft'}, {'click': 'More'}, {'click': 'Mark this level ready'}, {'snapshot': 'sheet'},
              {'click': 'Mark 1 material ready'}, {'snapshot': 'stopped'}])
         sheet = result['snapshots']['sheet']
         # The deck was opened here; nothing else of the level was, so nothing else is sent.
@@ -6302,7 +6304,7 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
         result = self.open_desk(self.on_desk(found, **{
             'GET /api/drafts/card': [ok(plan_view), ok(guide_view)],
             'POST /api/drafts/reviewed-ready': [answered]}), [
-            {'click': 'Mark this level ready'}, {'snapshot': 'sheet'},
+            {'click': 'More'}, {'click': 'Mark this level ready'}, {'snapshot': 'sheet'},
             {'tick': 'Also mark the one I have not opened'}, {'snapshot': 'ticked'},
             {'click': 'Mark 2 materials ready'}],
             session={'training-studio-opened:' + str(self.root): json.dumps(opened)})
@@ -6332,7 +6334,7 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
             'POST /api/drafts/reviewed-ready': [answered]}), [
             {'click': 'Guide, Draft'}, {'click': 'Plan, Draft'},
             {'poll': True}, {'poll': True}, {'poll': True},
-            {'click': 'Mark this level ready'}, {'snapshot': 'sheet'},
+            {'click': 'More'}, {'click': 'Mark this level ready'}, {'snapshot': 'sheet'},
             {'tick': 'Also mark the one I have not opened'},
             {'click': 'Mark 2 materials ready'}])
         self.assertIn('Guide\nChanged since you opened it', result['snapshots']['sheet']['sheet'])
@@ -6348,7 +6350,7 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
         answered = a_desk(*cards, levels=('101',), marked=[], left=[])
         result = self.open_desk(self.on_desk(a_desk(*cards, levels=('101',)), **{
             'POST /api/drafts/reviewed-ready': [answered]}),
-            [{'click': 'Deck, Draft'}, {'click': 'Mark this level ready'}, {'snapshot': 'sheet'},
+            [{'click': 'Deck, Draft'}, {'click': 'More'}, {'click': 'Mark this level ready'}, {'snapshot': 'sheet'},
              {'tick': 'Also mark the 2 I have not opened'}, {'snapshot': 'ticked'},
              {'click': 'Mark 3 materials ready'}])
         sheet = result['snapshots']['sheet']
@@ -6377,8 +6379,8 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
         answered = a_desk(*cards, marked=[], left=[])
         result = self.open_desk(self.on_desk(a_desk(*cards), **{
             'POST /api/drafts/reviewed-ready': [answered]}),
-            [{'snapshot': 'desk'}, {'click': 'Mark other levels ready'}, {'snapshot': 'sheet'}])
-        self.assertIn('Mark other levels ready', result['snapshots']['desk']['buttons'])
+            [{'snapshot': 'desk'}, {'click': 'More'}, {'click': 'Mark other levels ready'}, {'snapshot': 'sheet'}])
+        self.assertIn('More', result['snapshots']['desk']['buttons'])
         self.assertNotIn('Mark this level ready', result['snapshots']['desk']['buttons'])
         sheet = result['snapshots']['sheet']['sheet']
         self.assertIn('Mark every level ready?', sheet)
@@ -6391,7 +6393,7 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
         result = self.open_desk(self.on_desk(a_desk(), **{
             'POST /api/drafts/reviewed-ready': [answered]}),
             [{'click': 'Deck, Draft'}, {'click': 'Deck, Draft', 'index': 1},
-             {'click': 'Mark this level ready'}, {'snapshot': 'level'},
+             {'click': 'More'}, {'click': 'Mark this level ready'}, {'snapshot': 'level'},
              {'click': 'Every level'}, {'snapshot': 'every'},
              {'click': 'Mark 2 materials ready'}])
         self.assertIn('Mark level 201 ready?', result['snapshots']['level']['sheet'])
@@ -6422,7 +6424,7 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
                         ('draft', 'download')) for base, _ in DESK_KINDS]
         cards[1] = a_card('document@101')
         result = self.open_desk(self.on_desk(a_desk(*cards, levels=('101',), running=False)), [
-            {'click': 'Mark this level ready'}, {'snapshot': 'sheet'}, {'click': 'Close'},
+            {'click': 'More'}, {'click': 'Mark this level ready'}, {'snapshot': 'sheet'}, {'click': 'Close'},
             {'snapshot': 'closed'}])
         shot = result['snapshots']['sheet']
         sheet = shot['sheet']
@@ -6495,7 +6497,7 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
             {'snapshot': 'cards'}, {'click': 'Research & sources'}, {'snapshot': 'sources'}], narrow=True)
         cards, sources = result['snapshots']['cards'], result['snapshots']['sources']
         self.assertIn('Research & sources', cards['buttons'])
-        self.assertEqual(cards['parts'][:2], ['Researching', 'Plan'])
+        self.assertEqual(cards['parts'][:2], ['Plan', 'Researching'])
         self.assertNotIn('Sources', cards['parts'])
         self.assertEqual(sources['partsList'][-1], ['Behind it', ['> Research & sources']])
         # On a phone the list is one control above the work, naming the part shown and its group.

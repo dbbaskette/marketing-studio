@@ -96,7 +96,7 @@
   const held = { notes: {}, deck: {}, previews: {}, looks: {}, outlines: {}, tabs: {},
     // Typed words not saved yet, by deck, slide and field; the words selected now; the
     // History sheet's slide and what it read; and the slide chosen on the desk, by deck.
-    edits: {}, selection: null, history: null, slide: {},
+    slideMode: {}, picks: new Map(), edits: {}, selection: null, history: null, slide: {},
     // A source being added, the findings ticked to leave out, and Finishing: the panel's
     // state as the shared kit holds it, the proposal whose price is shown before it is
     // applied, and the words of a proposal being edited.
@@ -514,6 +514,7 @@
     if (h.view.busy) return null;
     const turn = h.view.turn;
     const path = h.view.path;
+    h.view.runRead = (h.view.runRead || 0) + 1;
     h.view.busy = true;
     if (pressed) pressed.disabled = true;
     let found;
@@ -625,12 +626,12 @@
       const head = make('div', 'workbench-head');
       head.append(StudioShell.arc({ at, yours: Boolean(move) && move !== 'resume', finished,
         note: finished ? '' : stageOf(run).toLowerCase() }, 'Where this deck is'),
-      said ? StudioShell.move({ title: said[0], text: said[1], action: moveAction(run, move) })
+      said ? StudioShell.move({ title: said[0], text: said[1], action: ['deliver', 'ready'].includes(move) ? null : moveAction(run, move) })
         : StudioShell.move({ calm: !working, working: Boolean(working),
           title: finished ? 'Delivered' : working ? (stageOf(run) || 'Working on it') : 'Nothing is yours right now',
           text: finished ? 'Every revision keeps its receipt below.'
             : working ? ((run.desk.working || {}).what || run.sentence || 'A change is being drawn.') : '' }));
-      return h.add(make('div', 'workbench-top'),
+      return h.add(make('div', 'workbench-top work-first'),
         StudioShell.pulse(move ? 'yours' : working ? 'working' : 'still'), head);
     }];
   }
@@ -645,7 +646,7 @@
         finished, note: finished ? '' : stageOf(run).toLowerCase() }, 'Where this deck is')],
       ['workbench-move', [move, finished, working, run.sentence, stageOf(run),
         deliverableNow(run.desk || {})], () => said
-        ? StudioShell.move({ title: said[0], text: said[1], action: moveAction(run, move) })
+        ? StudioShell.move({ title: said[0], text: said[1], action: ['deliver', 'ready'].includes(move) ? null : moveAction(run, move) })
         : StudioShell.move({ calm: !working, working: Boolean(working),
           title: finished ? 'Delivered' : working ? (stageOf(run) || 'Working on it') : 'Nothing is yours right now',
           text: finished ? 'Every revision keeps its receipt below.'
@@ -1297,15 +1298,15 @@
         found.saved_question ? make('p', 'quiet', 'That question is retained in History, unanswered. Conversation editing will not answer it, and its step stays unfinished.') : null)] : null,
       found.revision ? ['revision', [found.revision], () => make('p', 'quiet', found.revision)]
         : null,
+      can && tab === 'slides' && !found.words_locked ? ['selection-bar', [path],
+        () => selectionBar()] : null,
+      layoutPart(run, tab, own, can, working, finish, fresh),
       ['head', [tab, own, run.execution, outlineEditable], () => headPart(tab, own,
         run.execution === 'conversation', outlineEditable)],
       own && found.upgrade && !read && run.execution !== 'conversation'
         ? ['upgrade', [found.upgrade, found.expected], () => upgradePart(run)] : null,
       found.upgraded ? ['upgraded', [found.upgraded], () => upgradedPart(found.upgraded)]
         : null,
-      can && tab === 'slides' && !found.words_locked ? ['selection-bar', [path],
-        () => selectionBar()] : null,
-      layoutPart(run, tab, own, can, working, finish, fresh),
       ['activity-log', [path], () => h.activityLogCard(path)],
       ]),
     ], fresh);
@@ -1579,8 +1580,10 @@
       why.id = 'desk-upgrade-why';
       go.setAttribute('aria-describedby', why.id);
     }
-    return h.callout('', make('p', '', offer.locked), bar(go), why,
-      h.alertLine('desk-upgrade-problem'));
+    const options = make('details', 'desk-summary');
+    options.dataset.key = 'desk-upgrade-options';
+    return h.add(options, make('summary', 'desk-summary-toggle', 'Redesign and speaker notes'),
+      h.callout('', make('p', '', offer.locked), bar(go), why, h.alertLine('desk-upgrade-problem')));
   }
 
   // The upgrade's button, wherever the deck says something is locked. Its question is asked
@@ -1645,6 +1648,7 @@
     const path = h.view.path;
     const read = h.theirs(run);
     const sections = h.list(found.sections).filter((part) => h.list(part.slides).length);
+    if (own && sections.length === 1) return null;
     const active = tab === 'slides' ? activeOf(run, deckCards(run)) : null;
     const parts = [];
     if (!own && found.outline) {
@@ -1866,10 +1870,6 @@
       one.image, marksOf(run, one).tag]);
     const proposals = active ? proposalsOn(run, active.one).map(({ item }) => item) : [];
     return [
-      ['summary', [marks, cards.map(({ one }) => marksOf(run, one)), found.blockers,
-        found.reviewed, found.deliverable, found.working, found.drawn_here, found.expected,
-        run.output, h.googleReady(), Boolean(found.delivered), found.revision, h.theirs(run),
-        run.execution, h.theirs(run) ? [] : outlineChanges(run)], () => summaryPart(run, cards)],
       cards.length ? ['desk-bench', [], () => make('div', 'desk-bench'),
         (inner) => h.fit(inner, [
           // A slide chosen moves the navigator's mark in place: the list is built again
@@ -1881,6 +1881,10 @@
             held.confirm[path] || '', h.theirs(run), pendingTitle(run, active.one)],
           () => slideCard(run, active.one, active.part, can)],
         ], false)] : null,
+      ['summary', [marks, cards.map(({ one }) => marksOf(run, one)), found.blockers,
+        found.reviewed, found.deliverable, found.working, found.drawn_here, found.expected,
+        run.output, h.googleReady(), Boolean(found.delivered), found.revision, h.theirs(run),
+        run.execution, h.theirs(run) ? [] : outlineChanges(run)], () => summaryPart(run, cards)],
       can && found.level !== 'selected' ? ['whole', [found.expected, found.deck_price, working,
         cards.length, h.list(found.sections).filter((part) => !part.lead).length],
       () => wholePart(run, working, cards)] : null,
@@ -2031,6 +2035,7 @@
       if (index === at) return;
       if (at >= 0) items[at].removeAttribute('aria-current');
       at = index;
+      picker.value = String(at);
       items[at].setAttribute('aria-current', 'true');
       earlier.setAttribute('aria-disabled', String(at === 0));
       later.setAttribute('aria-disabled', String(at === cards.length - 1));
@@ -2038,7 +2043,16 @@
       window.setTimeout(() => inView(node), 0);
     };
     NAVIGATORS.set(node, mark);
-    return h.add(node, h.add(make('div', 'bar slide-moves'), earlier, later, now), strip);
+    const picker = make('select', 'input slide-picker');
+    picker.dataset.key = 'slide-picker';
+    picker.setAttribute('aria-label', 'Slide to review');
+    cards.forEach(({one}, index) => {
+      const option = make('option', '', one.number + '. ' + (one.words?.title || 'Slide'));
+      option.value = String(index);
+      picker.append(option);
+    });
+    picker.addEventListener('change', () => to(Number(picker.value), 'slide-picker'));
+    return h.add(node, h.add(make('div', 'bar slide-moves'), earlier, picker, later, now), strip);
   }
 
   function inView(node, tries = 20) {
@@ -2050,6 +2064,7 @@
       return;
     }
     const shown = item.getBoundingClientRect();
+    if (shown.width === 0) return;
     for (const box of [node.querySelector('.desk-nav-list'), node]) {
       const frame = box.getBoundingClientRect();
       if (shown.left < frame.left) box.scrollLeft -= frame.left - shown.left;
@@ -2124,17 +2139,32 @@
     node.setAttribute('aria-labelledby', heading.id);
     // A title changed on the Outline tab and not saved: the slide is drawn with its old one.
     const pending = h.theirs(run) ? '' : pendingTitle(run, one);
-    h.add(node, heading,
+    const path = h.view.path;
+    const tools = make('div', 'bar slide-mode');
+    tools.setAttribute('role', 'group');
+    tools.setAttribute('aria-label', 'Slide view');
+    const modes = ['Preview', editing && !locked ? 'Edit text' : 'Text'];
+    const chooseMode = mode => {
+      held.slideMode[path] = mode;
+      node.dataset.mode = mode;
+      Array.from(tools.children).forEach((button, index) =>
+        button.setAttribute('aria-pressed', String(index === (mode === 'text' ? 1 : 0))));
+    };
+    modes.forEach((name, i) => tools.append(h.capsule(name, '', () =>
+      chooseMode(i ? 'text' : 'preview'), 'slide-mode-' + i)));
+    chooseMode(held.slideMode[path] || 'preview');
+    const editor = make('div', 'slide-editor');
+    h.add(node, h.add(make('div', 'slide-heading'), heading, tools, history),
       pending ? h.callout('', h.add(make('p', ''), 'On the Outline tab its title is “' + pending
         + '”, not saved yet. It is drawn with its title as it is here until you save the '
         + 'outline.'), bar(h.capsule('Go to the Outline tab', 'quiet', toOutline,
         'desk-slide-outline ' + one.id))) : null,
-      picturesPart(run, one),
       one.busy && !own ? h.add(make('p', 'desk-working-note'), h.state('current',
         'Redrawing…')) : null,
-      one.note ? noteSaid(one.note) : null,
-      foundPart(run, one),
-      editing && one.unfit ? unfitPart(run, one) : null,
+      h.add(make('div', 'slide-stage'), picturesPart(run, one), editor),
+      editing ? saved : null, one.note ? noteSaid(one.note) : null,
+      foundPart(run, one), editing && one.unfit ? unfitPart(run, one) : null);
+    h.add(editor,
       own ? (editing ? objectBoxes(one) : objectWords(one))
         : editing && !locked ? wordBoxes(one)
           : wordsPart(one.lead ? words : { ...words, caveat: null, source: null }),
@@ -2143,10 +2173,9 @@
         : editing ? notesBox(one)
           : one.notes ? h.add(make('p', 'quiet'), make('strong', '', 'Speaker notes: '),
             one.notes) : null,
-      editing ? saved : null);
+      own || one.lead ? null : advancedPart(one, editing && !locked));
     if (!one.lead && can) h.add(node, ...noteBox(run, one));
-    return h.add(node, own || one.lead ? null : advancedPart(one, editing && !locked),
-      history ? bar(history) : null);
+    return node;
   }
 
   // Your own deck's speaker notes are kept as they are, said where the box would be, with the
@@ -2176,7 +2205,93 @@
       make('p', 'row-title', 'What was found on this slide'),
       audit.length ? auditPart(audit) : null,
       findings.length ? h.findingItems(findings) : null,
-      ...proposals.map(({ key, set, item }) => locatedFix(run, key, set, item, among)));
+      ...fixGroups(run, proposals, ({ key, set, item }) => locatedFix(run, key, set, item, among)));
+  }
+
+  // A set has one revision and one redraw price per slide. Keep choices local to that
+  // basis and submit one request only when the person explicitly asks for a redraw.
+  function fixGroups(run, proposals, individual) {
+    const groups = new Map();
+    for (const row of proposals) {
+      const { key, set, item } = row;
+      const group = key !== 'notes' && item.present && item.state === 'open'
+        && typeof item.number === 'number' && !('comment' in item)
+        ? JSON.stringify([key, set.job, item.number]) : row;
+      if (!groups.has(group)) groups.set(group, []);
+      groups.get(group).push(row);
+    }
+    return Array.from(groups.values(), rows => rows.length === 1 ? individual(rows[0])
+      : pendingFixes(run, rows));
+  }
+
+  function pendingFixes(run, rows) {
+    const path = h.view.path, { key, set, item } = rows[0];
+    const scope = JSON.stringify([path, key, item.number]);
+    const basis = JSON.stringify([run.desk.expected, run.desk.seen, set.job, rows.map(r => r.item.id)]);
+    if (held.picks.get(scope)?.basis !== basis) {
+      held.picks.set(scope, { basis, selected: new Set() });
+    }
+    const choices = held.picks.get(scope);
+    const { selected } = choices;
+    const box = make('fieldset', 'stack slide-fixes');
+    const inputs = [];
+    const count = make('p', 'quiet');
+    count.setAttribute('role', 'status');
+    box.append(make('legend', 'row-title', 'Slide ' + item.number +
+      (key === 'brand' ? ' · Brand fixes' : ' · Review fixes')));
+    const refresh = () => {
+      count.textContent = selected.size + ' of ' + rows.length + ' selected';
+      for (const [input, id] of inputs) input.checked = selected.has(id);
+      applyAll.disabled = skip.disabled = !selected.size || h.theirs(run) || Boolean(run.desk.working);
+      all.disabled = selected.size === rows.length;
+      clear.disabled = !selected.size;
+    };
+    // The same set can be visible on the slide and under Finishing.
+    box.syncChoices = refresh;
+    const sync = () => {
+      refresh();
+      for (const other of document.querySelectorAll('.slide-fixes')) {
+        if (other !== box && other.choices === choices) other.syncChoices();
+      }
+    };
+    box.choices = choices;
+    const all = h.capsule('Select all fixes', 'quiet', () => {
+      for (const row of rows) selected.add(row.item.id);
+      sync();
+    });
+    const clear = h.capsule('Clear selection', 'quiet', () => { selected.clear(); sync(); });
+    const submit = async (redraw, pressed) => {
+      if (!selected.size || h.view.busy || h.theirs(run) || run.desk.working) return;
+      const ids = rows.map(row => row.item.id).filter(id => selected.has(id));
+      const body = {path, set: set.job, ids};
+      if (redraw) body.seen = run.desk.seen;
+      const done = await act(redraw ? 'desk-apply' : 'desk-skip', body, pressed,
+        redraw ? 'Selected fixes queued for one section redraw.' : 'Skipped. Nothing changed.');
+      if (done && h.view.path === path) {
+        selected.clear();
+        sync();
+        if (held.picks.get(scope) === choices) held.picks.delete(scope);
+        h.byId('desk-slide-title')?.focus({preventScroll:true});
+      }
+    };
+    const applyAll = h.capsule('Apply and redraw once', '', () => submit(true, applyAll));
+    const skip = h.capsule('Skip selected', 'quiet', () => submit(false, skip));
+    box.append(count, bar(all, clear));
+    for (const {item: fix} of rows) {
+      const tick = make('input');
+      tick.type = 'checkbox';
+      tick.dataset.key = 'slide-fix ' + set.job + ' ' + fix.id;
+      tick.addEventListener('change', () => {
+        if (tick.checked) selected.add(fix.id); else selected.delete(fix.id);
+        sync();
+      });
+      inputs.push([tick, fix.id]);
+      box.append(h.add(make('label', 'check'), tick, h.add(make('span'),
+        make('strong', '', fix.note || fix.says), fix.fix ? ' — ' + fix.fix : '')));
+    }
+    refresh();
+    return h.add(box, make('p', 'quiet', 'Selection starts no work. Apply redraws this section once.'),
+      item.price ? make('p', 'quiet', item.price) : null, bar(applyAll, skip));
   }
 
   // What a proposal's buttons name it by, so no two buttons on the screen share a name:
@@ -2843,7 +2958,8 @@
           : 'The brand check found nothing on any slide.'));
     }
     const among = items.map((item) => ({ key, item }));
-    for (const item of items) out.push(proposalCard(run, key, set, item, among));
+    out.push(...fixGroups(run, items.map(item => ({ key, set, item })),
+      row => proposalCard(run, key, set, row.item, among)));
     return out;
   }
 

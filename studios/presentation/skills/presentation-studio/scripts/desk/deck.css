@@ -289,3 +289,38 @@
   max-width: 26ch;
   font-size: 0.85em;
 }
+
+/* The selected slide owns the work area. Fit the tools to its actual width. */
+.desk-bench, .deck-desk-slide, .slide-editor { min-width:0; }
+.deck-desk-slide { container-type:inline-size; padding:1rem; }
+.slide-heading { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; }
+.slide-heading > .card-title { margin:0 auto 0 0; }
+.slide-mode { margin:0; gap:.5rem; }
+.slide-stage { display:grid; min-width:0; align-items:start; gap:1rem; }
+.slide-stage > * { min-width:0; margin:0; }
+.slide-editor > * + * { margin-top:.65rem; }
+.slide-editor .input { max-width:100%; }
+.slide-mode, .slide-picker.input { display:none; }
+@container (min-width: 42rem) {
+  .slide-stage { grid-template-columns:minmax(0,1.4fr) minmax(18rem,1fr); }
+  .slide-stage > .deck-desk-pair { display:grid; grid-template-columns:minmax(0,1fr); gap:.65rem; }
+  .slide-stage .deck-desk-picture { min-width:0; width:100%; }
+  .slide-stage > .deck-desk-picture { position:sticky; top:6rem; }
+}
+@container (width < 42rem) {
+  .slide-heading .slide-mode { display:flex; }
+  .slide-mode .button { padding-inline:.65rem; }
+  [data-mode="preview"] > .slide-stage > .slide-editor,
+  [data-mode="text"] > .slide-stage > :not(.slide-editor) { display:none; }
+}
+@media (width < 1100px) {
+  .desk-navigator > .desk-nav-list { display:none; }
+  .desk-navigator .slide-moves { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:.5rem; }
+  .slide-picker.input { display:block; min-width:0; width:100%; }
+  .desk-navigator .slide-moves > .button { padding-inline:.65rem; }
+  .desk-navigator .slide-now { grid-column:1/-1; margin:0; }
+  .desk-bench { gap:.5rem; }
+}
+
+.slide-fixes { min-width:0; margin:0; border:1px solid var(--control-line); border-radius:.75rem; }
+.slide-fixes .check { overflow-wrap:anywhere; }
