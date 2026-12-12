@@ -87,8 +87,11 @@ def check(archive):
         if 'harness-slides' in distribution['companions']:
             slides = (skills / 'harness-slides').resolve()
             output = root / 'synthetic.pptx'
-            program = '''import PptxGenJS from './node_modules/pptxgenjs/dist/pptxgen.cjs.js';
-    import fontkit from './node_modules/fontkit/dist/main.cjs';
+            # Resolve the same public exports as Harness Slides, including ESM-only Fontkit.
+            program = '''import PptxGenJS from 'pptxgenjs';
+    import * as fontkit from 'fontkit';
+    import assert from 'node:assert/strict';
+    assert.equal(typeof fontkit.create, 'function');
     const p=new PptxGenJS();p.addSlide().addText('Offline bundle check',{x:1,y:1,w:5,h:1});
     await p.writeFile({fileName:process.argv[1]});'''
             run([str(node), '--input-type=module', '-e', program, str(output)], env, cwd=slides)
