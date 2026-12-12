@@ -144,9 +144,7 @@ class ReadyTests(SharedLibraryCase):
         self.assertEqual(
             (shown['document_library']['revision'], shown['document_library']['older']), (2, False)
         )
-        self.assertIn(
-            'Ready words, revised.', library.snapshot(rows[0]['id'], 2)['text']
-        )
+        self.assertIn('Ready words, revised.', library.snapshot(rows[0]['id'], 2)['text'])
 
     def test_other_stages_and_a_run_blog_keep_nothing(self):
         made = self.desk()
@@ -161,9 +159,7 @@ class ReadyTests(SharedLibraryCase):
         _, record = studio.item(self.root, 'articles', made['id'])
         (directory / 'DRAFT.md').write_text('\n  \n')
         self.assertIsNone(shared_library.keep_ready(self.root, directory, record))
-        self.assertEqual(
-            shared_library.keep_blog(self.root, record, ' ')['state'], 'failed'
-        )
+        self.assertEqual(shared_library.keep_blog(self.root, record, ' ')['state'], 'failed')
         self.assertEqual(self.shared(), [])
 
     def test_a_draft_that_is_not_text_is_said_and_the_decision_stands(self):
@@ -225,7 +221,12 @@ class ResearchTests(SharedLibraryCase):
 
         manifest = json.loads((directory / 'research' / 'output.json').read_text())
         manifest['artifacts'] = [
-            {**entry, 'sha256': hashlib.sha256((directory / 'research' / entry['file']).read_bytes()).hexdigest()}
+            {
+                **entry,
+                'sha256': hashlib.sha256(
+                    (directory / 'research' / entry['file']).read_bytes()
+                ).hexdigest(),
+            }
             for entry in manifest['artifacts']
         ]
         (directory / 'research' / 'output.json').write_text(json.dumps(manifest))
@@ -239,7 +240,9 @@ class ResearchTests(SharedLibraryCase):
         log = blog_activity.view(blog_activity.Running(self.root), blog_activity.blog(made['id']))
         self.assertEqual(log['jobs'][0]['label'], 'Research kept in the Document Library')
         lines = blog_activity.entry(self.root, blog_activity.blog(made['id']), log['jobs'][0]['id'])
-        self.assertIn('Research kept in the Document Library on this computer (revision 1)', json.dumps(lines))
+        self.assertIn(
+            'Research kept in the Document Library on this computer (revision 1)', json.dumps(lines)
+        )
 
     def test_a_blog_that_cannot_be_read_never_raises(self):
         made = self.desk()
@@ -254,7 +257,12 @@ class ResearchTests(SharedLibraryCase):
         _, record = studio.item(self.root, 'articles', made['id'])
         found = shared_library.keep_research(self.root, directory, made['id'])
         self.assertIn(found['state'], ('refused', 'failed'))
-        self.assertEqual(document_library.opened().catalog(kind='research')['items'] if document_library.opened() else [], [])
+        self.assertEqual(
+            document_library.opened().catalog(kind='research')['items']
+            if document_library.opened()
+            else [],
+            [],
+        )
 
 
 class TakeTests(SharedLibraryCase):

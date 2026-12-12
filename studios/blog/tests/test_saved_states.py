@@ -648,11 +648,17 @@ class InterruptedStepTests(SavedStateCase):
                 self.assertEqual(self.blog(found['id']), blog)
                 after = self.tree()
                 self.assertEqual(
-                    {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)},
+                    {
+                        key
+                        for key in before.keys() | after.keys()
+                        if before.get(key) != after.get(key)
+                    },
                     {marker},
                 )
                 # The saved record then classifies by what the blog holds.
-                self.assertEqual(desk_migration.classify(self.root, found['id'])['outcome'], 'migrates')
+                self.assertEqual(
+                    desk_migration.classify(self.root, found['id'])['outcome'], 'migrates'
+                )
 
     def test_a_working_marker_beside_a_run_record_that_cannot_be_read_is_settled(self):
         from studio_core import sync_guard
@@ -677,7 +683,11 @@ class InterruptedStepTests(SavedStateCase):
                 self.assertEqual(self.blog(found['id']), blog)
                 after = self.tree()
                 self.assertEqual(
-                    {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)},
+                    {
+                        key
+                        for key in before.keys() | after.keys()
+                        if before.get(key) != after.get(key)
+                    },
                     {marker},
                 )
 
@@ -695,7 +705,9 @@ class InterruptedStepTests(SavedStateCase):
         shown = manuscript_editor.read(self.root, ident)
         with studio.locked(self.root), patch.object(runner.Engine, 'control', return_value={}):
             manuscript_editor.dispatch(
-                self.root, 'check', {'id': ident, 'expected': shown['expected'], 'check': 'proofread'}
+                self.root,
+                'check',
+                {'id': ident, 'expected': shown['expected'], 'check': 'proofread'},
             )
         marker = self.root / '.blog-runs' / (ident + '.json')
         studio.write_json(marker, {'enabled': True, 'status': 'working'})

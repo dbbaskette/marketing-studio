@@ -124,6 +124,7 @@ class Outcome:
     seconds: float = 0.0
     events: Path | None = None  # where the raw event stream was saved
     account: bool = False       # a `limit` because the agent's account refused the job
+    incomplete: bool = False
 
 
 @dataclass(frozen=True)
@@ -276,14 +277,15 @@ class _Agent:
         seconds = round(time.monotonic() - started, 1)
         if stop is not None and stop.is_set():
             return Outcome(False, 'stopped', 'It was stopped before it finished.',
-                           reader.text, reader.cost, reader.tokens, seconds, events)
+                           reader.text, reader.cost, reader.tokens, seconds, events, incomplete=getattr(reader, "incomplete", False))
         if late:
             return Outcome(False, 'timeout', f'It did not finish in {job.limits.seconds} '
                            'seconds, so it was stopped.', reader.text, reader.cost,
-                           reader.tokens, seconds, events)
+                           reader.tokens, seconds, events, incomplete=getattr(reader, "incomplete", False))
         reason, detail = self.verdict(job, reader, code, tail(folder / 'stderr.txt'))
         return Outcome(reason is None, reason, detail, self.last(job, reader), reader.cost,
                        reader.tokens, seconds, events,
+                       incomplete=getattr(reader, "incomplete", False),
                        account=reason == 'limit'
                        and (getattr(reader, 'account', False)
                             or any(mark in detail.lower() for mark in LIMITED)))

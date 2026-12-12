@@ -287,27 +287,6 @@ def reported(tokens=None, dollars=None):
         jobs.append({'tokens': tokens, 'dollars': dollars})
 
 
-def usage(result):
-    """(tokens, dollars) from a Claude Code JSON result, None for what it does not say."""
-    if not isinstance(result, dict):
-        return None, None
-    counts, cost = result.get('usage'), result.get('total_cost_usd')
-    tokens = None
-    if isinstance(counts, dict):
-        parts = (
-            counts.get(name)
-            for name in (
-                'input_tokens',
-                'cache_read_input_tokens',
-                'cache_creation_input_tokens',
-                'output_tokens',
-            )
-        )
-        tokens = sum(part for part in parts if isinstance(part, int)) or None
-    dollars = cost if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None
-    return tokens, dollars
-
-
 SCHEMA = {
     'type': 'object',
     'additionalProperties': False,
@@ -605,7 +584,6 @@ def _generate(engine, payload, guidance, seconds, web, stop, model_selection, wa
                 raise cannot_start(engine) from error
             # No `seconds` is no time limit: the step runs until it ends or is stopped.
             deadline = None if seconds is None else time.monotonic() + seconds
-            spent = (None, None)  # What the CLI reported it used, where it says.
             try:
                 while process.poll() is None:
                     if stop is not None and stop.wait(0.1):
@@ -649,7 +627,6 @@ def _generate(engine, payload, guidance, seconds, web, stop, model_selection, wa
                         raise ValueError('The worker returned too much text.')
                     result = events.result()
                 if engine == 'claude':
-                    spent = usage(result)
                     if result.get('is_error'):
                         raise failed(
                             'The selected CLI could not finish this step. Check its sign-in and '
@@ -697,7 +674,16 @@ def _generate(engine, payload, guidance, seconds, web, stop, model_selection, wa
                     except (ProcessLookupError, PermissionError):
                         pass
                     process.wait()
-                reported(*spent)
+                events.follow(final=True)
+                reader = events.reader
+                # Older Claude CLIs return a single result without an event type.
+                if engine == 'claude' and not reader.ended and events.last:
+                    reader.feed({**events.last, 'type': 'result'})
+                if watched is not None:
+                    watched.lines.measure(reader)
+                known = reader.tokens and not getattr(reader, 'incomplete', False)
+                total = reader.tokens['input'] + reader.tokens['output'] if known else None
+                reported(total, reader.cost)
 
 
 # The event stream may hold every search result and message the assistant saw; its final

@@ -153,7 +153,9 @@ def _stop_desk_job(root, ident, runner):
     except (ValueError, OSError):
         pass  # Not a job the desk lists: cancelled below as Cancel would.
     job = tool_jobs.read(root, job_id)
-    job.update(status='cancelled', error=TAKEN_STOP, finished_at=job.get('finished_at') or studio.now())
+    job.update(
+        status='cancelled', error=TAKEN_STOP, finished_at=job.get('finished_at') or studio.now()
+    )
     tool_jobs.write(root, job)
     if runner.current == current:
         runner.stop.set()
@@ -893,9 +895,7 @@ def save_memory(root, data):
     return value
 
 
-DESK_WORKING = (
-    'Wait for the work under way on the desk to end, then publish this blog to the team.'
-)
+DESK_WORKING = 'Wait for the work under way on the desk to end, then publish this blog to the team.'
 DESK_UNPUBLISHED = (
     'Mark this blog as published on the desk first, then publish it to the team as a '
     'numbered revision.'

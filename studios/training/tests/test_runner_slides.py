@@ -180,7 +180,7 @@ class FindingTheRuntimeTests(unittest.TestCase):
     def test_the_real_command_needs_node(self):
         os.environ[slides.VARIABLE] = str(installed(self.home / 'runtime'))
         with mock.patch.object(slides.shutil, 'which', return_value=None):
-            with self.assertRaisesRegex(WorkspaceError, 'needs Node.js 20 or newer'):
+            with self.assertRaisesRegex(WorkspaceError, 'needs Node.js 22 or newer'):
                 slides.Slides()
         with mock.patch.object(slides.shutil, 'which', return_value='/usr/bin/node'), \
                 mock.patch.object(slides, 'run_command', says()):

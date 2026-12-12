@@ -33,6 +33,7 @@ help=0
 alternate_home=0
 selected_home="$HOME"
 bundled=0
+studios=()
 args=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -63,7 +64,8 @@ while [ "$#" -gt 0 ]; do
     --help|-h) help=1; inspect=1; args+=("$1") ;;
     --dry-run) inspect=1; args+=("$1") ;;
     check|rollback|uninstall) action="$1"; args+=("$1") ;;
-    install|--json|--studios|blog|presentation|training|infographic) args+=("$1") ;;
+    blog|presentation|training|infographic) studios+=("$1"); args+=("$1") ;;
+    install|--json|--studios) args+=("$1") ;;
     *) echo "Unknown setup argument: $1. Run bash install.sh --help." >&2; exit 2 ;;
   esac
   shift
@@ -94,6 +96,16 @@ find_python() {
   return 1
 }
 node_minimum=20
+if [ "${#studios[@]}" = 0 ]; then
+  for studio in blog presentation training infographic; do
+    if [ -f "$installer_dir/../studios/$studio/installer/install.py" ]; then studios+=("$studio"); fi
+  done
+fi
+case " ${studios[*]:-} " in
+  *' training '*|*' presentation '*|'  ') node_minimum=22 ;;
+  *' blog '*) ;;
+  *) companions=skip ;;
+esac
 node_ready() { command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1 && node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= Number(process.argv[1]) ? 0 : 1)' "$node_minimum" >/dev/null 2>&1; }
 confirm() {
   if [ "$noninteractive" = 1 ]; then return 0; fi
@@ -165,7 +177,10 @@ if [ "$prerequisites" != skip ]; then
   fi
   if [ "${#missing[@]}" -gt 0 ]; then
     printf 'Missing prerequisites: %s\n' "${missing[*]}" >&2
-    if [ "$prerequisites" = check ]; then exit 1; fi
+    if [ "$prerequisites" = check ]; then
+      case " ${missing[*]} " in *' node '*) echo "Install Node.js $node_minimum+ and npm, then rerun setup." >&2;; esac
+      exit 1
+    fi
     if [ "$prerequisites" = ask ]; then confirm 'Install these prerequisites using your system package manager?' || exit 1; fi
     brew_command="$(command -v brew || true)"
     if [ "$(uname -s)" = Darwin ] && [ -z "$brew_command" ]; then
@@ -195,7 +210,7 @@ if [ "$prerequisites" != skip ]; then
       elif command -v dnf >/dev/null 2>&1; then
         as_root dnf install -y "${packages[@]}" >&2
       else
-        echo 'No supported package manager found. Install Python 3.11+, Git, and Node.js 20+, then run setup again.' >&2; exit 1
+        echo "No supported package manager found. Install Python 3.11+, Git, and Node.js $node_minimum+, then run setup again." >&2; exit 1
       fi
     fi
     hash -r

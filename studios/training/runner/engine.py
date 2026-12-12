@@ -625,9 +625,7 @@ def attempts(record: dict, step: str | None = None) -> list[dict]:
 def spent(record: dict) -> tuple[float | None, int | None]:
     """What a training has cost so far, where its agent said: dollars and tokens."""
     tried = attempts(record)
-    dollars = [attempt['dollars'] for attempt in tried if attempt.get('dollars') is not None]
-    tokens = [attempt['tokens'] for attempt in tried if attempt.get('tokens') is not None]
-    return (round(sum(dollars), 4) if dollars else None, sum(tokens) if tokens else None)
+    return activity_log.totals(tried)
 
 
 def outside_words(record: dict) -> str | None:
@@ -1864,7 +1862,8 @@ class Engine(Reviewing):
                 if self._resting(record) or step.kind not in (*WORK, 'deck'):
                     with self.files:
                         activity_log.checkpoint(root / ACTIVITY,
-                            'stopped' if record.get('halt') or record.get('problem') else 'ready',
+                            'stopped' if record.get('halt') or record.get('problem') else
+                            'completed' if step.kind == 'done' else 'ready',
                             getattr(step.step, 'id', '') if step.step else '')
                     if record.get('halt_after') is not None and not self._resting(record):
                         self._wait_arrived(root)  # a review or a gate: the wait asked for
@@ -2037,14 +2036,15 @@ class Engine(Reviewing):
 
     def _tried(self, record: dict, step: str, started_at: str, seconds: float, outcome: str,
                error: str | None = None, dollars: float | None = None,
-               tokens: int | None = None) -> dict:
+               tokens: int | None = None, assistant: bool = False) -> dict:
         """Note one try at a step in a record. A try that worked clears the count of
         failures; one that failed adds to it."""
         model_profiles.complete(self, record, step, started_at)
         entry = record['steps'].setdefault(step, {'failed': 0, 'attempts': []})
         entry['attempts'].append({
             'started_at': started_at, 'ended_at': home.now(), 'seconds': round(seconds, 1),
-            'dollars': dollars, 'tokens': tokens, 'outcome': outcome, 'error': error})
+            'dollars': dollars, 'tokens': tokens, 'outcome': outcome, 'error': error,
+            **({'assistant': True} if assistant else {})})
         if outcome == 'kept':
             entry['failed'] = 0
             if drafts.on_desk(record):   # how long it took here, for the desk's estimate
@@ -2115,7 +2115,7 @@ class Engine(Reviewing):
         with self.files:
             record = self._load(root)
             self._make(root, record)
-            self._tried(record, step.id, home.now(), time.monotonic() - clock, 'kept')
+            self._tried(record, step.id, home.now(), time.monotonic() - clock, 'kept')['attempts'][-1]['runner'] = True
             self._store(root, record)
             self._commit(root, f'make the copies of {workspace.label(step.artifact)}')
 
@@ -2129,7 +2129,7 @@ class Engine(Reviewing):
             report = self.index.write(root, copies)
             says = pipeline.finished_says(report, self._survey(root, record, copies))
             workspace.checkpoint(root, stage='done', next_step=says)
-            self._tried(record, step.id, home.now(), time.monotonic() - clock, 'kept')
+            self._tried(record, step.id, home.now(), time.monotonic() - clock, 'kept')['attempts'][-1]['runner'] = True
             if drafts.on_desk(record) and record.get('driver'):
                 # Still changed on the desk, by whoever drove it here (`_elsewhere`).
                 record.setdefault('drafts', {})['finished_by'] = record['driver']
@@ -2360,7 +2360,7 @@ class Engine(Reviewing):
         """Note a step of the runner's own that worked, and commit. Call it holding
         `files`."""
         record = self._load(root)
-        self._tried(record, step.id, home.now(), time.monotonic() - clock, 'kept')
+        self._tried(record, step.id, home.now(), time.monotonic() - clock, 'kept')['attempts'][-1]['runner'] = True
         self._store(root, record)
         self._commit(root, what)
 
@@ -4237,8 +4237,9 @@ class Engine(Reviewing):
             outcome = replace(outcome, finished=False, reason='stopped')
         if not outcome.seconds:
             outcome = replace(outcome, seconds=round(time.monotonic() - clock, 1))
+        lines.measure(outcome)
         self._log_job(root, step, started_at, activity_log.ending(outcome), lines,
-                      outcome.detail)
+                      activity_log.stop_detail(outcome))
         if choice is not None:
             model_profiles.staged(self, choice, number, work.profile, started_at)
         handed = worker_tools.collect(folder)
@@ -4284,7 +4285,8 @@ class Engine(Reviewing):
     def _cost(outcome: agents.Outcome) -> dict:
         tokens = outcome.tokens or {}
         counted = (tokens.get('input') or 0) + (tokens.get('output') or 0)
-        return {'dollars': outcome.cost, 'tokens': counted if outcome.tokens else None}
+        return {'assistant': True, 'dollars': outcome.cost,
+                'tokens': counted if outcome.tokens and not outcome.incomplete else None}
 
     def _failed(self, root: Path, step: pipeline.Step, outcome: agents.Outcome,
                 started_at: str, detail: str) -> None:
@@ -4638,7 +4640,7 @@ class Engine(Reviewing):
             if record['research'].pop('source_update', None) and record['research'].get('again'):
                 record['research']['again']['left'] = list(workspace.findings_index(
                     workspace.research_record(root) or {}))
-            self._tried(record, step.id, home.now(), time.monotonic() - clock, 'kept')
+            self._tried(record, step.id, home.now(), time.monotonic() - clock, 'kept')['attempts'][-1]['runner'] = True
             self._store(root, record)
             workspace.checkpoint(root, stage='research', next_step='Research each question')
             self._commit(root, 'hand the approved questions to research')
@@ -4843,7 +4845,7 @@ class Engine(Reviewing):
                 if research_decision.current(root, record):
                     workspace.write_atomic(root / pipeline.REPORT, (root / 'research/report.md').read_bytes())
                     workspace.save(root, 'research', built=True)
-                    self._tried(record, step.id, home.now(), time.monotonic() - clock, 'kept')
+                    self._tried(record, step.id, home.now(), time.monotonic() - clock, 'kept')['attempts'][-1]['runner'] = True
                     self._store(root, record)
                     self._commit(root, 'keep the creator-approved research bundle')
                     return True
@@ -4861,7 +4863,7 @@ class Engine(Reviewing):
                                         check['said'] + (' ' + check['note'] if check['note'] else ''))
                 record['research']['digest'] = manifest['digest']
                 record['research']['reviewed_request'] = None  # save closed the covered request
-                self._tried(record, step.id, home.now(), time.monotonic() - clock, 'kept')
+                self._tried(record, step.id, home.now(), time.monotonic() - clock, 'kept')['attempts'][-1]['runner'] = True
                 self._store(root, record)
                 self._commit(root, 'keep the reviewed research bundle')
                 return True
@@ -4877,7 +4879,7 @@ class Engine(Reviewing):
                 return False
             pipeline.keep_report(root, found, reasons)
             (record.get('research') or {}).pop('again', None)
-            self._tried(record, step.id, home.now(), time.monotonic() - clock, 'kept')
+            self._tried(record, step.id, home.now(), time.monotonic() - clock, 'kept')['attempts'][-1]['runner'] = True
             self._store(root, record)
             self._commit(root, 'keep the research report')
 
@@ -7450,8 +7452,7 @@ class Engine(Reviewing):
         # job under the research step, with its round: the research row carries them all.
         for step in found.steps:
             tried = attempts(record, step.id)
-            dollars = [attempt['dollars'] for attempt in tried
-                       if attempt.get('dollars') is not None]
+            dollars, _ = activity_log.totals(tried)
             if step.id == failed:
                 status = 'failed'
             elif step.id in found.done:
@@ -7478,7 +7479,7 @@ class Engine(Reviewing):
                 'attempts': len(tried),
                 'seconds': round(sum(attempt.get('seconds') or 0 for attempt in tried), 1)
                 if tried else None,
-                'dollars': round(sum(dollars), 4) if dollars else None,
+                'dollars': dollars,
                 'error': self._error(record, found, step, status)})
         return listed
 
@@ -7961,7 +7962,7 @@ class Engine(Reviewing):
             problem = {'what': found.next.why, 'action': 'new' if fresh else None,
                        'label': 'New training' if fresh else None,
                        'kept': 'Everything in the training\'s folder is as it was.'}
-        dollars, tokens = spent(record)
+        usage = activity_log.spending(attempts(record))
         objections = workspace.review_file('research')
         drawing = self._drawing(found)
         level = self._level(drawing) if drawing else None
@@ -8004,7 +8005,7 @@ class Engine(Reviewing):
             'workers': workers,
             'research_progress': (record.get('research_execution') or {}).get('progress'),
             'timing': timing,
-            'spent': {'dollars': dollars, 'tokens': tokens},
+            'spent': usage,
             'ahead': self._still_to_come(record, found),
             'note': self._note_view(record),
             'question': ({'id': asked['id'], 'text': asked['text'], 'from': asked['from']}
@@ -8263,10 +8264,10 @@ class Engine(Reviewing):
                      'driver': found.get('driver'),
                      **({'execution': found['execution']} if found.get('execution') else {})}
             if found.get('mine'):
-                dollars, tokens = spent(record)
+                usage = activity_log.spending(attempts(record))
                 runs.append({**shown, 'needs': bool(found.get('needs')),
                              'queue': self._queue(self._run(root)),
-                             'spent': {'dollars': dollars, 'tokens': tokens},
+                             'spent': usage,
                              'notice': found.get('notice')})
             elif shown['driver'] is not None:
                 elsewhere.append({**shown, 'last_shared': found.get('last_shared'),

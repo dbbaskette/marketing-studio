@@ -113,7 +113,7 @@ bash install.sh --studios presentation training --target claude
 bash install.sh --prerequisites skip --companions skip --yes
 ```
 
-Source setup requires Python 3.11+, Git, Node 20+ for companions, and npm for preparing
+Source setup requires Python 3.11+, Git, Node 22+ for Harness Slides (Node 20+ for Harness Research alone), and npm for preparing
 slide dependencies. Missing assistant CLIs are left alone by default. Explicitly use
 `--assistants ask` or `--assistants install` to request npm-based assistant provisioning
 from a source installer. Installing Claude Code through that route needs Node 22+.
@@ -128,7 +128,7 @@ it does not opt into assistant provisioning.
 
 ## Build downloads
 
-Release preparation is a developer operation. It requires Python 3.11+, Git, Node 20+
+Release preparation is a developer operation. It requires Python 3.11+, Git, Node 22+
 and npm. It uses a disposable HOME, ignores user npm configuration, verifies every
 runtime archive and checks each companion it fetches, installs only production npm
 dependencies with lifecycle scripts disabled, and includes dependency license notices.

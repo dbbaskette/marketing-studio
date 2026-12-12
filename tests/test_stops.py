@@ -50,12 +50,12 @@ class StopWordsTests(unittest.TestCase):
             'Drawn again: the handoff; this computer has no record of what it cost.'))
 
     def test_no_reported_cost_is_never_said_as_nothing_spent(self):
-        # A cost nobody reported, or one that rounds to nothing, is never "$0.00".
-        self.assertEqual(stops.cost(60, 0), '1 minute; the assistant reported no cost')
+        # Only an explicit zero is shown as zero.
+        self.assertEqual(stops.cost(60, 0), '1 minute with a reported cost of $0.00')
         self.assertEqual(stops.cost(60, 0.003), '1 minute and less than $0.01')
         self.assertEqual(stops.redone('the outline', 3, 600, 0), (
             'Drawn again: the outline and every step after it, 3 steps. Last time they took '
-            '10 minutes; the assistant reported no cost.'))
+            '10 minutes with a reported cost of $0.00.'))
         # What a change writes again may be what is written from a file, not every later step.
         self.assertEqual(stops.redone('the blueprint', 4, None, None,
                                       after='what is written from it'), (

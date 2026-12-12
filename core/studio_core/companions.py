@@ -48,14 +48,18 @@ def ask(command: tuple, cwd: Path | None = None, timeout: int = 20) -> tuple[int
     return done.returncode, (done.stdout or done.stderr).strip()
 
 
+def node_minimum(names):
+    return 22 if 'harness-slides' in names else 20 if 'harness-research' in names else 0
+
+
 def node_version() -> str | None:
     found = ask(('node', '--version'))
     return found[1] if found and found[0] == 0 else None
 
 
-def node_is_enough(node: str | None) -> bool:
+def node_is_enough(node: str | None, minimum=NODE_NEEDED) -> bool:
     digits = (node or '').lstrip('v').split('.')[0]
-    return digits.isdigit() and int(digits) >= NODE_NEEDED
+    return digits.isdigit() and int(digits) >= minimum
 
 
 def read_pins(path: Path) -> dict:
@@ -384,9 +388,10 @@ def bring_companions(home: Path, root: Path, harnesses: list[str], pins: dict, a
             if head is not None and head != installed_commit(state, name):
                 moved = head
         if short or moved:
-            if not node_is_enough(node_version()):
+            minimum = node_minimum([name])
+            if not node_is_enough(node_version(), minimum):
                 outcome.update({'state': 'failed', 'detail': f'its installer needs Node '
-                                f'{NODE_NEEDED} or newer.'})
+                                f'{minimum} or newer.'})
             elif not agree(name, pin, found):
                 outcome['state'] = 'waiting'
                 if declined:
@@ -409,7 +414,7 @@ def bring_companions(home: Path, root: Path, harnesses: list[str], pins: dict, a
         outcomes[name] = outcome
     return outcomes
 
-SHARED = ('minimum_version', 'main_commit', 'read_pins', 'as_tuple', 'version_key', 'stub_text', 'tree_digest', 'git', 'fetch_revision', '_checked', 'fetch_main', 'fetch_companion', 'companion_found', 'wanting', 'companion_command', 'run_companion', 'installed_commit', 'bring_companions')
+SHARED = ('node_minimum', 'minimum_version', 'main_commit', 'read_pins', 'as_tuple', 'version_key', 'stub_text', 'tree_digest', 'git', 'fetch_revision', '_checked', 'fetch_main', 'fetch_companion', 'companion_found', 'wanting', 'companion_command', 'run_companion', 'installed_commit', 'bring_companions')
 
 
 def bind(namespace):

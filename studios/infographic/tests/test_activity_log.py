@@ -37,8 +37,8 @@ class AuthorLinesTests(Isolated):
     def test_each_assistant_says_what_it_does_in_plain_lines(self):
         for agent, events, expected in (
                 ('claude', CLAUDE, ['Started on synthetic-model',
-                                    'Searching the web: synthetic capacity statistics']),
-                ('codex', CODEX, ['Started', 'Thinking', 'Searching the web: synthetic counts'])):
+                                    'Searching the web']),
+                ('codex', CODEX, ['Started', 'Thinking', 'Searching the web'])):
             lines = activity_log.Lines()
             with watching(lines.append):
                 self.assertEqual(Author({'agent': agent}, run=answered(events))._call(TASK),
@@ -48,7 +48,9 @@ class AuthorLinesTests(Isolated):
         lines = activity_log.Lines()
         Author({'agent': 'codex'}, run=answered(CODEX)).research(
             'investigate', {'q': 1}, 'Guide.', activity=lines.append)
-        self.assertEqual(lines.items()[-1]['text'], 'Searching the web: synthetic counts')
+        self.assertEqual(lines.items()[-1]['text'], 'Searching the web')
+        self.assertEqual(len(lines.usage), 1)
+        self.assertIsNone(lines.usage[0]['input'])
 
     def test_lines_arrive_while_the_assistant_is_still_running(self):
         folder = self.temp / 'worker'
@@ -93,10 +95,10 @@ class ActivityEntryTests(Isolated):
     def test_a_running_operation_shows_its_latest_line_and_is_logged_when_it_ends(self):
         with self.activity.track('p1', 'suggest') as report:
             report.said('Started')
-            report.said('Searching the web: synthetic counts')
+            report.said('Searching the web')
             worker = self.activity.snapshot('p1')['worker']
             self.assertEqual(worker['label'], 'Finding the story')
-            self.assertEqual(worker['now']['text'], 'Searching the web: synthetic counts')
+            self.assertEqual(worker['now']['text'], 'Searching the web')
             self.assertEqual(worker['count'], 2)
             self.assertNotIn('lines', worker, 'a poll stays small')
             (ident, job), = self.activity.running('p1')
@@ -108,7 +110,7 @@ class ActivityEntryTests(Isolated):
         self.assertEqual((ident, entry['label'], entry['step'], entry['outcome']),
                          ('p1', 'Finding the story', 'suggest', 'finished'))
         self.assertEqual([line['text'] for line in entry['lines']],
-                         ['Started', 'Searching the web: synthetic counts'])
+                         ['Started', 'Searching the web'])
 
     def test_every_ending_is_logged_as_such(self):
         for failure, ended in ((AssistantFailure('timeout'), 'timeout'),

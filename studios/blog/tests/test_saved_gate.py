@@ -14,6 +14,7 @@ import isolation  # noqa: F401  (first: keeps every test off this computer's own
 import argparse
 import base64
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from functools import partial
 import inspect
 import io
 import json
@@ -193,7 +194,13 @@ def body(key, ident, ctx):
         'library-preview': {'collection': ident},
         'library-selection': {'action': 'blog', 'ids': [ident]},
         'library-voices': {'ids': [ident]},
-        'memory': {'kind': 'note', 'title': 'x', 'body': 'y', 'scope': 'article', 'scope_key': ident},
+        'memory': {
+            'kind': 'note',
+            'title': 'x',
+            'body': 'y',
+            'scope': 'article',
+            'scope_key': ident,
+        },
         'published-find-text': {'operation': operation, 'published': ident},
         'published-find-text-stop': {'operation': ident},
         'published-preview': {'item': ident, 'location': 'local'},
@@ -375,7 +382,9 @@ class DecisionTests(WalkCase):
         shown = self.load_all()
         for name, (_, outcome) in STATES.items():
             with self.subTest(state=name):
-                self.assertEqual(desk_migration.classify(self.root, shown[name])['outcome'], outcome)
+                self.assertEqual(
+                    desk_migration.classify(self.root, shown[name])['outcome'], outcome
+                )
         self.assertEqual(saved_gate.SAVED_FLOW, runner.SAVED_FLOW)
         self.assertEqual(saved_gate.state(self.root, shown['finished']), 'finished')
         for name in ('opens-on-desk', 'nothing-made', 'unreadable'):
@@ -409,7 +418,9 @@ class PageWalkTests(WalkCase):
                         # Refused in plain words, and nothing outside the runner's records changed.
                         self.assertIsInstance(outcome, saved_gate.Refused, key)
                         self.assertEqual(str(outcome), expected)
-                        self.assertEqual(management.failure(outcome, True), (400, {'error': expected}))
+                        self.assertEqual(
+                            management.failure(outcome, True), (400, {'error': expected})
+                        )
                         self.assertEqual(self.outside_runner(), before, key)
                     elif decision == saved_gate.READS:
                         # It reads, or makes new work: no saved blog changed.
@@ -477,8 +488,11 @@ class DefectTests(WalkCase):
             ):
                 with self.subTest(state=name, action=action):
                     said = self.unchanged(
-                        lambda: management.dispatch(
-                            self.root, action, {'id': ident, 'expected': editor, **extra}
+                        partial(
+                            management.dispatch,
+                            self.root,
+                            action,
+                            {'id': ident, 'expected': editor, **extra},
                         )
                     )
                     self.assertEqual(said, saved_gate.SAVED_FLOW)
@@ -490,7 +504,9 @@ class DefectTests(WalkCase):
                 ('note', '--kind', 'decision', '--text', 'A note.'),
             ):
                 with self.subTest(state=name, command=words[0]):
-                    self.unchanged(lambda: self.command('article', words[0], '--id', ident, *words[1:]))
+                    self.unchanged(
+                        partial(self.command, 'article', words[0], '--id', ident, *words[1:])
+                    )
         # A finished one is edited as before.
         ident = shown['finished']
         self.command('article', 'rename', '--id', ident, '--title', 'Renamed')
@@ -498,7 +514,11 @@ class DefectTests(WalkCase):
         management.dispatch(
             self.root,
             'editor-save',
-            {'id': ident, 'expected': editor['expected'], 'content': editor['content'] + '\nMore.\n'},
+            {
+                'id': ident,
+                'expected': editor['expected'],
+                'content': editor['content'] + '\nMore.\n',
+            },
         )
 
     def command(self, *words):
@@ -514,14 +534,19 @@ class DefectTests(WalkCase):
             for values in ({'owner': 'Probe'}, {'stage': 'published', 'confirm_stage': True}):
                 with self.subTest(state=name, values=values):
                     self.unchanged(
-                        lambda: management.dispatch(
-                            self.root, 'schedule', {'id': ident, 'expected': record, **values}
+                        partial(
+                            management.dispatch,
+                            self.root,
+                            'schedule',
+                            {'id': ident, 'expected': record, **values},
                         )
                     )
         ident = shown['finished']
         directory = studio.inside(self.root, 'articles', ident)
         record = studio.digest(studio.record_bytes(directory, 'articles'))
-        management.dispatch(self.root, 'schedule', {'id': ident, 'expected': record, 'owner': 'Probe'})
+        management.dispatch(
+            self.root, 'schedule', {'id': ident, 'expected': record, 'owner': 'Probe'}
+        )
 
     def test_pause_and_stop_act_only_on_a_step_running_here(self):
         shown = self.load_all()
@@ -537,8 +562,11 @@ class DefectTests(WalkCase):
                     local = self.root / '.blog-runs' / (ident + '.json')
                     kept = local.read_bytes() if local.exists() else None
                     said = self.unchanged(
-                        lambda: management.dispatch(
-                            self.root, action, {'id': ident, 'expected': expected}
+                        partial(
+                            management.dispatch,
+                            self.root,
+                            action,
+                            {'id': ident, 'expected': expected},
                         )
                     )
                     self.assertEqual(said, saved_gate.NOT_RUNNING)
@@ -688,9 +716,7 @@ class DefectTests(WalkCase):
         self.ready_task(shown['opens-on-desk'])
         self.assertTrue(saved_gate.waits_on_ready_task(self.root, shown['opens-on-desk']))
         self.assertEqual(
-            saved_gate.refusal(
-                self.root, saved_gate.WAITING, shown['opens-on-desk'], 'unfinished'
-            ),
+            saved_gate.refusal(self.root, saved_gate.WAITING, shown['opens-on-desk'], 'unfinished'),
             None,
         )
 
@@ -763,7 +789,9 @@ class TeamDefectTests(TeamCase):
     def act(self, ident, action):
         found = runner.survey(self.root, ident)
         return management.dispatch(
-            self.root, 'team-' + action, {'id': ident, 'expected': found['expected'], 'confirmed': True}
+            self.root,
+            'team-' + action,
+            {'id': ident, 'expected': found['expected'], 'confirmed': True},
         )
 
     def refused(self, ident, action, words):

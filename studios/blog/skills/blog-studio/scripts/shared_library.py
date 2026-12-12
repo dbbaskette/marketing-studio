@@ -334,9 +334,10 @@ def kept(ident, text=None):
         return None
     if not found or found.get('hidden') or not found.get('whole', True):
         return None
-    older = isinstance(text, str) and found.get('markdown') != hashlib.sha256(
-        text.encode('utf-8')
-    ).hexdigest()
+    older = (
+        isinstance(text, str)
+        and found.get('markdown') != hashlib.sha256(text.encode('utf-8')).hexdigest()
+    )
     return {
         'id': found['id'],
         'revision': found['revision'],

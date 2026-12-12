@@ -65,7 +65,11 @@ class ActivityLogTests(StudioCase):
         for line in written.splitlines():
             item = json.loads(line)
             if 'checkpoint' in item:
-                self.assertEqual(set(item), {'checkpoint', 'unit', 'at'})
+                fields = {'checkpoint', 'unit', 'at'}
+                if item['checkpoint'] == 'local-work':
+                    self.assertGreaterEqual(item['seconds'], 0)
+                    fields.add('seconds')
+                self.assertEqual(set(item), fields)
                 continue
             for one in item['lines']:
                 self.assertFalse(one['text'].startswith(('{', '[')))
@@ -91,7 +95,8 @@ class ActivityLogTests(StudioCase):
     def test_a_failed_job_is_logged_as_failed_with_why(self):
         job = self.ending_of(fails('It stopped without finishing: the model gave up.'))
         self.assertEqual((job['outcome'], job['words']), ('failed', 'Failed'))
-        self.assertIn('the model gave up', job['detail'])
+        self.assertNotIn('the model gave up', job['detail'])
+        self.assertIn('could not finish', job['detail'])
 
     def test_a_job_out_of_time_is_logged_as_out_of_time(self):
         job = self.ending_of(fails('It did not finish in 600 seconds, so it was stopped.',

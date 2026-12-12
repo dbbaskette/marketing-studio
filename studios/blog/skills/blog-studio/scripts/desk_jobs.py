@@ -834,7 +834,9 @@ def draft_job(root, ident, seen, start=False):
     """Write the whole draft from the outline: the opening and every section."""
     draft = desk.read(root, ident)
     if not draft['sections']:
-        raise ValueError('Make the outline first: add its sections under Outline in the parts list.')
+        raise ValueError(
+            'Make the outline first: add its sections under Outline in the parts list.'
+        )
     extra, shared = _context(root, draft, length=True)
     research, said = _research_extra(root, ident)
     payload = {

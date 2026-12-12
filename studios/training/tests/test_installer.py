@@ -1044,7 +1044,7 @@ class CompanionTests(InstallerCase):
         result = self.run_installer('install', '--yes', '--companions', 'install')
         self.assertEqual(result['companions']['harness-slides']['state'], 'failed')
         self.assertEqual(self.fetched('harness-slides'), [])
-        self.assertTrue(any('Node 20 or newer is needed by the companion skills; found '
+        self.assertTrue(any('Node 22 or newer is needed by the companion skills; found '
                             'v18.19.0' in note for note in result['notes']))
 
     @unittest.skipUnless(NODE, 'a companion installs itself with Node')
@@ -1145,7 +1145,7 @@ class NeedsTests(InstallerCase):
         for said in ('git was not found. The runner keeps every training in a git repository. '
                      'Install it from https://git-scm.com',
                      'No assistant was found. Install Claude Code or Codex and sign in',
-                     'Node 20 or newer is needed by the companion skills; none was found. Get '
+                     'Node 22 or newer is needed by the companion skills; none was found. Get '
                      'it from https://nodejs.org',
                      'harness-research 0.8.0 was not installed',
                      'harness-slides 0.13.1 was not installed',

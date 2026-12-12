@@ -16,6 +16,9 @@ ended. No studio state, no process, no network: a reader is fed one decoded even
 """
 from __future__ import annotations
 
+import re
+import math
+
 SERVER = 'runner'           # the name the worker tools are served under
 CLAUDE_SEARCH = 'WebSearch'
 
@@ -48,34 +51,36 @@ def clip(text, length: int = 140) -> str:
 def describe(tool: str, given: dict) -> str:
     """One plain line for a call to a worker tool or to the agent's web search."""
     given = given if isinstance(given, dict) else {}
+    # Never echo free-form tool arguments in the activity stream.
+    source = str(given.get('source_id', ''))
+    source = source if re.fullmatch(r'[Ss][0-9]{1,8}', source) else ''
+    number = given.get('number')
     lines = {
         'list_inputs': 'Looking at what it was given',
-        'read_input': f"Reading {given.get('name', 'an input')}",
-        'submit_artifact': f"Handing back {given.get('name', 'a draft')}",
+        'read_input': 'Reading an input',
+        'submit_artifact': 'Handing back a draft',
         'submit_review': 'Writing its own notes on the draft',
-        'save_source': f"Saving a source: {given.get('url', '')}",
-        'read_source': (f"Reading the original of saved source {given.get('source_id', '')}"
-                        if flag(given.get('original')) else
-                        f"Reading saved source {given.get('source_id', '')}"),
-        'search_source': (f"Searching {given.get('source_id', 'a source')} for "
-                          f"\"{given.get('query', '')}\""),
-        'submit_finding': f"Handing back the finding for {given.get('item', 'its question')}",
+        'save_source': 'Saving a source',
+        'read_source': ('Reading the original of saved source ' if flag(given.get('original'))
+                        else 'Reading saved source ') + source,
+        'search_source': 'Searching saved source ' + source,
+        'submit_finding': 'Handing back a finding',
         'ask_person': 'Asking a question',
         'check_outline': 'Checking what the slides say',
         'submit_outline': 'Handing in what the slides say',
         'check_section': 'Checking that its slides can be drawn',
         'preview_section': 'Rendering its slides to look at them',
-        'search_icons': f"Searching the icons for \"{given.get('words', '')}\"",
+        'search_icons': 'Searching the icons',
         'submit_section': 'Handing in its slides',
-        'look_at_slide': f"Looking at slide {given.get('number', '')}",
+        'look_at_slide': f'Looking at slide {number}' if type(number) is int else 'Looking at a slide',
         'submit_assessment': 'Handing in what it found on the slides',
         'submit_judgements': 'Handing in its judgement of every slide',
         'submit_coverage': 'Saying which slides address each objective',
-        'web_search': f"Searching the web: {given.get('query', '')}",
+        'web_search': 'Searching the web',
         # Claude Code's own tool for an answer in a required shape (--json-schema).
         'StructuredOutput': 'Handing back its answer',
     }
-    return clip(lines.get(tool, f'Using {tool}')).rstrip(': ')
+    return clip(lines.get(tool, 'Using a tool')).rstrip(': ')
 
 
 HANDED = {'submit_artifact': 'draft', 'submit_finding': 'finding', 'submit_outline': 'outline',
@@ -91,7 +96,7 @@ def settled(tool: str | None, refused: bool) -> str | None:
                 else f'The {thing} was accepted')
     if tool == 'save_source' and refused:
         return 'That source could not be saved'
-    return f'{tool} was refused' if refused and tool else None
+    return 'A tool was refused' if refused and tool else None
 
 
 def classify(said: str) -> str:
@@ -100,6 +105,29 @@ def classify(said: str) -> str:
     if any(mark in low for mark in UNREACHABLE):
         return 'unavailable'
     return 'limit' if any(mark in low for mark in LIMITED) else 'failed'
+
+
+def counts(usage, *, claude=False):
+    """Normalize reported input (including cache), cached subset, and output."""
+    if not isinstance(usage, dict):
+        return None
+    incoming = usage.get('input_tokens')
+    outgoing = usage.get('output_tokens')
+    cached = usage.get('cache_read_input_tokens' if claude else 'cached_input_tokens', 0)
+    created = usage.get('cache_creation_input_tokens', 0) if claude else 0
+    if any(type(n) is not int or n < 0 for n in (incoming, outgoing, cached, created)):
+        return None
+    if claude:
+        incoming += cached + created
+    if cached > incoming:
+        return None
+    return {'input': incoming, 'cached': cached, 'output': outgoing}
+
+
+def dollars(value):
+    if type(value) in (int, float) and 0 <= value < math.inf:
+        return float(value)
+    return None
 
 
 class ClaudeEvents:
@@ -122,7 +150,7 @@ class ClaudeEvents:
         elif kind == 'rate_limit_event':
             status = str((event.get('rate_limit_info') or {}).get('status', 'allowed'))
             if not status.startswith('allowed'):
-                lines.append(f'The account\'s usage limit: {status}')
+                lines.append("The account's usage limit was reached")
         elif kind == 'result':
             self._result(event)
         return [line for line in lines if line]
@@ -131,11 +159,11 @@ class ClaudeEvents:
         subtype = event.get('subtype')
         if subtype == 'init':
             model = event.get('model')
-            return ['Started' + (f' on {model}' if model else '')]
+            return ['Started' + (f' on {model}' if isinstance(model, str) and re.fullmatch(r'[A-Za-z0-9._-]{1,64}', model) else '')]
         if subtype == 'thinking_tokens':
             return ['Thinking']
         if subtype == 'permission_denied':
-            return [f"Was refused the use of {event.get('tool_name', 'a tool')}"]
+            return ['A tool was refused']
         return []
 
     def _block(self, block: dict) -> list[str]:
@@ -154,13 +182,8 @@ class ClaudeEvents:
         self.ended = True
         self.text = event.get('result') if isinstance(event.get('result'), str) else ''
         cost, usage = event.get('total_cost_usd'), event.get('usage')
-        self.cost = float(cost) if isinstance(cost, (int, float)) else None
-        if isinstance(usage, dict):
-            cached = usage.get('cache_read_input_tokens') or 0
-            self.tokens = {
-                'input': ((usage.get('input_tokens') or 0) + cached
-                          + (usage.get('cache_creation_input_tokens') or 0)),
-                'cached': cached, 'output': usage.get('output_tokens') or 0}
+        self.cost = dollars(cost)
+        self.tokens = counts(usage, claude=True)
         subtype, status = str(event.get('subtype')), event.get('api_error_status')
         if subtype == 'success' and not event.get('is_error'):
             return
@@ -181,6 +204,7 @@ class CodexEvents:
     def __init__(self):
         self.text, self.cost, self.tokens = '', None, None
         self.turns, self.failure, self.said = 0, None, ''
+        self.incomplete = False
 
     def feed(self, event: dict) -> list[str]:
         kind, item = event.get('type'), event.get('item')
@@ -199,7 +223,7 @@ class CodexEvents:
         elif kind == 'error':
             self.said = clip(event.get('message', ''), 300)
             return ['Reconnecting' if self.said.startswith('Reconnecting')
-                    else f'Codex said: {clip(self.said)}']
+                    else 'Codex reported a problem']
         return []
 
     def _item(self, item: dict) -> list:
@@ -216,15 +240,16 @@ class CodexEvents:
             return ['Ran a command, which a worker should not be able to do']
         elif kind == 'error':
             self.said = clip(item.get('message', ''), 300)
-            return [f'Codex said: {clip(self.said)}']
+            return ['Codex reported a problem']
         return []
 
     def _usage(self, usage) -> None:
         self.turns += 1
-        if not isinstance(usage, dict):
+        reported = counts(usage)
+        if reported is None:
+            self.incomplete = True
             return
         tokens = self.tokens or {'input': 0, 'cached': 0, 'output': 0}
-        for ours, theirs in (('input', 'input_tokens'), ('cached', 'cached_input_tokens'),
-                             ('output', 'output_tokens')):
-            tokens[ours] += usage.get(theirs) or 0
+        for key, amount in reported.items():
+            tokens[key] += amount
         self.tokens = tokens

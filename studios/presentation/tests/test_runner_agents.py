@@ -70,10 +70,10 @@ CLAUDE_STREAM = [
      'usage': {'input_tokens': 10, 'cache_creation_input_tokens': 31625,
                'cache_read_input_tokens': 90806, 'output_tokens': 2423}},
 ]
-CLAUDE_LINES = ['Started on claude-test-1', 'Thinking', f'Searching the web: {SEARCH}',
-                f'Saving a source: {PAGE}', 'Handing back the finding for instance-min',
+CLAUDE_LINES = ['Started on claude-test-1', 'Thinking', 'Searching the web',
+                'Saving a source', 'Handing back a finding',
                 'The finding was sent back with problems to fix',
-                'Handing back the finding for instance-min', 'The finding was accepted']
+                'Handing back a finding', 'The finding was accepted']
 CODEX_STREAM = [
     {'type': 'thread.started', 'thread_id': 'thread-1'},
     {'type': 'turn.started'},
@@ -94,10 +94,10 @@ CODEX_STREAM = [
     {'type': 'turn.completed', 'usage': {'input_tokens': 189411, 'cached_input_tokens': 151552,
                                          'output_tokens': 932, 'reasoning_output_tokens': 0}},
 ]
-CODEX_LINES = ['Started', f'Searching the web: {SEARCH}', f'Saving a source: {PAGE}',
-               'Handing back the finding for instance-min',
+CODEX_LINES = ['Started', 'Searching the web', 'Saving a source',
+               'Handing back a finding',
                'The finding was sent back with problems to fix',
-               'Handing back the finding for instance-min', 'The finding was accepted']
+               'Handing back a finding', 'The finding was accepted']
 RECORDS = """pwd > "$FAKE_OUT/cwd"
 printf '%s\\n' "$@" > "$FAKE_OUT/args"
 echo "$TMPDIR" > "$FAKE_OUT/tmpdir"
@@ -345,17 +345,16 @@ class ClaudeEventTests(unittest.TestCase):
             use('9', 'mcp__runner__ask_person', {'question': 'Which product?'}),
             use('10', 'mcp__other__thing', {}), result('10', refused=True))[1]
         self.assertEqual(said, [
-            'Looking at what it was given', 'Reading intake', 'Handing back plan',
-            'The draft was sent back with problems to fix', 'Handing back x',
+            'Looking at what it was given', 'Reading an input', 'Handing back a draft',
+            'The draft was sent back with problems to fix', 'Handing back a draft',
             'The draft was accepted', 'Writing its own notes on the draft',
-            'Reading saved source s2', 'Searching s2 for "batch"', f'Saving a source: {PAGE}',
-            'That source could not be saved', 'Asking a question', 'Using mcp__other__thing',
-            'mcp__other__thing was refused'])
+            'Reading saved source s2', 'Searching saved source s2', 'Saving a source',
+            'That source could not be saved', 'Asking a question', 'Using a tool',
+            'A tool was refused'])
 
-    def test_a_long_line_is_cut_short(self):
+    def test_a_search_query_is_omitted(self):
         said = self.read(use('1', 'WebSearch', {'query': 'rolling restart ' * 40}))[1][0]
-        self.assertEqual(len(said), 140)
-        self.assertTrue(said.endswith('…'))
+        self.assertEqual(said, 'Searching the web')
 
     def test_a_refused_built_in_tool_and_a_usage_limit_are_said(self):
         said = self.read(
@@ -364,8 +363,8 @@ class ClaudeEventTests(unittest.TestCase):
             {'type': 'rate_limit_event', 'rate_limit_info': {'status': 'allowed_warning'}},
             {'type': 'user', 'message': {'role': 'user', 'content': 'plain text'}},
             {'type': 'something_new', 'detail': 1})[1]
-        self.assertEqual(said, ['Was refused the use of Bash',
-                                "The account's usage limit: rejected"])
+        self.assertEqual(said, ['A tool was refused',
+                                "The account's usage limit was reached"])
 
     def ending(self, **fields):
         return self.read({'type': 'result', 'is_error': True, 'result': '', **fields})[0]
@@ -417,8 +416,8 @@ class CodexEventTests(unittest.TestCase):
             {'type': 'error', 'message': 'workspace routing discovery failed'},
             {'type': 'turn.failed', 'error': {'message': 'workspace routing discovery failed'}})
         self.assertEqual(said, ['Started', 'Reconnecting',
-                                'Codex said: Falling back from WebSockets to HTTPS.',
-                                'Codex said: workspace routing discovery failed'])
+                                'Codex reported a problem',
+                                'Codex reported a problem'])
         self.assertEqual((reader.turns, reader.failure),
                          (0, 'workspace routing discovery failed'))
         self.assertEqual(agents.classify(reader.failure), 'unavailable')
@@ -432,7 +431,7 @@ class CodexEventTests(unittest.TestCase):
             {'type': 'item.completed', 'item': {'type': 'file_change'}},
             {'type': 'item.completed', 'item': None}, {'type': 'something.new'})[1]
         self.assertEqual(said, ['Thinking', 'Ran a command, which a worker should not be able '
-                                'to do', 'Using list_mcp_resources'])
+                                'to do', 'Using a tool'])
 
     def test_usage_adds_up_over_turns(self):
         usage = {'input_tokens': 100, 'cached_input_tokens': 40, 'output_tokens': 7}
@@ -739,9 +738,9 @@ class ScriptedTests(JobCase):
         outcome = Scripted(script).run(job, said.append)
         self.assertEqual((outcome.finished, outcome.reason, outcome.events), (True, None, None))
         self.assertEqual(outcome.text, 'False then True, for a job called Task.')
-        self.assertEqual(said, ['Reading example', 'Handing back plan',
+        self.assertEqual(said, ['Reading an input', 'Handing back a draft',
                                 'The draft was sent back with problems to fix',
-                                'Handing back plan', 'The draft was accepted',
+                                'Handing back a draft', 'The draft was accepted',
                                 'Writing its own notes on the draft'])
         found = worker_tools.collect(self.job)
         self.assertEqual(json.loads(found['artifacts']['plan']['text'])['items'],

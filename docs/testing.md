@@ -236,6 +236,9 @@ provider validation and owner illustration-quality acceptance.
 The Week 1 audit changes use the existing Activity log and its disposable tests.
 `test_activity_log` distinguishes a saved intermediate result from overlapping model
 calls, counts same-second results once, and leaves unknown timings unestimated.
+It also checks first usable results, retry timing, privacy and cache accounting.
+`test_scan_coverage` checks long, empty and duplicate inputs and the source limit.
+`test_bootstrap` simulates Node 20, 22 and 24 for each studio without installing tools.
 Presentation Studio’s `WordsTests` includes first-edit/autosave focus preservation;
 its DOM harness models focus loss when a connected subtree is moved. See
 [the companion compatibility check](archive/research-responsiveness-contracts.md).

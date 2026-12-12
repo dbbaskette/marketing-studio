@@ -132,8 +132,16 @@ def interrupted(root, ident):
         except (ValueError, OSError):
             return
         if job.get('kind') == KIND and job.get('status') == 'working':
-            tool_jobs.write(root, _ended(job, status='failed', error=INTERRUPTED,
-                                         error_status=503, error_reply={'error': INTERRUPTED}))
+            tool_jobs.write(
+                root,
+                _ended(
+                    job,
+                    status='failed',
+                    error=INTERRUPTED,
+                    error_status=503,
+                    error_reply={'error': INTERRUPTED},
+                ),
+            )
 
 
 def _save(root, job):
@@ -221,7 +229,9 @@ def start(root, route, data, runner=None):
 
         runner = management.dispatch
     thread = threading.Thread(
-        target=_run, args=(root, job['id'], route, data, runner), daemon=True,
+        target=_run,
+        args=(root, job['id'], route, data, runner),
+        daemon=True,
         name='blog-studio-import-' + job['id'][:8],
     )
     thread.start()

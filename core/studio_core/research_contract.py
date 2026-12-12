@@ -396,8 +396,12 @@ def native(engine, root, run, task, sources, product):
         spent['jobs'] += 1
         spent['seconds'] += outcome.seconds or 0
         for key in ('dollars', 'tokens'):
-            if cost.get(key) is not None:
-                spent[key] = (spent[key] or 0) + cost[key]
+            if spent['jobs'] == 1:
+                spent[key] = cost.get(key)
+            elif spent[key] is None or cost.get(key) is None:
+                spent[key] = None
+            else:
+                spent[key] += cost[key]
         accepted = handed['artifacts'].get('research-result')
         ended = 'kept' if accepted and outcome.reason != 'stopped' else 'failed'
         with engine.files:

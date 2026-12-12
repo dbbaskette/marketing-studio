@@ -395,25 +395,39 @@ class DeskResearchTests(Fixture):
     def worker(self, calls):
         def answer(engine, data, guidance, **options):
             mode = (data.get('_execution') or {}).get('mode')
-            calls.append((mode, data['worker'], sorted(s['file'] for s in data.get('sources') or ())))
+            calls.append(
+                (mode, data['worker'], sorted(s['file'] for s in data.get('sources') or ()))
+            )
             if 'review_template' in data:
                 value = review(data['review_template'])
             elif mode == 'evidence':
                 capture = data['sources'][0]
-                value = dossier(data['worker'], capture['file'], capture['origin'], capture['permission'])
+                value = dossier(
+                    data['worker'], capture['file'], capture['origin'], capture['permission']
+                )
                 value['sources'][0]['original_file'] = capture['original_file']
                 value = {key: value[key] for key in ('schema', 'sources', 'facts')}
             else:
                 fact = data['evidence']['facts'][0]['id']
                 value = dossier(data['worker'])
-                asked = [q['id'] for q in (data.get('task') or {}).get('planning_questions') or ()] or ['instance-min']
-                value['findings'] = [{**value['findings'][0], 'id': ident,
-                                      'summary': {'text': TEXT, 'kind': 'summary', 'refs': [fact]},
-                                      'support': [fact], 'conditions': []} for ident in asked]
+                asked = [
+                    q['id'] for q in (data.get('task') or {}).get('planning_questions') or ()
+                ] or ['instance-min']
+                value['findings'] = [
+                    {
+                        **value['findings'][0],
+                        'id': ident,
+                        'summary': {'text': TEXT, 'kind': 'summary', 'refs': [fact]},
+                        'support': [fact],
+                        'conditions': [],
+                    }
+                    for ident in asked
+                ]
                 value['sections'][0]['blocks'][0]['refs'] = [fact]
                 value['brief'][0]['blocks'][0]['refs'] = [asked[0]]
                 value = {key: value[key] for key in ('schema', 'findings', 'sections', 'brief')}
             return {'content': json.dumps(value), 'notes': 'Synthetic only'}
+
         return answer
 
     def test_desk_research_checks_in_units_and_its_bundle_names_no_folder_of_this_computer(self):
@@ -421,17 +435,31 @@ class DeskResearchTests(Fixture):
 
         directory = self.base / 'synthetic-desk-research'
         directory.mkdir()
-        run = {'engine': 'claude', 'brief': {'audience': 'New learners', 'goal': 'Explain bounded examples'},
-               'research_contract': research_contract.capability(Path(RUNTIME)),
-               'research_execution': research_session.execution(RUNTIME, 3)}
-        payload = {'title': 'Synthetic explanation',
-                   'sources': [{'id': 'notes', 'origin': 'Supplied synthetic notes', 'text': TEXT,
-                                'name': 'Synthetic notes', 'purposes': ['reference'], 'status': 'ready'}],
-                   'documents': {'research-plan': '- **instance-min**: Minimum?'},
-                   'research_from': {'documents': True, 'sites': [], 'web': False}}
+        run = {
+            'engine': 'claude',
+            'brief': {'audience': 'New learners', 'goal': 'Explain bounded examples'},
+            'research_contract': research_contract.capability(Path(RUNTIME)),
+            'research_execution': research_session.execution(RUNTIME, 3),
+        }
+        payload = {
+            'title': 'Synthetic explanation',
+            'sources': [
+                {
+                    'id': 'notes',
+                    'origin': 'Supplied synthetic notes',
+                    'text': TEXT,
+                    'name': 'Synthetic notes',
+                    'purposes': ['reference'],
+                    'status': 'ready',
+                }
+            ],
+            'documents': {'research-plan': '- **instance-min**: Minimum?'},
+            'research_from': {'documents': True, 'sites': [], 'web': False},
+        }
         calls = []
-        synthesis_research.generate(directory, run, payload, self.worker(calls), seconds=60,
-                                    stop=threading.Event())
+        synthesis_research.generate(
+            directory, run, payload, self.worker(calls), seconds=60, stop=threading.Event()
+        )
         facts, manifest = research_contract.read_bundle(directory / 'research')
         self.assertTrue(facts['review']['accepted'])
         reviews = [call for call in calls if call[0] == 'review-unit']
@@ -439,18 +467,24 @@ class DeskResearchTests(Fixture):
         self.assertEqual(run['research_execution'].get('review'), research_units.entry(RUNTIME))
         self.assertEqual(len(reviews), 2 if units else 0)
         if units:
-            self.assertEqual(len({worker for _, worker, _ in reviews}), 2, 'a fresh reviewer for each unit')
+            self.assertEqual(
+                len({worker for _, worker, _ in reviews}), 2, 'a fresh reviewer for each unit'
+            )
             self.assertEqual(len(facts['review']['reviewers']), 2)
         # No folder of this computer in the bundle, only on a Harness Research that records a supplied document as supplied:<name> (1.6.0 and newer); an older one records the folder it was taken from.
         if research_contract.labels_supplied(RUNTIME):
             self.assertTrue(all(s['origin'].startswith('supplied:') for s in facts['sources']))
-            places = {str(directory), str(directory.resolve()), tempfile.gettempdir(),
-                      str(Path(tempfile.gettempdir()).resolve()), str(Path.home())}
+            places = {
+                str(directory),
+                str(directory.resolve()),
+                tempfile.gettempdir(),
+                str(Path(tempfile.gettempdir()).resolve()),
+                str(Path.home()),
+            }
             for name in [entry['file'] for entry in manifest['artifacts']] + ['output.json']:
                 said = (directory / 'research' / name).read_bytes().decode('utf-8', 'replace')
                 for place in places:
                     self.assertNotIn(place, said, name)
-
 
     def test_desk_research_stopped_while_gathering_goes_on_from_its_kept_case(self):
         """A desk start's research stopped while gathering, carried through staging as
@@ -459,22 +493,40 @@ class DeskResearchTests(Fixture):
         from studio_core import research_session
 
         def run_for():
-            return {'engine': 'claude', 'brief': {'audience': 'New learners', 'goal': 'Explain bounded examples'},
-                    'research_contract': research_contract.capability(Path(RUNTIME)),
-                    'research_execution': research_session.execution(RUNTIME, 3)}
-        payload = {'title': 'Synthetic explanation',
-                   'sources': [{'id': 'notes', 'origin': 'Supplied synthetic notes', 'text': TEXT,
-                                'name': 'Synthetic notes', 'purposes': ['reference'], 'status': 'ready'}],
-                   'documents': {'research-plan': '- **instance-min**: Minimum?\n- **instance-max**: Maximum?'},
-                   'research_from': {'documents': True, 'sites': [], 'web': False}}
+            return {
+                'engine': 'claude',
+                'brief': {'audience': 'New learners', 'goal': 'Explain bounded examples'},
+                'research_contract': research_contract.capability(Path(RUNTIME)),
+                'research_execution': research_session.execution(RUNTIME, 3),
+            }
+
+        payload = {
+            'title': 'Synthetic explanation',
+            'sources': [
+                {
+                    'id': 'notes',
+                    'origin': 'Supplied synthetic notes',
+                    'text': TEXT,
+                    'name': 'Synthetic notes',
+                    'purposes': ['reference'],
+                    'status': 'ready',
+                }
+            ],
+            'documents': {
+                'research-plan': '- **instance-min**: Minimum?\n- **instance-max**: Maximum?'
+            },
+            'research_from': {'documents': True, 'sites': [], 'web': False},
+        }
         stop, calls, seen = threading.Event(), [], []
         answer = self.worker(calls)
         kept_one, order = threading.Event(), []
+
         def watch(event):
             if event.get('streams'):
                 seen.append(event)
                 if any(row.get('status') == 'kept' for row in event['streams']):
                     kept_one.set()
+
         def stopping(engine, data, guidance, **options):
             if (data.get('_execution') or {}).get('mode') == 'evidence':
                 order.append(data['worker'])
@@ -484,16 +536,22 @@ class DeskResearchTests(Fixture):
                     kept_one.wait(20)
                     stop.set()
             return answer(engine, data, guidance, **options)
+
         first = self.base / 'stopped-desk-research'
         first.mkdir()
         with self.assertRaises(Exception) as raised:
-            synthesis_research.generate(first, run_for(), payload, stopping, seconds=60, stop=stop,
-                                        progress=watch)
+            synthesis_research.generate(
+                first, run_for(), payload, stopping, seconds=60, stop=stop, progress=watch
+            )
         ended = seen[-1]['ended_in']
         self.assertEqual((ended['part'], ended['how']), ('research', 'stopped'))
         self.assertNotIn('regathers', ended, 'the collection is kept, not started again')
         self.assertEqual(ended['said'], 'Research stopped. Kept: 1 of 2 research areas.')
-        self.assertEqual(str(raised.exception), ended['said'], 'what Blog Studio keeps as the error is the sentence')
+        self.assertEqual(
+            str(raised.exception),
+            ended['said'],
+            'what Blog Studio keeps as the error is the sentence',
+        )
         gathered = sum(call[0] == 'evidence' for call in calls)
         self.assertEqual(gathered, 2)
         # Staging keeps the stopped case; the next try copies it into a new folder and goes on.
@@ -503,12 +561,19 @@ class DeskResearchTests(Fixture):
         again = self.base / 'again'
         again.mkdir()
         research_contract.copy_case(kept / research_contract.CASE, again / research_contract.CASE)
-        synthesis_research.generate(again, run_for(), payload, answer, seconds=60, stop=threading.Event())
+        synthesis_research.generate(
+            again, run_for(), payload, answer, seconds=60, stop=threading.Event()
+        )
         facts, _ = research_contract.read_bundle(again / 'research')
         self.assertTrue(facts['review']['accepted'])
-        self.assertEqual(sum(call[0] == 'evidence' for call in calls) - gathered, 1,
-                         'only the area that was not kept is gathered again')
-        state = json.loads((research_session.case_for(again) / '.harness-research/collection.json').read_text())
+        self.assertEqual(
+            sum(call[0] == 'evidence' for call in calls) - gathered,
+            1,
+            'only the area that was not kept is gathered again',
+        )
+        state = json.loads(
+            (research_session.case_for(again) / '.harness-research/collection.json').read_text()
+        )
         self.assertEqual(state['generation'], 1, 'the same collection goes on')
 
 

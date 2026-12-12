@@ -2487,7 +2487,11 @@ class Engine:
                     state.update(status='waiting-for-approval', error='', enabled=False)
                 self.keep_local(ident, state)
                 self.activity.checkpoint(blog_activity.blog(ident), 'output-saved', found['next'])
-                self.activity.checkpoint(blog_activity.blog(ident), 'ready', found['next'])
+                self.activity.checkpoint(
+                    blog_activity.blog(ident),
+                    'queued' if goes_on and state.get('enabled') else 'ready',
+                    found['next'],
+                )
         except Exception as exc:
             with studio.locked(self.root):
                 state = self.local(ident)

@@ -363,9 +363,14 @@ def main(argv=None):
     try:
         if not studios or set(studios) - set(available):
             raise InstallError('The package does not contain the selected studios.')
+        from studio_core.companions import node_minimum, node_version, node_is_enough
+        minimum = (0 if (source / 'distribution.json').is_file() or args.companions == 'skip'
+                   else node_minimum(offline_install.names(studios)))
         if args.dry_run:
             verify_bundle(source)
             result = {'action': 'plan', 'studios': studios, 'home': str(home), 'companions': args.companions}
+            if minimum:
+                result.update(node_minimum=minimum, node_ready=node_is_enough(node_version(), minimum))
         elif args.action == 'check':
             state = read_state(data)
             result = {'installed': bool(state), 'suite': state,
@@ -379,6 +384,8 @@ def main(argv=None):
                 companions = 'install'
             elif companions == 'ask':
                 companions = 'install' if sys.stdin.isatty() and input('Install the shared research and slide tools? [y/N]: ').lower() in ('y', 'yes') else 'skip'
+            if args.action == 'install' and companions == 'install' and minimum and not node_is_enough(node_version(), minimum):
+                raise InstallError(f'Install Node.js {minimum} or newer before installing the selected companions.')
             with locked(data):
                 if args.action == 'install':
                     result = install(source, home, data, studios, args.target, companions)

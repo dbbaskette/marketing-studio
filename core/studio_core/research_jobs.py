@@ -71,4 +71,4 @@ def last_rounds(attempts_by_name):
     return {'rounds': max([number or 0 for (_, number), _ in these] or [0]),
             'jobs': len(these),
             'seconds': round(sum(attempt.get('seconds') or 0 for _, attempt in these), 1),
-            'dollars': round(sum(dollars), 4) if dollars else None}
+            'dollars': round(sum(dollars), 4) if dollars and len(dollars) == len(these) else None}

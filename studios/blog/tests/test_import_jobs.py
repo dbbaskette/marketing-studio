@@ -299,7 +299,11 @@ class LockTests(JobCase):
         made = management.dispatch(
             self.root,
             'desk-create',
-            {'operation': 'b' * 32, 'title': 'Synthetic', 'manuscript': '# T\n\n## One\n\nWords.\n'},
+            {
+                'operation': 'b' * 32,
+                'title': 'Synthetic',
+                'manuscript': '# T\n\n## One\n\nWords.\n',
+            },
         )
         held, release = threading.Event(), threading.Event()
 

@@ -234,9 +234,11 @@ class ServerBoundTests(unittest.TestCase):
         return line
 
     def all_slots_free(self, made, slots):
+        # The client can see EOF just before the request thread releases its slot.
+        # Observe the real semaphore here, outside Watched's simulated refusal.
         for _ in range(slots):          # each slot let go exactly once: all free, no more
-            self.assertTrue(made.slots.acquire(timeout=20))
-        self.assertFalse(made.slots.acquire(blocking=False))
+            self.assertTrue(threading.BoundedSemaphore.acquire(made.slots, timeout=20))
+        self.assertFalse(threading.BoundedSemaphore.acquire(made.slots, blocking=False))
         for _ in range(slots):
             made.slots.release()
 

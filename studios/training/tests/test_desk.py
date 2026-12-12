@@ -1075,7 +1075,7 @@ class ComputerTests(PageCase):
                          (False, ['Node', 'harness-slides']))
         items = self.by_id(result)
         self.assertEqual((items['node']['state'], items['node']['fix']),
-                         ('problem', 'Install Node 20 or newer. The research and slide skills '
+                         ('problem', 'Install Node 22 or newer. The research and slide skills '
                                      'run on it.'))
         self.assertEqual(items['harness-slides']['state'], 'missing')
         self.assertIn('everything is built except the slide deck', items['harness-slides']['fix'])
@@ -4091,7 +4091,7 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
             {'id': 'area1', 'questions': ['Capacity and constraints'], 'status': 'working'}]}
         lines = [{'at': f'2030-01-02T03:04:0{n}Z', 'text': text}
                  for n, text in enumerate(['Started', 'Looking at what it was given',
-                                           'Searching the web: rolling restart capacity'])]
+                                           'Searching the web'])]
         worker = {'id': 'research:investigate-1-area1', 'label': 'Investigating research area 1',
                   'started_at': '2030-01-02T03:04:00Z', 'now': lines[-1],
                   'count': 3}
@@ -4123,7 +4123,7 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
         shown = result['snapshots']
         working = shown['working']['text']
         for text in ('Investigating',
-                     'Now: Searching the web: rolling restart capacity'):
+                     'Now: Searching the web'):
             self.assertIn(text, working)
         self.assertNotIn('Show activity (3 steps)', shown['working']['buttons'])
         self.assertIn('Investigating research area 1', shown['details']['text'])

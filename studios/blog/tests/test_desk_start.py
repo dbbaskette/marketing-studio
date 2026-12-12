@@ -413,7 +413,8 @@ class DraftJobTests(WritingJobCase):
     def test_a_draft_needs_an_outline(self):
         made = self.start(way='topic', point='P.')
         with self.assertRaisesRegex(
-            ValueError, '^Make the outline first: add its sections under Outline in the parts list.$'
+            ValueError,
+            '^Make the outline first: add its sections under Outline in the parts list.$',
         ):
             desk_jobs.draft_job(self.root, made['id'], 1)
 

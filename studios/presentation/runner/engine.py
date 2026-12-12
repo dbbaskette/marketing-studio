@@ -1224,7 +1224,7 @@ class Engine(Jobs, Researching, DeskActions):
                 step = first(record)
                 if step is None:
                     with self.files:
-                        activity_log.checkpoint(root / 'work' / activity_log.FILE, 'ready')
+                        activity_log.checkpoint(root / 'work' / activity_log.FILE, 'completed')
                     return
                 if step.name in BUILT and step.name != 'build-start' and decks.on_desk(record) \
                         and not desk.selected(record) and not build.read_state(root).get('start'):
@@ -1390,9 +1390,8 @@ class Engine(Jobs, Researching, DeskActions):
         `files`."""
         record = record if record is not None else self._load(root)
         entry = self._tried(record, step.name, home.now(), time.monotonic() - clock, 'kept')
-        if step.kind == 'agent':
-            # Composite build steps can finish or skip without starting an assistant.
-            entry['tries'][-1]['runner'] = True
+        # Includes composite build steps that finish without starting an assistant.
+        entry['tries'][-1]['runner'] = True
         self._finish(record, step.name)
         self._store(root, record)
         self._commit(root, what, also)
@@ -2783,12 +2782,11 @@ class Engine(Jobs, Researching, DeskActions):
             if row['name'] == 'research-plan' and (record.get('research') or {}).get('plan_from') == 'form':
                 row['label'] = FROM_FORM
             tried = attempts(record, row['name'])
-            dollars = [attempt['dollars'] for attempt in tried
-                       if attempt.get('dollars') is not None]
+            dollars, _ = activity_log.totals(tried)
             row.update(attempts=len(tried),
                        seconds=round(sum(attempt.get('seconds') or 0 for attempt in tried), 1)
                        if tried else None,
-                       dollars=round(sum(dollars), 4) if dollars else None,
+                       dollars=dollars,
                        error=None if row['state'] == 'done' else last_error(record,
                                                                             row['name']),
                        failed=state == 'failed' and row['name'] == failed)
@@ -3200,7 +3198,7 @@ class Engine(Jobs, Researching, DeskActions):
             'driver': who, 'mine': mine, 'notice': self._notice(root, record),
             'taken': None if mine else team.taken(root), 'last_shared': last,
             'kept': self._set_aside(root), 'clash': root.name in self._clash, 'queue': None,
-            'spent': dict(zip(('dollars', 'tokens'), spent(record))), 'ahead': None,
+            'spent': activity_log.spending(attempts(record)), 'ahead': None,
             'review_level': stages.level(record), 'workers': [], 'build_progress': None,
             'research_progress': None, 'question': None, 'problem': None, 'note': None,
             'deliver': ({**said, 'revisions': list(record.get('revisions') or []),
@@ -3291,7 +3289,7 @@ class Engine(Jobs, Researching, DeskActions):
         state, sentence = self._state(root, record, run)
         mine, who, state, sentence, last = self._whose(root, record, state, sentence)
         asked, halted = record.get('question'), record.get('halted')
-        dollars, tokens = spent(record)
+        usage = activity_log.spending(attempts(record))
         said = decks.delivered(root)
         build_gate = (record.get('gates') or {}).get('gate:build') or {}
         next_step = first(record)
@@ -3310,7 +3308,7 @@ class Engine(Jobs, Researching, DeskActions):
             'taken': None if mine else team.taken(root), 'last_shared': last,
             'kept': self._set_aside(root), 'clash': root.name in self._clash,
             'queue': self._queue(run) if mine else None,
-            'spent': {'dollars': dollars, 'tokens': tokens},
+            'spent': usage,
             'ahead': self._still_to_come(record),
             'agent': record.get('agent'), 'model': record.get('model'),
             'effort': record.get('level_of_effort'),
@@ -3603,12 +3601,12 @@ class Engine(Jobs, Researching, DeskActions):
                                                  'driver')}
             if brief['mine']:
                 try:
-                    dollars, tokens = spent(self._load(root))
+                    usage = activity_log.spending(attempts(self._load(root)))
                 except WorkspaceError:
-                    dollars = tokens = None
+                    usage = {'dollars': None, 'tokens': None}
                 runs.append({**shown, 'needs': brief['needs'],
                              'queue': self._queue(self._run(root)),
-                             'spent': {'dollars': dollars, 'tokens': tokens},
+                             'spent': usage,
                              'notice': brief['notice']})
             elif brief['driver'] is not None:
                 elsewhere.append({**shown, 'last_shared': brief['last_shared'],
