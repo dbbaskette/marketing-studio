@@ -296,16 +296,19 @@ def install_locked(source, home, data, studios, target, companions, distribution
         results = {}
         for identifier in studios:
             results[identifier] = run_native(stable, identifier, home, 'install', target)
-        # One explicitly agreed companion step uses the canonical pin set once.
+        # Keep online receipts across repeat installs, including runs that skip companions.
+        receipts = dict((old or {}).get('companions') or {})
         if prepared:
             results['companions'] = offline_install.install(prepared, link)
+            for name in results['companions']:
+                receipts.pop(name, None)
         elif companions == 'install' and not distribution:
             from studio_core.companions import bring_companions, read_pins
             pins = read_pins(destination / 'pins/companions.json')
             pins = {name: pin for name, pin in pins.items() if name in offline_install.names(studios)}
             harnesses = ['claude', 'codex'] if target == 'both' else [target]
             outcomes = bring_companions(home, data, harnesses, pins,
-                                         lambda *args: True, {})
+                                         lambda *args: True, {'companions': receipts}, check_latest=True)
             if any(item.get('state') in ('failed', 'refused') for item in outcomes.values()):
                 raise InstallError('A shared companion could not be installed. Existing content was preserved.')
             results['companions'] = outcomes
@@ -321,6 +324,8 @@ def install_locked(source, home, data, studios, target, companions, distribution
                   'current': key, 'studios': selected, 'target': target,
                   'previous': old.get('previous') if same else {'paths': saved, 'studios': available,
                                                               'companions': [str(p) for p in companion_paths]}}
+        if receipts:
+            record['companions'] = receipts
         atomic(data / 'installation.json', (json.dumps(record, indent=2) + '\n').encode())
         result = {'action': 'install', 'version': record['version'], 'studios': selected,
                   'launcher': str(data / 'marketing-studio'), 'runtime': str(stable), 'id': key,
@@ -423,8 +428,12 @@ def main(argv=None):
             print('Studios: ' + ', '.join(name.title() + ' Studio' for name in result['studios']))
             print('Open: ' + str(home / 'Applications/Open Marketing Studio.command'))
             print('CLI: ' + str(home / '.local/bin/marketing-studio'))
+            outcomes = result['results'].get('companions') or {}
+            for name, outcome in outcomes.items():
+                if isinstance(outcome, dict) and outcome.get('looked'):
+                    print(f"{name} was kept. {outcome['looked']}")
             cleaned = [result, *(item for item in result['results'].values() if isinstance(item, dict)),
-                       *(item for item in (result['results'].get('companions') or {}).values() if isinstance(item, dict))]
+                       *(item for item in outcomes.values() if isinstance(item, dict))]
             gone = [path for item in cleaned for path in item.get('removed', [])]
             if gone:
                 print('Older versions removed: ' + str(len(gone)) + '. Only the newest is kept.')

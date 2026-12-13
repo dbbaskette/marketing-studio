@@ -158,10 +158,11 @@ is only a label ("4.16.0 → 4.17.0", or `main`'s commit when the version did no
 no tag is made, read or waited for. A studio installed by Marketing Studio is updated by
 Marketing Studio's installer.
 
-An update means that `main` is at another commit than the one installed: a studio's
-Update, or `install.py companions --update`, installs `main` again. A copy that meets the
-floor is otherwise left alone without looking anything up online, so a source install with
-current companions succeeds offline. An offline bundle carries whatever `main` was when it
+Every online `--companions install` checks `main`. A repeat install refreshes managed
+copies when the commit changes, even when the version label stays the same. If the lookup
+fails, the installer reports it and keeps compatible copies. Use a studio's Update or
+`install.py companions --update` to replace a compatible independent copy. Skipping
+companions leaves them untouched and makes no network request. An offline bundle carries whatever `main` was when it
 was built, with that commit and checksum in its record.
 
 To see what each `main` holds before a build, and to run the research contract tests

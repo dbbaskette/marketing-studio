@@ -365,28 +365,32 @@ def installed_commit(state: dict, name: str) -> str | None:
 
 
 def bring_companions(home: Path, root: Path, harnesses: list[str], pins: dict, agree,
-                     state: dict, declined: str | None = None, update: bool = False) -> dict:
-    """Install each companion that is missing, or older than this version needs, after
-    asking; with `update`, also each whose installed commit differs from its `main` now,
-    or was not installed from here. What is installed is `main`, fetched once the person
-    has agreed and checked file for file (`fetch_main`). Nothing is looked up or fetched
-    before that yes, and an installed copy that is new enough is otherwise left alone.
-    Nothing here undoes the studio's own installation: what goes wrong is reported.
-    `declined` says why one was not agreed to."""
+                     state: dict, declined: str | None = None, update: bool = False,
+                     *, check_latest: bool = False) -> dict:
+    """An approved online install checks main even when the minimum is met.
+    Refresh our own copies when main moves. Only an explicit update can take over
+    a compatible copy without a matching receipt. A failed lookup is reported
+    separately so an otherwise usable installation can still work offline.
+    """
     outcomes = {}
     for name, pin in pins.items():
         found = companion_found(home, harnesses, name)
         outcome = {'wanted': pin['version'], 'found': found, 'state': 'left alone'}
         short = wanting(found, minimum_version(pin))
         moved = None
-        if update and not short:
+        if not short and (update or check_latest) and declined not in ('skipped', 'nobody to ask'):
             try:
                 head = main_commit(pin)
             except InstallError as refusal:
                 outcome['looked'] = str(refusal)
                 head = None
-            if head is not None and head != installed_commit(state, name):
-                moved = head
+            if head is not None:
+                outcome['latestCommit'] = head
+                installed = installed_commit(state, name)
+                managed = installed and all(
+                    value == state['companions'][name].get('version') for value in found.values())
+                if head != installed and (update or managed):
+                    moved = head
         if short or moved:
             minimum = node_minimum([name])
             if not node_is_enough(node_version(), minimum):
