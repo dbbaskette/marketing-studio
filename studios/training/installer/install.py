@@ -464,7 +464,8 @@ def companions(home: Path, root: Path, target: str | None, pins: dict, agree,
     named = list(SKILL_ROOTS) if target == 'both' else [target] if target else None
     harnesses = named or list((state or {}).get('links', {})) or chosen_harnesses(home, None)
     outcomes = bring_companions(home, root, harnesses, pins, agree,
-                                state if state is not None else {}, declined, update=update)
+                                state if state is not None else {}, declined, update=update,
+                                check_latest=declined is None and agree is not None)
     if state is not None:
         write_state(root, state)
     notes = [said_of(name, pins[name], outcome, harnesses) for name, outcome in outcomes.items()]
@@ -575,7 +576,8 @@ def install(source: Path, home: Path, root: Path, harnesses: list[str], link_onl
                   'links': {**state.get('links', {}), **links}})
     write_state(root, state)
     outcomes = bring_companions(home, root, harnesses, pins or {},
-                                agree or (lambda *asked: False), state, declined)
+                                agree or (lambda *asked: False), state, declined,
+                                check_latest=declined is None and agree is not None)
     write_state(root, state)
     result = {'action': 'install', 'mode': state['mode'], 'version': key, 'links': links,
               'runtime': str(destination), 'id': key,
@@ -677,6 +679,8 @@ def said_of(name: str, pin: dict, outcome: dict, harnesses: list[str]) -> str | 
     broken = (f"{name} is there for {' and '.join(unread)}, but not as its own installer "
               'leaves it: its version could not be read, so it is to be installed again.'
               if unread else None)
+    if outcome.get('looked'):
+        return f"{name} was kept. {outcome['looked']}"
     if outcome['state'] in ('refused', 'failed'):
         return ' '.join(filter(None, (
             broken, f"{name} {wanted} was not installed, and {need}: {outcome['detail']}",

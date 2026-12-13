@@ -50,6 +50,10 @@ bash install.sh
 
 For a smaller installation, replace the last command with, for example, `bash install.sh --studios blog training`. The other choices are `presentation` and `infographic`.
 
+To update the shared tools from a source checkout, run `bash install.sh --companions install` with the same studio selection. Each run checks the `main` branch of the required tools, Harness Slides or Harness Research. It refreshes managed copies when the commit changes, even if the version number stays the same. If a check fails, the installer tells you and keeps compatible copies.
+
+Use `--companions skip` to leave those tools untouched. [Companion installation and updates](docs/installation.md) covers independent copies and offline bundles.
+
 </details>
 
 ## Teach a decision in 25 minutes

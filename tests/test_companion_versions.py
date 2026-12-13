@@ -150,13 +150,13 @@ class CompanionMainTests(unittest.TestCase):
         short = updater().report(self.pinfile({**self.pin, 'version': '3.0.0', 'requirement': '>=3.0.0'}))
         self.assertEqual(short['short'], ['harness-research'])
 
-    def bring(self, found, agree, declined=None, pin=None, update=False, state=None):
+    def bring(self, found, agree, declined=None, pin=None, update=False, state=None, check_latest=False):
         self.root_state = state if state is not None else {}
         with mock.patch.object(companions, 'companion_found', return_value=found), \
                 mock.patch.object(companions, 'node_version', return_value='v24.0.0'):
             return companions.bring_companions(self.root / 'home', self.root / 'install', ['codex'],
                 {'harness-research': pin or self.pin}, agree, self.root_state, declined,
-                update=update)['harness-research']
+                update=update, check_latest=check_latest)['harness-research']
 
     def test_skip_and_noninteractive_ask_never_query_or_fetch(self):
         for declined in ('skipped', 'nobody to ask'):
@@ -190,6 +190,25 @@ class CompanionMainTests(unittest.TestCase):
                     result = self.bring(found, lambda *args: True)
                     self.assertEqual(result['state'], 'left alone')
                     self.assertEqual(self.root_state, {})
+
+    def test_repeat_install_checks_main_even_with_the_same_version(self):
+        state = {'companions': {'harness-research': {'commit': self.first, 'version': '1.0.0'}}}
+        def install(version='1.0.0'):
+            return self.bring({'codex': version}, lambda *args: True, state=state, check_latest=True)
+        with mock.patch.object(companions, 'run_companion', return_value={'state': 'installed'}) as run:
+            self.assertEqual(install()['latestCommit'], self.first)
+            (self.repo / 'change').write_text('Same version, new commit')
+            newest = self.commit('1.0.0')
+            self.assertEqual(install('2.0.0')['latestCommit'], newest)
+            run.assert_not_called()
+            self.assertEqual(install()['commit'], newest)
+            self.assertEqual(install()['state'], 'left alone')
+            run.assert_called_once()
+        with mock.patch.object(companions, 'git', return_value=(128, 'offline')):
+            result = install()
+        self.assertIn('could not be read', result['looked'])
+        self.assertEqual(result['state'], 'left alone')
+        self.assertEqual(state['companions']['harness-research']['commit'], newest)
 
     def test_an_update_installs_main_when_it_moved_and_not_otherwise(self):
         state = {'companions': {'harness-research': {'commit': self.first, 'version': '1.0.0'}}}
