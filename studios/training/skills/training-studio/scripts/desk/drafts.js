@@ -738,8 +738,7 @@ async function stopDeskChange(material, job, control) {
 
 function timeField(draft) {
   return field('new-time', 'How long it should take (optional)', draft, 'time',
-    { hint: 'The learner’s time, including examples and practice: “30 minutes” or “a '
-      + 'half-day workshop”.' });
+    { hint: 'Include time for practice, e.g. 30 minutes.' });
 }
 
 // The documents, added here before Start and listed with Remove. The page holds the files
@@ -791,7 +790,10 @@ function startSourcesSay(draft) {
   const held = list(draft.sourceEditor && draft.sourceEditor.value && draft.sourceEditor.value.sources);
   const ready = held.filter((source) => source.status === 'ready').length + startPicks(draft).length;
   const unread = held.filter((source) => source.status === 'needs-attention').length;
-  return count(ready, 'source', 'sources') + (unread ? ' · ' + unread + ' not read' : '');
+  const policy = draft.sourceEditor ? draft.sourceEditor.choice(startPicks(draft).length > 0) : researchChoice(draft);
+  const search = policy.web ? 'Web search' : list(policy.sites).length ? 'Approved sites' : '';
+  return [search, ready ? count(ready, 'source', 'sources') : '', unread ? unread + ' not read' : '']
+    .filter(Boolean).join(' · ') || 'Choose sources';
 }
 
 // Where research looks, in one line, said again whenever a document or a choice changes.
@@ -817,7 +819,10 @@ function sourcesStep(draft, brand, looks) {
     // Training Studio offers Keep in library for each file the editor captures.
     draft.sourceEditor = new StudioResearch.Editor({request: sent => send('research-sources', sent),
       resume: draft.sourceDraft, entry: draft.sourceEntry, keepChoice: true,
-      primarySummary: 'These sources support your learning goal. Use Upload an outline on Goal to set the lesson order.',
+      compactSources: true,
+      policyHint: state => state.external
+        ? 'Search starts after you approve the outline. You can also add your own material.'
+        : 'Add your material below or allow web search. You approve the outline before research.',
       // Add from library: documents kept on this computer, pinned when the training starts.
       library: (editor) => pickStartLibrary(draft, editor),
       libraryFull: () => startPicks(draft).length >= START_PICKS,
@@ -827,10 +832,12 @@ function sourcesStep(draft, brand, looks) {
         // The step's own count follows the editor, which changes without a form event.
         const said = draft.sourceEditor && draft.sourceEditor.node.closest('form')?.querySelectorAll('.intake-step-summary')[1];
         if (said) said.textContent = startSourcesSay(draft);
+        if (view.draft === draft && draft.step === 1 && !researchProblem(draft)
+            && !questionsProblem(draft.researchQuestions) && byId('new-problem')) say(byId('new-problem'), '');
         if(view.sheet === 'new' && view.draft === draft && !draft.starting)intakeStore().keep(draft); }});
   }
   return [draft.sourceEditor ? draft.sourceEditor.node : documentsPart(draft, retell, true),
-    ...(draft.sourceEditor ? [] : [researchFields(draft, retell, ['documents'])]), looks,
+    ...(draft.sourceEditor ? [] : [researchFields(draft, retell, ['documents']), looks]),
     questionsField(draft),
     add(make('div', 'field'),
       trainingTick('Decide flagged research myself', draft.flagsReview,
@@ -1097,7 +1104,7 @@ function outlineOnly(draft) {
       '## 3. Try a different case', 'Change one condition. What would count as success?'
     ].join('\n');
   });
-  return add(box, make('summary', '', 'Plan an outline without sources'),
+  return add(box, make('summary', '', 'Download an outline worksheet'),
     make('p', 'quiet', 'Edit and download this worksheet locally. Add sources or allow search when you want a checked guide.'),
     text, capsule('Download outline', 'quiet', () => exportTrainingText('outline.md', text.value), 'worksheet-download'));
 }
@@ -1128,11 +1135,13 @@ function deskStart() {
     researchLine(draft, looks);
   };
   const sources = sourcesStep(draft,brand,looks), advanced = sources.splice(-3);
-  const summary = make('p','quiet');
+  const outputs = make('p');
+  const summary = add(make('div','intake-outcome'),
+    make('p','','Next: one Quick scan, then your outline approval before detailed research and writing.'), outputs);
   const retell = draft.retell;
   draft.retell = () => {
     retell();
-    summary.textContent = 'Next: one Quick scan, then your outline approval before detailed research and writing. Outputs: '
+    outputs.textContent = startSourcesSay(draft) + ' · Outputs: '
       + [...draft.materials.map(id => MATERIALS.find(one => one[0] === id)?.[1] || id),
         ...(DECKS[draft.deck][0] ? ['Slide deck'] : [])].join(', ') + '.';
   };
@@ -1145,7 +1154,7 @@ function deskStart() {
     (index) => { startKind(draft, index === 1); drawSheet(); focusKey('start-kind ' + index); },
     'start-kind', START_KINDS[draft.practiceOnly ? 1 : 0][1]);
   const steps = [createStep(1,'Goal and audience',kinds,title,topic,audience,timeField(draft),purpose),
-    createStep(2,'Sources and questions',outlineOnly(draft),...sources),
+    createStep(2,'Sources and questions',...sources,outlineOnly(draft)),
     createStep(3,'Outputs and review',summary,...shapeStep(draft),trainingOptions('Advanced settings','training-advanced',...advanced))];
   const validate = (index,final = false) => {
     if(index === 0){
@@ -1158,8 +1167,10 @@ function deskStart() {
       const why = researchProblem(draft) || questionsProblem(draft.researchQuestions);
       say(problem,why);
       if(why){
-        const target = draft.sourceEditor?.node || problem;
-        target.tabIndex = -1;
+        const target = researchProblem(draft)
+          ? draft.sourceEditor?.node.querySelector('[data-key="research-external"]') || problem
+          : byId('research-questions') || problem;
+        if (target === problem) target.tabIndex = -1;
         target.focus();
         return false;
       }
@@ -1168,6 +1179,7 @@ function deskStart() {
     return startReady(draft);
   };
   intakeStore().pages(form,{draft,steps,names:['Goal','Sources','Review'],validate,start:startTraining,
+    preview:{studio:'training',label:'Training',placeholder:'Your new training'},
     summaries:index => {
       if (index === 0) return draft.title.trim() || 'Title and audience';
       if (index === 1) return startSourcesSay(draft);
@@ -1824,8 +1836,8 @@ async function startOnDesk(pressed) {
     refresh();
     return;
   }
-  toast(added ? 'Started. It is working on its own now.'
-    : 'Started. It waits for your documents.');
+  if (!added) toast('Started. It waits for your documents.');
+  else if (!draft.sourceEditor) toast('Started. It is working on its own now.');
   show('run', { path: started.path }, true);
   refresh();
 }
@@ -4094,7 +4106,7 @@ function outlinePlanReview(plan, held) {
   choose(value.sections.some(s=>s.id===held.lesson)?held.lesson:plan.guide_first?'':value.sections[0].id);
   if (plan.guide_first) {
     duration.className = 'guide-kicker';
-    box.append(duration);
+    box.append(duration, make('p','field-hint','Select a lesson to edit its goal, practice task or timing.'));
   } else box.append(duration,picker);
   const addSection=capsule('Add section','quiet',()=>{
     let at=1;while(value.sections.some(one=>one.id==='section-new-'+at))at++;

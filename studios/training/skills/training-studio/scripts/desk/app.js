@@ -474,7 +474,7 @@ function field(id, label, held, name, about) {
   const input = make(spec.long ? 'textarea' : spec.options ? 'select' : 'input',
     'input' + (spec.short ? ' input-short' : ''));
   input.id = id;
-  if (spec.long) input.rows = 3;
+  if (spec.long) input.rows = spec.rows || 3;
   else if (!spec.options) input.type = spec.picked ? 'file' : 'text';
   if (spec.picked) {
     input.multiple = true;
@@ -3212,12 +3212,11 @@ function checkChoices(label, options, chosen, flip, key, hint) {
 
 function topicStep(draft) {
   return [
-    field('new-title', 'A short title', draft, 'title',
-      { hint: 'What it is called in every list, for example “Rolling restarts”.' }),
-    field('new-topic', 'What should it teach?', draft, 'topic', { long: true,
-      hint: 'What should learners be able to do afterward? Name a real task, the depth you want and anything to skip. A sentence or two is enough.' }),
-    field('new-audience', 'Who is it for?', draft, 'audience', { long: true,
-      hint: 'Their role, and what they already know.' }),
+    field('new-title', 'A short title', draft, 'title'),
+    field('new-topic', 'What should it teach?', draft, 'topic', { long: true, rows: 2,
+      hint: 'Describe one task learners should be able to do afterward.' }),
+    field('new-audience', 'Who is it for?', draft, 'audience', { long: true, rows: 2,
+      hint: 'Their role and what they already know.' }),
     choice('What it is for', PURPOSES, draft.purpose, (index) => {
       draft.purpose = index;
     }, 'purpose')];
@@ -3392,7 +3391,7 @@ function shapeStep(draft) {
     const guide = draft.materials.includes('document');
     hint.hidden = used.hidden || !guide;
     walk.hidden = words.hidden = used.hidden || guide;
-    guidance.textContent = guide ? 'Start with the learner guide. Each extra output waits for your go-ahead after guide approval.'
+    guidance.textContent = guide ? 'You approve the learner guide before starting extras.'
       : 'Choose the materials you need.';
   };
   updateDeck();
@@ -3417,8 +3416,8 @@ function shapeStep(draft) {
     guidance,
     checkChoices('Levels', LEVELS.map((level) => [level, level]),
       (level) => draft.levels.includes(level), toggle('levels'), 'level',
-      '101 introduces the subject; 201 applies it; 301 handles trade-offs; 401 explores advanced cases. '
-        + 'Each selected level gets its own materials, and its own cost. Choose none for one training without levels.'),
+      '101 basics · 201 application · 301 trade-offs · 401 advanced. '
+        + 'Each level adds separate materials and cost. Leave all unchecked for one unnumbered training.'),
     materialChoices(draft, updateDeck),
     checkChoices('Practice', [['yoodli', 'Make scenarios for Yoodli']], () => draft.yoodli,
       (value, on) => {
@@ -6053,7 +6052,10 @@ function took(listing) {
     // What the person just did themselves (Undo, Return to draft) is not news to them.
     if (view.ownDecision && view.ownDecision.has(training.path)) continue;
     const said = (training.title || 'Untitled') + ': ' + saysOf(training);
-    toast(said);
+    // The open plan already explains the decision. A second prompt covers the lessons.
+    const readingPlan = view.screen === 'run' && view.path === training.path
+      && training.standing?.next?.kind === 'plan' && !document.hidden && !view.sheet;
+    if (!readingPlan) toast(said);
     if (alerts() !== 'granted') continue;
     try {
       const note = new Notification('Training Studio needs you',

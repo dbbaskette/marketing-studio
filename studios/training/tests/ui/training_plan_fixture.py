@@ -30,6 +30,22 @@ def main():
             case.engine.plan_first = '--desk' not in sys.argv
             workspace_mode = '--workspace' in sys.argv
             case.engine.content_first = workspace_mode
+            if '--new' in sys.argv:
+                from runner import agents, outline_first
+                case.engine.outline_first = case.engine.parallel_research = True
+                pin = {'schema': 1, 'protocol': 'harness-collection-v1', 'workers': 3,
+                       'capability': {'protocol': 'harness-collection-v1'}}
+                execution = mock.patch('runner.engine.research_parallel.execution', return_value=pin)
+                execution.start()
+                case.addCleanup(execution.stop)
+
+                def scanner(tools, job):
+                    case.assertFalse(tools.job['fetch'])
+                    outline = outline_first.seed('Synthetic subject')
+                    case.assertTrue(tools.submit_artifact('scan', json.dumps(outline))[0])
+                    return agents.Outcome(True, cost=0, seconds=1)
+
+                case.workers.then('scan', scanner)
             if '--library' in sys.argv:
                 # One synthetic document in the disposable Document Library, to pin.
                 from studio_core import document_library
