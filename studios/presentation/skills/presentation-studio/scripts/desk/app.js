@@ -2981,6 +2981,8 @@ function paintDeck(fresh) {
   // Every other deck was started on the desk (or opened there), and is drawn by
   // deck-desk.js: its progress until it reaches the desk, and the desk from then on.
   if (!window.deckDesk.opens(run)) return;
+  // The listing can arrive before the deck. Clear its reminder once the editor opens.
+  if (readingSlideText(view.path)) dropToast(waitsToast(view.path));
   if (run.desk.arrived || run.desk.migrated) window.deckDesk.desk(run, fresh);
   else window.deckDesk.progress(run, fresh);
 }
@@ -4049,6 +4051,12 @@ function deckToast(path) {
   return 'deck\n' + path;
 }
 
+function readingSlideText(path) {
+  const gate = view.run?.gate;
+  return view.screen === 'deck' && view.path === path && !view.sheet && !document.hidden
+    && gate?.content_first && gate.name === 'gate:outline';
+}
+
 function waitsToast(path) {
   return 'waits\n' + path;
 }
@@ -4082,7 +4090,7 @@ function took(found) {
     if (view.known.includes(waitingKey(brief))) continue;
     const said = (brief.title || 'Untitled') + ': ' + brief.sentence;
     dropToast(deckToast(brief.path));
-    toast(said, waitsToast(brief.path));
+    if (!readingSlideText(brief.path)) toast(said, waitsToast(brief.path));
     if (alerts() !== 'granted') continue;
     try {
       const note = new Notification('Presentation Studio needs you',

@@ -2919,6 +2919,17 @@ class SlideTextStopTests(DeskPageCase):
         self.assertEqual(brief['sentence'], 'Delivered as revision 1 to Google Slides.')
         self.assertNotIn('http', delivered['sentence'])
 
+    def test_slide_text_editor_does_not_cover_itself_with_its_own_reminder(self):
+        path, view = self.text_deck()
+        listed = self.get('decks')
+        first = copy.deepcopy(listed)
+        first['needs'] = []
+        result = self.open_deck(path, view, [{'poll': True}, {'snapshot': 'editing'}],
+                                **{'GET /api/decks': [ok(first), ok(listed)]})
+        editing = result['snapshots']['editing']
+        self.assertIn('Review slide text', editing['text'])
+        self.assertEqual(editing['toasts'], [])
+
     def test_a_deck_has_one_waiting_toast_and_none_once_it_is_decided(self):
         path, view = self.text_deck()
         listed = self.get('decks')
