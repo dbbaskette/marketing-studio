@@ -693,6 +693,14 @@ RESULT_LIMIT = 2_000_000
 CHUNK = 4_000_000  # Bytes of the stream read at one look.
 
 
+# Codex sends these notices as error items before the first turn. Our unattended
+# worker deliberately skips host skills and disables the Code Mode host.
+CODEX_STARTUP_NOTICES = (
+    'Under-development features enabled: skip_host_skill_discovery.',
+    'Code Mode is unavailable because code-mode host is disabled.',
+)
+
+
 class Events:
     """A CLI's event stream (Claude Code's stream-json, Codex's --json), read as it grows.
 
@@ -706,6 +714,7 @@ class Events:
     def __init__(self, path, engine, watched=None):
         self.path, self.engine, self.watched = path, engine, watched
         self.reader = CodexEvents() if engine == 'codex' else ClaudeEvents()
+        self.turn_started = False
         self.at, self.partial = 0, b''
         self.found, self.last, self.result_size = None, None, 0
         self.said: list[str] = []  # Codex's error lines, 'ERROR: …', newest last.
@@ -745,8 +754,18 @@ class Events:
         try:
             if self.engine == 'codex':
                 said = self._codex_error(event)
+                if (
+                    not self.turn_started
+                    and event.get('type') == 'item.completed'
+                    and said.startswith(CODEX_STARTUP_NOTICES)
+                ):
+                    return
                 if said:
                     self.said = (self.said + ['ERROR: ' + said])[-SAID_LINES:]
+                if event.get('type') == 'turn.started':
+                    self.turn_started = True
+                    if self.watched is not None:
+                        self.watched.say('Working')
             lines = self.reader.feed(event)
         except Exception:  # noqa: BLE001 - what is shown never stops the work.
             return

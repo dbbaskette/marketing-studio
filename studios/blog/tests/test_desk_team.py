@@ -1,6 +1,7 @@
 """The writing desk in a team workspace: a disposable bare remote, never a real one."""
 
 import isolation  # noqa: F401  (first: keeps every test off this computer's own settings)
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -483,6 +484,46 @@ class DeskStartTeamTests(TeamCase):
                 'research_from': {'sites': [], 'web': True},
             },
         )
+
+    def test_first_job_waits_for_a_confirmed_driver_and_is_queued_once(self):
+        import desk_jobs
+
+        create = tool_jobs.create
+        observed = []
+
+        def enqueue(root, ident, kind, payload, guidance, basis, metadata, *args, **options):
+            article = metadata['article']
+            remote = support.git(self.remote, 'show', f'main:blogs/{article}/run.json')
+            self.assertEqual(json.loads(remote), teams.record(root, article))
+            teams.guard(root, article)
+            observed.append(kind)
+            return create(root, ident, kind, payload, guidance, basis, metadata, *args, **options)
+
+        with patch.object(tool_jobs, 'create', enqueue):
+            made = self.start()
+            self.assertEqual(self.start()['id'], made['id'])
+        self.assertTrue(made['driver']['here'])
+        self.assertIsNone(made['elsewhere'])
+        self.assertEqual(observed, ['desk-research'])
+        self.assertEqual([j['status'] for j in desk_jobs.jobs(self.root, made['id'])], ['queued'])
+
+    def test_an_unconfirmed_claim_never_queues_the_first_job(self):
+        with (
+            patch.object(teams, '_take', side_effect=ValueError('Claim refused')),
+            patch.object(tool_jobs, 'create', wraps=tool_jobs.create) as enqueue,
+            self.assertRaisesRegex(ValueError, 'Claim refused'),
+        ):
+            self.start()
+        enqueue.assert_not_called()
+
+    def test_a_job_without_a_driver_does_not_blame_another_computer(self):
+        made = self.start()
+        with patch.object(teams, 'record', return_value={'driver': None}):
+            tool_jobs.once(blog_runner.Engine(self.root, worker=lambda *a, **kw: self.fail()))
+        job = tool_jobs.read(self.root, made['working']['id'])
+        self.assertEqual((job['status'], job['attempts']), ('cancelled', 0))
+        self.assertIn('Nobody is running this blog', job['error'])
+        self.assertNotIn('Another computer', job['error'])
 
     def test_a_research_phase_leaves_nothing_to_record_and_other_blogs_go_on(self):
         made = self.start()

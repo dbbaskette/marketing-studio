@@ -1585,6 +1585,7 @@ def _share_new(root, ident):
 def _create(root, data):
     """Create once per page operation: the same request again returns the same blog."""
     import desk_jobs
+    from team_workspace import ensure_driver
 
     data = dict(data)
     operation = data.pop('operation', '')
@@ -1638,6 +1639,9 @@ def _create(root, data):
         kept_said['problem'] = keep_in_library(root, made['id'], kept)
 
     made = create(root, data, settle)
+    # The worker can pick up a queued job as soon as this lock is released, before
+    # management saves the decision. Confirm ownership before any first pass or start.
+    ensure_driver(root, made['id'])
     keep_problem, share_problem = kept_said['problem'], made['share_problem']
     try:
         desk_jobs.prune_angles(root)

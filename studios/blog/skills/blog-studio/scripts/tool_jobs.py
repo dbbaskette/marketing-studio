@@ -311,12 +311,10 @@ def once(engine):
             try:
                 team_workspace.guard(root, saved['metadata'].get('article'))
             except ValueError as error:
-                # Another computer took the blog since this was queued: it never runs here.
+                # A blog can have a different driver or no driver at all.
                 saved.update(
                     status='cancelled',
-                    error=(
-                        'Another computer drives this blog now, so this did not run. ' + str(error)
-                    )[:1000],
+                    error=('This step did not run. ' + str(error))[:1000],
                     finished_at=studio.now(),
                 )
                 write(root, saved)
