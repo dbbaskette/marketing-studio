@@ -4903,3 +4903,26 @@ body[data-product="Training Studio"] .desk-selection:not([hidden]) { width:max-c
 .lesson-sequence > li + li { margin-top:1.3rem; }
 .lesson-sequence > li + li::before { content:""; position:absolute; inset:-1.3rem auto auto 1.25rem; height:1.3rem; border-left:2px solid var(--training); }
 .guide-interrupted .outline-notes summary { min-height:44px; }
+
+/* The first action on a studio home. Keep source and setup controls on their own pages. */
+.studio-start {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(12rem, .76fr);
+  gap: .9rem 1.8rem;
+  align-items: center;
+  padding: clamp(1.2rem, 3vw, 2.8rem);
+  background: var(--paper);
+}
+.studio-start > * { margin: 0; min-width: 0; grid-column: 1; }
+.studio-start > .card-title { font-size: clamp(1.5rem, 3vw, 2.25rem); line-height: 1.12; letter-spacing: -.045em; text-wrap: balance; }
+.studio-start > svg { grid-column: 2; grid-row: 1 / 4; width: 100%; max-width: 23rem; justify-self: center; }
+.studio-start-hint { max-width: 52ch; line-height: 1.5; }
+.studio-start-form { display: grid; gap: .8rem; }
+.studio-start-form .input { width: 100%; max-width: 100%; box-sizing: border-box; }
+.studio-start-form summary { padding-block: .65rem; }
+.studio-start-form .bar { flex-wrap: wrap; gap: .5rem; }
+@media (max-width: 52rem) {
+  .studio-start { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+  .studio-start > svg { grid-area: 1 / 1; width: min(100%, 13rem); }
+  .studio-start-form .button { flex: 1 1 auto; }
+}

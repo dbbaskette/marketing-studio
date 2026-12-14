@@ -294,3 +294,12 @@ delivery controls. These adapt interaction patterns within the shared vanilla UI
 
 [Actual Cult component ports and provenance](cult-controls.md) cover the shared animated
 controls and launcher card surfaces, including reduced-motion and fallback behavior.
+
+## Illustrated starts
+
+Use `Drafting.studioStart` for a short introduction, one labeled working title and
+a primary action that opens the studio’s existing setup flow. Leave the title optional
+so people can explore setup first. The studio owns draft recovery and approvals.
+The decorative drawing uses the studio colors, moves above the title on phones
+and stays out of the accessibility tree. Run `node tests/studio_start_browser.cjs`
+with Playwright available to check the layout and title handoff.

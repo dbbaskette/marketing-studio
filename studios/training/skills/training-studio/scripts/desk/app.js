@@ -1221,10 +1221,6 @@ function rows(title, trainings, build, className) {
         working(training), unclaimed(training)], () => build(training, index)]))];
 }
 
-// How a training is started, as the invitation and the Start a training card say it.
-const START_SAYS = 'Say what it is about and who it is for. Training Studio proposes an '
-  + 'outline with one Quick scan. Edit and approve it before detailed research starts. '
-  + 'Read early lessons and approve your guide. Request slide text, design or other materials when you need them.';
 const ASK_SAYS = 'Make a folder for your topic, start your assistant in that folder, and ask '
   + 'for the training in a sentence, for example:';
 const ASK_SENTENCE = 'Use training-studio to build a 101 training on rolling restarts.';
@@ -1233,26 +1229,28 @@ const HOME_LEDE = 'What needs you comes first, then trainings in progress, then 
 
 // Home's way to start another: with the runner, New training; without it, what to ask the
 // assistant.
+function trainingStart(first) {
+  const key = first ? 'new' : 'start-new';
+  const go = make('button', 'button' + (first && !view.sheet ? ' button-filled' : ''), 'New training');
+  go.dataset.key = key;
+  return Drafting.studioStart({
+    studio: 'training', heading: first ? 'Start your first training' : 'Start a training',
+    prompt: 'What do you want to teach?', placeholder: 'A short title for the training', limit: 400,
+    hint: 'Training Studio proposes an outline with one Quick scan. Edit and approve it before detailed research starts.',
+    after: 'Read early lessons and approve your guide. Request slide text, design or other materials when you need them.',
+    button: go, begin: (title, control) => openNew(key, false, control, title)
+  });
+}
+
 function startCard() {
+  if (view.runner) return trainingStart(false);
   const node = card('Start a training');
-  if (view.runner) {
-    return add(node, make('p', '', START_SAYS),
-      add(make('div', 'bar'), newButton('', 'start-new')));
-  }
   return add(node, make('p', '', ASK_SAYS), make('p', 'sentence', ASK_SENTENCE));
 }
 
 function invitation() {
+  if (view.runner) return trainingStart(true);
   const node = make('section', 'card shine invite');
-  if (view.runner) {
-    return add(node,
-      make('h2', 'invite-title', 'Start your first training'),
-      make('p', '', START_SAYS),
-      // While the sheet is open it holds the one filled button.
-      add(make('div', 'bar'), newButton(view.sheet ? '' : 'filled')),
-      make('p', 'quiet', 'It takes three short steps, and this page tells you each time it '
-        + 'needs you.'));
-  }
   return add(node,
     make('h2', 'invite-title', 'Start your first training'),
     make('p', '', ASK_SAYS),
@@ -1287,8 +1285,8 @@ function drawHome(fresh) {
   // needs the person first.
   const start = view.runner && all.length ? newButton(lead ? '' : 'filled') : null;
   const said = greeting();
-  const parts = [['greeting', [said], () => make('p', 'large-title', said)],
-    ['head', [], () => pageHead(HOME_LEDE)]];
+  const parts = [['greeting', [said], () => make('p', 'large-title', said)]];
+  if (all.length) parts.push(['head', [], () => pageHead(HOME_LEDE)]);
   if(privateIntake?.saved)parts.push(['intake',[privateIntake.revision],()=>intakeStore().resumeCard({resume:()=>openNew(undefined,true),fresh:(event)=>openNew(undefined,false,event?.currentTarget),discarded:()=>{view.draft=null;drawHome(true);}})]);
   const setup = [['updates', [upkeepOf()], updatesCard],
     ['studios', studiosMark(), studiosHomeCard]];
@@ -2322,10 +2320,11 @@ function newButton(kind, key) {
 // The new-training sheet, over the screen it was asked from. What was filled in before is
 // still there: a draft is kept for the session until the training starts.
 let privateIntake = null;
-async function openNew(opener, resume=false, control=null) {
+async function openNew(opener, resume=false, control=null, title='') {
   await restoreIntake();
   if(!resume&&intakeStore().saved){if(!await askedBeside(control, (place) => intakeStore().startFresh(control, place)))return;view.draft=null;}
   if (!view.draft) view.draft = newDraft();
+  if (title && !view.draft.title) view.draft.title = title;
   openSheet('new', opener || 'new')();
   readAgents();
   readModels(view.draft.agent);

@@ -20,6 +20,65 @@ const Drafting = (() => {
   function make(tag, cls, text) { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (cls) node.className = cls; return node; }
   function add(parent, ...children) { parent.append(...children.filter(child => child !== null && child !== undefined)); return parent; }
 
+  // A decorative preview of the output. No project content, image requests or layout shifts.
+  function sample(studio) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 360 230');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const ink = 'var(--studio-color)', paper = 'var(--paper)', gold = 'var(--yours-fill)';
+    function shape(parent, tag, attrs) {
+      const el = document.createElementNS(ns, tag);
+      for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
+      parent.append(el);
+      return el;
+    }
+    const path = (parent, d, fill, stroke = 'none', width = 0) =>
+      shape(parent, 'path', {d, fill, stroke, 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'});
+    const dot = (parent, cx, cy, r, fill) => shape(parent, 'circle', {cx, cy, r, fill});
+    const line = (parent, x, y, length, width, color) => path(parent, 'M'+x+' '+y+'h'+length, 'none', color, width);
+    dot(svg, 180, 112, 104, 'var(--studio-wash)');
+    path(svg, 'M24 173C-36 121 169 113 164 62C158 4 351 26 328 103S211 174 244 210', 'none', gold, 9);
+    const group = shape(svg, 'g', {transform:'rotate(-7 180 115)'});
+    if (studio === 'training') {
+      path(group, 'M47 53Q108 29 178 65Q240 36 313 57V184Q236 165 178 200Q116 166 47 184Z', ink);
+      path(group, 'M57 38Q122 22 178 57Q234 26 303 42V167Q235 152 178 187Q117 151 57 167Z', paper, ink, 3);
+      path(group, 'M178 57V185', 'none', ink, 3);
+      for (const y of [65,99,133]) {
+        dot(group, 83, y, 10, ink);
+        path(group, 'M78 '+y+'l4 4 6 -8', 'none', paper, 3);
+        line(group, 104, y, y===99?36:51, 6, ink);
+      }
+      path(group, 'M196 143L221 105L236 116L268 69L291 144Z', ink);
+      path(group, 'M268 71V27L303 36L268 49Z', gold, gold, 4);
+      path(group, 'M224 141L242 121L256 124L270 101', 'none', paper, 4);
+    }
+    for (const [x,y] of [[33,58],[326,169]]) {
+      path(svg,'M'+x+' '+y+'v18m-9 -9h18','none',ink,4);
+    }
+    return svg;
+  }
+
+  // The existing intake still owns draft recovery, validation and every provider action.
+  function studioStart({studio, heading, prompt, hint, placeholder, limit, button: go, begin, more = [], after}) {
+    const id = studio+'-start-title';
+    const input = make('input','input');
+    input.type = 'text'; input.id = id; input.maxLength = limit; input.placeholder = placeholder;
+    const label = make('label','field-label',prompt);
+    label.htmlFor = id;
+    const form = make('form','studio-start-form');
+    go.type = 'submit';
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (!go.disabled) begin(input.value.trim(),go);
+    });
+    add(form, add(make('div','field'), label, input), add(make('div','bar'),go,...more));
+    if (after) form.append(add(make('details'), make('summary','','What happens next'), make('p','quiet',after)));
+    const intro = make('section','card studio-start');
+    return add(intro, make('h2','card-title',heading), make('p','studio-start-hint',hint), form, sample(studio));
+  }
+
   // A page in a background tab asks nothing. `shown()` resolves at once while the page is
   // shown, else as soon as it is shown again, so a polling loop that awaits it before each
   // request pauses while hidden and resumes promptly, without a second timer.
@@ -1295,6 +1354,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     return k;
   }
 
-  return { DIFF_LIMIT, SAVE_WAIT, POLL, DIFF_WAIT, SELECTION, make, add, hidden, shown, redraw, confirmInPlace, words, diffWords, age, kit, slideContent, ReviewDraft, Intake, trapSheet, cultTabs, cultExpandable };
+  return { DIFF_LIMIT, SAVE_WAIT, POLL, DIFF_WAIT, SELECTION, make, add, studioStart, hidden, shown, redraw, confirmInPlace, words, diffWords, age, kit, slideContent, ReviewDraft, Intake, trapSheet, cultTabs, cultExpandable };
 })();
 if (typeof module === 'object' && module.exports) module.exports = Drafting;
