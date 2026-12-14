@@ -236,7 +236,7 @@ async function sDeskStart(){
   const proof=Drafting.cover('blog',held.brief?'Solution brief':'Blog post','Your working title');
   const update=()=>proof.update(held.title,held.audience);
   update();form.addEventListener('input',update);
-  sPage(steps,sAdd(sNode('div','writing-layout'),form,proof.node));
+  sPage(steps,sAdd(sNode('div','writing-layout studio-proof-layout'),form,proof.node));
   sDeskIntakeControls(held);
 }
 function sDeskStartAgain(held){if(studio.screen==='desk-start'&&studio.deskStart===held)sDeskStart();}

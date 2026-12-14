@@ -45,6 +45,39 @@ async function check(browser, studio, width, height, colorScheme) {
     const title = page.locator(studio === 'blog' ? '#desk-title' : '#new-title');
     await title.waitFor();
     assert.equal(await title.inputValue(), text);
+    const button = name => page.getByRole('button', {name, exact: true});
+    if (studio === 'blog') {
+      await page.locator('#desk-point').fill('A practical takeaway');
+      await button('Next · Writing preferences').click();
+      await button('Write draft').waitFor();
+    } else if (studio === 'presentation') {
+      await page.locator('#new-audience').fill('A new teammate');
+      await page.locator('#new-goal').fill('Understand a process');
+      await button('Next').click();
+      await page.locator('.intake-outcome').waitFor();
+      await button('Start').waitFor();
+    } else {
+      await page.locator('#new-topic').fill('Complete a task');
+      await page.locator('#new-audience').fill('A new teammate');
+      await button('Next').click();
+      const web = page.locator('[data-key="research-external"]');
+      await web.waitFor();
+      assert.equal(await web.isChecked(), false);
+      assert.ok(await web.evaluate(el => el.getBoundingClientRect().bottom < innerHeight));
+      await button('Next').click();
+      await page.locator('#new-problem:visible').waitFor();
+      assert.ok(await web.evaluate(el => document.activeElement === el));
+      await web.check();
+      await page.locator('#new-problem').waitFor({state: 'hidden'});
+      await button('Next').click();
+      await page.locator('.intake-outcome').filter({hasText: 'Web search'}).waitFor();
+      await button('Start').click();
+      await page.locator('.lesson-outline').waitFor({timeout: 15000});
+      await page.locator('.lesson-expand').first().click();
+      await page.locator('.lesson-fields:visible [data-key$="-title"]').first().waitFor();
+      assert.equal(await page.locator('.toast:visible').count(), 0);
+    }
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     assert.deepEqual(errors, []);
     console.log('PASS', studio, width);
   } finally {
@@ -57,7 +90,7 @@ async function check(browser, studio, width, height, colorScheme) {
   const browser = await chromium.launch({executablePath: process.env.CHROMIUM});
   try {
     for (const studio of Object.keys(fixtures)) {
-      for (const size of [[390, 844, 'dark'], [320, 640, 'light'], [1440, 900, 'light']]) {
+      for (const size of [[390, 844, 'dark'], [320, 640, 'light'], [768, 1024, 'light'], [1440, 900, 'light']]) {
         await check(browser, studio, ...size);
       }
     }

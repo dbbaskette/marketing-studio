@@ -302,4 +302,15 @@ a primary action that opens the studio’s existing setup flow. Leave the title 
 so people can explore setup first. The studio owns draft recovery and approvals.
 The decorative drawing uses the studio colors, moves above the title on phones
 and stays out of the accessibility tree. Run `node tests/studio_start_browser.cjs`
-with Playwright available to check the layout and title handoff.
+with Playwright available to check the layout, title handoff and first decisions.
+
+For a multi-step start, pass `preview` to `Drafting.Intake.pages` or use
+`Drafting.cover` inside `.studio-proof-layout` on a standalone page. Show the live title and audience beside
+the form when space allows. On smaller screens give that space back to the fields.
+Keep Back, Save and close, and the next action reachable while the fields scroll.
+Put Discard draft away from those actions and retain its confirmation.
+
+Explain what the primary action produces and which decision comes next. Keep
+source permissions explicit. Show web search or approved sites in the summary
+even when no files were added. When someone is reading their training outline,
+leave room for the lessons by skipping the duplicate plan notification.

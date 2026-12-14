@@ -4942,7 +4942,11 @@ body[data-product="Training Studio"] .desk-selection:not([hidden]) { width:max-c
 .studio-option > summary { padding:.7rem .25rem; min-height:44px; cursor:pointer; color:var(--accent); font-weight:600; }
 .studio-option > summary:hover { text-decoration:underline; }
 .studio-option[open] { padding-bottom:.65rem; }
-@media (max-width:70rem) { .studio-proof { display:none; } }
+.studio-proof-layout { display:grid; grid-template-columns:minmax(0,2fr) minmax(16rem,1fr); gap:2rem; }
+@media (max-width:70rem) {
+  .studio-proof { display:none; }
+  .studio-proof-layout { grid-template-columns:minmax(0,46rem); }
+}
 
 /* Creation sheets share the same proof and a stable row for forward navigation. */
 body:has(.sheet:not([hidden]) .illustrated-intake) { overflow:hidden; }
