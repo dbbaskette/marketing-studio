@@ -356,6 +356,13 @@ def validate_project(project: dict) -> dict:
                 and math.isclose(scene[k], preset[k], abs_tol=.001) for k in ('width', 'height')),
                 'The scene dimensions must match its selected page preset.')
         elements = records(scene.get('elements'), 'Scene elements')
+        if scene.get('art_mode') == 'editorial':
+            require(text(scene.get('transcript')) and text(scene.get('source_line'))
+                    and isinstance(scene.get('art_regions'), list) and len(scene['art_regions']) == 1
+                    and isinstance(scene['art_regions'][0], dict) and scene['art_regions'][0].get('bounds') == [0, 0, scene['width'], scene['height']]
+                    and len(elements) <= 1 and all(e.get('kind') == 'artwork'
+                    and e.get('bounds') == [0, 0, scene['width'], scene['height']] for e in elements.values()),
+                    'An editorial poster needs its full-page artwork frame and matching copy.')
         for element in elements.values():
             require(element.get('kind') in ('text', 'artwork', 'shape', 'chart', 'connector'),
                     'The scene element type is unsupported.')

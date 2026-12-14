@@ -18,7 +18,9 @@ def compose(store, project: dict, *, draft=False) -> str:
     root = ET.Element('{' + NS + '}svg', {'viewBox': f'0 0 {scene["width"]} {scene["height"]}',
                       'role': 'img', 'aria-label': project['brief']['title']})
     ET.SubElement(root, 'title').text = project['brief']['title']
-    ET.SubElement(root, 'desc').text = 'Single-page infographic. Text, diagrams, pictograms and chart marks are editable; embedded artwork is raster.'
+    editorial_page = scene.get('art_mode') == 'editorial'
+    ET.SubElement(root, 'desc').text = (scene['transcript'] + '\n' + scene['source_line'] if editorial_page else
+        'Single-page infographic. Text, diagrams, pictograms and chart marks are editable; embedded artwork is raster.')
     ET.SubElement(root, 'rect', {'width': str(scene['width']), 'height': str(scene['height']), 'fill': scene['background']})
     for element in scene['elements']:
         x, y, width, height = element['bounds']
@@ -129,6 +131,8 @@ def accessible_text(project: dict, *, draft=False) -> str:
     elements = {element['id']: element for element in scene['elements']}
     regions = {region['id']: region for region in scene.get('art_regions', [])}
     output = [project['brief']['title'], 'DRAFT — not approved' if draft else 'Approved infographic', '']
+    if scene.get('art_mode') == 'editorial':
+        output.extend([scene['transcript'], '', scene['source_line'], ''])
     for key in scene['reading_order']:
         item = elements.get(key)
         if item is None:

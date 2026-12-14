@@ -245,5 +245,4 @@
 .ig-sheet .create-flow > :is(.problem, .bar):empty { display: none; }
 .ig-sheet .create-flow > .ig-source-options { margin-top: .6rem; }
 
-.ig-art-choice { min-height: 2.75rem; cursor: pointer; font-weight: 600; }
-.ig-art-choice input { width: 1.2rem; height: 1.2rem; }
+.ig-transcript { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }

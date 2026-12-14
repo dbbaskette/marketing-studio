@@ -111,7 +111,7 @@ def parser():
             operation.add_argument('--folder')
             operation.add_argument('--reconcile', action='store_true')
         if name == 'build':
-            operation.add_argument('--art-mode', choices=('story', 'illustrated', 'diagram'))
+            operation.add_argument('--art-mode', choices=('editorial', 'story', 'illustrated', 'diagram'))
         if name == 'layout': operation.add_argument('--arrangement', choices=('infographic', 'stack', 'columns'), default='infographic')
         if name == 'suggest':
             operation.add_argument('--automatic', action='store_true')
@@ -120,6 +120,7 @@ def parser():
         if name == 'restore': operation.add_argument('--sha256')
         if name == 'revise-story': operation.add_argument('--block-id')
         if name == 'review':
+            operation.add_argument('--copy-checked', action='store_true')
             operation.add_argument('--export-id', required=True)
             operation.add_argument('--observation', required=True, action='append', dest='observations')
     return top

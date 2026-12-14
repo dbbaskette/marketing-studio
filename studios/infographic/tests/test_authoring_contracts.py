@@ -61,7 +61,7 @@ class AuthoringContractTests(Isolated):
                     save_asset(self.folder, (destination / 'page.png').read_bytes(), 'image/png')])
         self.engine.assistant = Author({'agent': 'codex', 'model': 'synthetic-model'}, run=run)
         self.engine.adapters = {'gemini': Adapter}; self.engine.configuration = {'image_provider': 'gemini'}
-        self.engine.build(self.ident, expected_revision=p['revision'], request_id='synthetic_build')
+        self.engine.build(self.ident, expected_revision=p['revision'], request_id='synthetic_build', art_mode='illustrated')
         p = self.store.read(self.ident)
         self.assertIsNone(p['approval'])
         review = self.engine.inspect_images(self.ident, expected_revision=p['revision'])

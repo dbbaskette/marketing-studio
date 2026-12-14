@@ -139,6 +139,50 @@ class VisualPageTests(Isolated):
         self.assertGreater(refused.exception.over, 0)
         self.assertIsNone(p["scene"])
 
+    def test_grouped_portrait_keeps_nine_evidence_captions_with_or_without_art(self):
+        from runner import visual_scene
+
+        for preset in ("a4", "letter", "digital"):
+            p = project(self.store, "parts", preset=preset, art=True)
+            blocks = p["stories"][0]["blocks"]
+            base = blocks.pop()
+            for i, title in enumerate(("Event sources", "Review", "Follow up")):
+                block = deepcopy(base)
+                block.update(id=f"g{i}", title=title, illustration=i == 0)
+                if i:
+                    block["illustration_role"] = ""
+                nodes = block["visual"]["nodes"]
+                del nodes[3:]
+                block["fact_ids"] = block["fact_ids"][:3]
+                for node, fact in zip(nodes, p["facts"]):
+                    node["caption"] = fact["value"]
+                blocks.append(block)
+            for mode in ("illustrated", "diagram"):
+                with self.subTest(preset=preset, mode=mode):
+                    page = visual_scene.plan(p, art_mode=mode)
+                    p["scene"] = page
+                    self.assertEqual(
+                        len(page["art_regions"]), int(mode == "illustrated")
+                    )
+                    items = page["elements"]
+                    by_id = {e["id"]: e["bounds"] for e in items}
+                    if page["art_regions"]:
+                        x, y, _, h = page["art_regions"][0]["bounds"]
+                        tx, _, tw, _ = by_id["headline"]
+                        self.assertLessEqual(tx + tw, x)
+                        self.assertLessEqual(y + h, by_id["g0_field"][1])
+                    captions = [e for e in items if e["id"].endswith("_caption")]
+                    self.assertEqual(len(captions), 9)
+                    self.assertEqual(
+                        [c["fact_ids"] for c in captions], [["f0"], ["f1"], ["f2"]] * 3
+                    )
+                    self.assertIn(captions[-1]["text"], svg.accessible_text(p))
+                    for e in items:
+                        if e["kind"] == "text":
+                            self.assertGreaterEqual(
+                                checks.contrast(e["color"], e["background"]), 4.5
+                            )
+
     def test_portrait_uses_a_focal_image_then_one_continuous_reading_path(self):
         from runner import visual_scene
 

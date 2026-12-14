@@ -69,6 +69,10 @@ def plan(project, *, body_size=None, art_mode="story"):
         story is not None and not story.get("omissions"),
         "Choose a story with all required ideas first.",
     )
+    if art_mode == "editorial":
+        from . import editorial
+
+        return editorial.plan(project, story)
     size = PRESETS[project["brief"]["preset"]]
     width, height, digital = size["width"], size["height"], size["unit"] == "px"
     # A landscape page is laid out across (blocks side by side), with margins from its short
@@ -225,6 +229,195 @@ def plan(project, *, body_size=None, art_mode="story"):
     bottom = height - margin - footer_h - gap
     blocks = story["blocks"]
 
+    def field_guide():
+        """Give related questions their own bands. Keep the detail beside each label."""
+        if wide or not 2 <= len(blocks) <= 4:
+            return False
+        art = [b for b in blocks if b["illustration"]]
+        if len(art) > 1:
+            return False
+        groups = []
+        for b in blocks:
+            visual = b.get("visual") or {}
+            # Do not flatten relationships, measurements or dated events.
+            if (
+                b["kind"] not in ("parts", "concept", "comparison")
+                or evidence.quantitative(b, [facts[k] for k in b["fact_ids"]])
+                or visual.get("links")
+                or not 2 <= len(visual.get("nodes", [])) <= 4
+            ):
+                return False
+            groups.append(visual["nodes"])
+        if sum(bool(n.get("caption")) for group in groups for n in group) < 6:
+            return False
+
+        def depth(value, span, size):
+            return len(wrapped(value, span, size)) * size * 1.4
+
+        # The lead image shares the masthead. Reserve the body for comparisons.
+        title_w = usable * 0.52 if art else usable
+        art_w = usable - title_w - gap
+        title_size = max(body, min(usable * 0.071, body * 2.85))
+        title_h = depth(story["headline"], title_w, title_size)
+        intro_h = depth(story["takeaway"], title_w, body * 1.08)
+        mast = max(title_h + intro_h + gap * 0.4, art_w * 0.5 if art else 0)
+        y = margin + mast + gap * 1.25
+        if art and mast > height * 0.25:
+            return False
+        side = usable * 0.285
+        icon = body * 2.05
+        icon_x = margin + side + gap * 2
+        left = icon_x + icon + gap
+        measure = width - margin - left
+        label_size = body * 1.17
+        head_size = body * 1.43
+        sections = []
+        for b, nodes in zip(blocks, groups):
+            heading_h = depth(b["title"], side, head_size)
+            summary_h = depth(b["text"], side, body)
+            rows = []
+            for n in nodes:
+                label_h = depth(n["label"], measure, label_size)
+                detail_h = depth(n["caption"], measure, body) if n.get("caption") else 0
+                rows.append((label_h, detail_h))
+            minimum = max(
+                heading_h + gap * 2.3 + summary_h,
+                sum(max(icon, a + c) for a, c in rows) + (len(rows) - 1) * gap * 0.65,
+            )
+            sections.append((minimum + 2 * gap, rows))
+        spare = bottom - y - sum(section[0] for section in sections)
+        if spare < 0:
+            return False
+
+        top = margin + (mast - title_h - intro_h - gap * 0.4) / 2
+        words(
+            "headline",
+            story["headline"],
+            margin,
+            top,
+            title_w,
+            title_size,
+            role="heading",
+            color=ink,
+            weight=700,
+        )
+        words(
+            "takeaway",
+            story["takeaway"],
+            margin,
+            top + title_h + gap * 0.4,
+            title_w,
+            body * 1.08,
+            color=accent,
+            weight=600,
+        )
+        if art:
+            reserve(
+                art[0],
+                width - margin - art_w,
+                margin + (mast - art_w * 0.5) / 2,
+                art_w,
+                art_w * 0.5,
+            )
+        for i, (b, nodes, section) in enumerate(zip(blocks, groups, sections)):
+            bid = b["id"]
+            minimum, rows = section
+            h = minimum + spare / len(blocks)
+            last = i == len(blocks) - 1
+            field = ink if last else surface if i % 2 == 0 else canvas
+            rail = ink if last else accent if i % 2 == 0 else surface
+            side_fg = ink if not last and i % 2 else canvas
+            fg = canvas if last else ink
+            mark = canvas if last else accent
+            shape(bid + "_field", 0, y, width, h, color=field, block=bid)["radius"] = 0
+            shape(bid + "_rail", 0, y, margin + side + gap, h, color=rail, block=bid)[
+                "radius"
+            ] = 0
+            shape(
+                bid + "_rule",
+                margin,
+                y + gap * 1.35,
+                side * 0.24,
+                body * 0.26,
+                color=side_fg,
+                block=bid,
+            )["radius"] = 0
+            sy = y + gap * 2.3
+            sy += words(
+                bid + "_heading",
+                b["title"],
+                margin,
+                sy,
+                side,
+                head_size,
+                role="heading",
+                weight=700,
+                block=bid,
+                refs=b["fact_ids"],
+                color=side_fg,
+                background=rail,
+            )
+            words(
+                bid + "_text",
+                b["text"],
+                margin,
+                sy + gap,
+                side,
+                body,
+                block=bid,
+                refs=b["fact_ids"],
+                color=side_fg,
+                background=rail,
+            )
+            padding = (h - sum(max(icon, a + c) for a, c in rows)) / len(rows)
+            cy = y
+            for n, (label_h, detail_h) in zip(nodes, rows):
+                key = bid + "_node_" + n["id"]
+                refs = n["fact_ids"]
+                row_h = max(icon, label_h + detail_h) + padding
+                center = cy + row_h / 2
+                shape(
+                    key + "_icon",
+                    icon_x,
+                    center - icon / 2,
+                    icon,
+                    icon,
+                    color=mark,
+                    glyph=n["icon"],
+                    refs=refs,
+                    block=bid,
+                )
+                ty = center - (label_h + detail_h) / 2
+                words(
+                    key + "_label",
+                    n["label"],
+                    left,
+                    ty,
+                    measure,
+                    label_size,
+                    weight=700,
+                    refs=refs,
+                    block=bid,
+                    color=mark,
+                    background=field,
+                )
+                if n.get("caption"):
+                    words(
+                        key + "_caption",
+                        n["caption"],
+                        left,
+                        ty + label_h,
+                        measure,
+                        body,
+                        refs=refs,
+                        block=bid,
+                        color=fg,
+                        background=field,
+                    )
+                cy += row_h
+            y += h
+        return True
+
     # A single portrait sequence gets one continuous reading path, with space
     # reserved for the focal image before any image request. Complex graphs,
     # charts and landscape pages keep their relationship-aware grid.
@@ -339,13 +532,14 @@ def plan(project, *, body_size=None, art_mode="story"):
             background=ink,
         )
         y += gap * 0.65
+        previous = None
         for i, node in enumerate(nodes):
             key = bid + "_node_" + node["id"]
             refs = node["fact_ids"]
             row_h = rows[i] + extra
             center = y + row_h / 2
             cx = margin + icon / 2
-            if i:
+            if previous is not None:
                 edge_refs = (
                     edges[i - 1]["fact_ids"]
                     if edges
@@ -465,7 +659,7 @@ def plan(project, *, body_size=None, art_mode="story"):
         return result
 
     try:
-        composed = sequence()
+        composed = field_guide() or sequence()
     except Invalid:
         # A word may need the wider grid. Do not drop content to force a style.
         elements.clear()

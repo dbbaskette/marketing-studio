@@ -1,6 +1,6 @@
 # Infographic Studio
 
-Turn a process, comparison or set of measurements into one visual page. You choose the takeaway and the evidence, edit the words beside a preview, then download the approved page as PNG, PDF, editable SVG or accessible text.
+Turn a process, comparison or set of measurements into one visual page. You choose the takeaway and the evidence, review an illustrated poster or edit a diagram, then download PNG, PDF, SVG or accessible text.
 
 ![Infographic Studio with a folded sheet showing a process diagram, a bar chart, and a ring chart.](docs/assets/infographic-studio-banner.jpg)
 
@@ -20,7 +20,7 @@ Suppose you have an onboarding checklist and need a handout. Try *“Show new pa
 
 1. **Capture the information.** Choose **New infographic → Use my material**. Paste the checklist or upload it. You can also use CSV data, a public link, a Google Doc or Google Slides. Read the captured text before continuing.
 2. **Pick the story.** Give the audience, takeaway and anything the page must show. Choose A4, US Letter or a digital portrait, or a landscape widescreen 16:9 or social size. **Find the story** proposes ways to use the evidence. Pick one with **Use this story**.
-3. **Build the page.** Choose **Build page**, confirm with **Create draft** and inspect the preview at its intended size. Use **Edit words** to fix a heading or label, then **Update preview**. For a chart, check that its values, units and comparison period match your source.
+3. **Build the page.** Choose **Build page**, confirm with **Create draft** and inspect the preview at its intended size. Choose **Revise poster** for a full-page illustration. On an editable layout, use **Edit words** and **Update preview**. For a chart, check that its values, units and comparison period match your source.
 4. **Approve what you see.** Open **Review page**, record your review and run the local checks. Resolve any findings, then choose **Approve revision N** to prepare files for that version. If preparation is interrupted, **Prepare approved files** retries it.
 5. **Choose a file or destination.** Download a file for local use, or choose **Deliver approved page** for the available PDF and Google Doc delivery options.
 
@@ -36,7 +36,9 @@ For a Training Studio job aid, choose **Import selected studio material**, selec
 
 ## Choose what the image explains
 
-Open **Build page**. On a new explanatory layout, **Include a focal illustration** follows the story’s recommendation. Select it to show how the parts work together in one scene. Clear it for a local diagram without an image request. The panel tells you which account will be used before you choose **Create draft**. The setting applies to this layout and leaves your story intact.
+Open **Build page**. New explainers start with **Editorial poster** when image generation is available. The image provider receives the copy and source names and draws the entire page. Review the account disclosure before choosing **Create draft**. Compare the printed words with **Original copy**, including any numbers or labels inside illustrations. Confirm the wording, sources and readability in **Review page** before approving. Assistant inspection can flag issues but cannot confirm the copy for you.
+
+Choose **Editable with illustration** to keep labels separate from the artwork, or **Editable graphics** to build locally without image generation. Timelines, linked diagrams, measured charts and locked wording stay editable. Existing pages keep their saved layout.
 
 For a short process, try a portrait page with two to four steps. Give each step a verb and one useful detail. At phone size, check that you can tell what the page teaches and where to look next. For a measured comparison, use the exact chart and verify the units and time period. [How Infographic Studio designs a page](docs/visual-design.md)
 
@@ -46,7 +48,7 @@ For a short process, try a portrait page with two to four steps. Give each step 
 | --- | --- |
 | **PNG** | A finished image for a website, post or slide |
 | **One-page PDF** | Printing or sharing a fixed page |
-| **SVG** | Editing labels and chart marks in a vector editor. Generated artwork stays raster. |
+| **SVG** | Native labels and chart marks are editable. An editorial poster is one embedded image with a text description. |
 | **Accessible text** | Reading or reusing the page’s information as text |
 
 Optional artwork uses the provider in **Shared settings → Document graphics**. Codex drawing depends on your account and installed runtime. Gemini drawing uses the configured picture model and bills to your Gemini API key. [Provider setup](docs/provider-capabilities.md) · [Live acceptance and release status](../../docs/infographic-first-release-readiness.md)

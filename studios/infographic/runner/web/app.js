@@ -933,7 +933,7 @@ function renderProject() {
   if(stage==='choose')needs=p.stories.length>1?'Pick the version that makes your point clearest.':'Use this story or ask for changes.';
   if(savedPlan&&(!stage||stage==='story')){next=['Check saved proposal',()=>action('suggest')];needs='Check saved proposal: it is checked on this computer, without using assistant allowance.';}
   if(p.scene&&needsArtwork){next=['Build page',compose];needs='Build page: this page still needs its artwork.';}
-  if(selected&&!nativeReady&&(!p.scene||!p.scene.visual_version)){next=['Make this story visual',()=>reviseStorySheet(selected,true)];needs='Make this story visual: its labels are too long for diagrams, so your assistant suggests a visual plan first.';}
+  if(selected&&!nativeReady&&!held.editorial_available&&(!p.scene||!p.scene.visual_version)){next=['Make this story visual',()=>reviseStorySheet(selected,true)];needs='Make this story visual: its labels are too long for diagrams, so your assistant suggests a visual plan first.';}
   else if(selected&&p.scene&&!p.scene.visual_version){next=['Rebuild visual layout',()=>action('visual-layout')];needs='Rebuild visual layout: this page uses an older layout. Rebuilding runs on this computer.';}
   const failedStep=held.workflow_recovery;
   if(failedStep?.current&&failedStep.state==='failed'&&failedStep.next_action){next=[failedStep.next_label,()=>action(failedStep.next_action,failedStep.next_values,failedStep.revision)];needs=failedStep.next_label+': '+failedStep.label+' could not finish. Completed work is kept.';}
@@ -956,7 +956,7 @@ function renderProject() {
   parts.push(staleCard(p));
   if(held.workflow_recovery?.state==='failed') parts.push(card('Work kept after a failed step',recoveryContent(held.workflow_recovery)));
   if(held.recovery.length) parts.push(card('Image work needs attention',...held.recovery.map(r=>add(make('div','stack'),make('p','',r.message),r.local_artwork_available?button('Recover saved artwork',()=>action('image-recover',{request_id:r.attempt_id})):button('Cancel uncertain request',()=>action('image-cancel',{request_id:r.attempt_id}))))));
-  if(selected&&((p.scene&&!p.scene.visual_version)||!nativeReady)){
+  if(selected&&((p.scene&&!p.scene.visual_version)||(!nativeReady&&!held.editorial_available))){
     parts.push(card('Make this a visual infographic',make('p','','Earlier versions and captured facts are kept. A visual plan uses concise labels, diagrams and comparisons rather than paragraph blocks.'),
       button('Make this story visual',()=>reviseStorySheet(selected,true)),
       nativeReady?button('Rebuild visual layout',()=>action('visual-layout')):make('p','quiet','This older plan uses sentence-length labels. Make a visual plan first so the diagrams remain readable.')));
@@ -981,7 +981,7 @@ function renderProject() {
   parts.push(chosenStory);
   if(p.scene) {
     parts.push(detail('Layout alternatives',button('Visual infographic',()=>nativeReady?action('visual-layout'):reviseStorySheet(selected,true)),button('Stacked blocks',()=>action('layout',{arrangement:'stack'})),button('Two columns',()=>action('layout',{arrangement:'columns'}))));
-    if(p.scene.art_regions?.length)parts.push(partAt('artwork',detail('Artwork and image brief',card('Explanatory artwork',button('Revise this artwork',reviseArtSheet),make('p','','Artwork is raster; labels and chart marks stay editable. Review the exact art direction before starting or editing an image.'),...p.assets.map(a=>button('Compose saved image '+a.id,()=>action('compose-image',{asset_id:a.id}))),button('Suggest precise art direction',()=>action('art-direct')),detail('Advanced: write the art direction yourself',button('Describe subjects and relationships',artSheet)),...p.image_briefs.map(b=>detail('Saved image brief',make('pre','ig-csv-preview',b.prompt),button('Generate artwork using selected provider',()=>startImage(b))))))));
+    if(p.scene.art_regions?.length)parts.push(partAt('artwork',detail('Artwork and image brief',card('Explanatory artwork',button('Revise this artwork',reviseArtSheet),make('p','',p.scene.art_mode==='editorial'?'The whole poster is one image. Revise it to correct printed text or artwork.':'Labels and chart marks stay editable alongside the illustration.'),...p.assets.map(a=>button('Compose saved image '+a.id,()=>action('compose-image',{asset_id:a.id}))),button('Suggest precise art direction',()=>action('art-direct')),detail('Advanced: write the art direction yourself',button('Describe subjects and relationships',artSheet)),...p.image_briefs.map(b=>detail('Saved image brief',make('pre','ig-csv-preview',b.prompt),button('Generate artwork using selected provider',()=>startImage(b))))))));
     if(delivery?.current)parts.push(partAt('review',finishCard(p,delivery,checked,approved)));
   }
   for(const sent of held.google_deliveries||[])parts.push(card((sent.current?'Google delivery':'Earlier Google delivery')+' · revision '+pageOf(sent),sent.url?googleLink(sent.url,'Open delivered Google Doc'):make('p','quiet','Outcome uncertain. Read-only reconciliation checks for the saved request; it never resends.'),sent.url?null:button('Reconcile Google delivery',()=>action('google-deliver',{export_id:sent.export_id,request_id:sent.request_id,account:sent.account,folder:sent.folder,reconcile:true},sent.revision))));
@@ -1151,11 +1151,15 @@ function workbench(p,delivery){
     const library=delivery.approved_current?keptPart(delivery):null;
     if(!p.scene)view.append(make('p','','Your current work, revision '+n+', has no page yet. '+again),make('p','quiet','This is revision '+pageOf(delivery)+(delivery.draft?', a draft.':'. Its approved files stay downloadable and unchanged.')));
     else if(kept)add(view,make('p','quiet','Shows approved revision '+pageOf(delivery)+'. Prepare the approved files for revision '+n+' on this computer so they carry its title. Nothing is sent anywhere.'),primary==='Prepare approved files'?null:button('Prepare approved files',()=>action('export',{draft:false}),true));
-    else view.append(make('p','quiet',delivery.current?'Revision '+pageOf(delivery)+(delivery.approved_current?' · Approved files are ready.':' · Select text on the page to edit.'):'Shows revision '+pageOf(delivery)+'. Your current work is revision '+n+'.'));
+    else view.append(make('p','quiet',delivery.current?'Revision '+pageOf(delivery)+(delivery.approved_current?' · Approved files are ready.':p.scene.art_mode==='editorial'?' · Editorial poster. Check every word before approval.':' · Select text on the page to edit.'):'Shows revision '+pageOf(delivery)+'. Your current work is revision '+n+'.'));
     if(!delivery.current&&p.scene&&!kept&&primary!=='Update preview')view.append(button('Update preview',()=>action('preview')));
     if(delivery.approved_current){
       const mainFile=tools.firstElementChild;
       view.append(add(make('div','ig-output bar'),mainFile,detail('More formats and sharing',tools)));
+    }
+    if(p.scene?.art_mode==='editorial'&&delivery.current){
+      zooming.append(button('Revise poster',reviseArtSheet));
+      view.append(detail('Original copy',make('p','ig-transcript',p.scene.transcript+'\n\n'+p.scene.source_line)));
     }
     view.append(zooming,scroll);
     if(!delivery.approved_current)view.append(detail('Download '+(delivery.draft?'draft':'earlier files'),tools));
@@ -1537,22 +1541,32 @@ async function compose(){
     if(!capability.renderer_available){rendererSheet();return;}
     const p=held.project,story=p.stories.find(s=>s.id===p.selected_story);
     const planned=p.scene?p.scene.art_regions?.length:story.blocks.some(b=>b.illustration);
-    const canIllustrate=story.blocks.some(b=>b.kind!=='numbers'&&
-      (!['parts','comparison'].includes(b.kind)||b.quantitative===false||
-        (b.quantitative==null&&b.fact_ids.every(id=>typeof p.facts.find(f=>f.id===id)?.value==='string'))));
-    const choice=!p.scene&&(planned||canIllustrate)?make('input'):null;
+    const format=field('Page design','','select');
+    const canDraw=capability.state!=='unavailable';
+    const option=(value,label)=>{
+      const item=make('option','',label);item.value=value;format.input.append(item);
+    };
+    if(!p.scene){
+      if(held.editorial_available&&canDraw)option('editorial','Editorial poster');
+      if(canDraw&&(planned||held.editorial_available))option('illustrated','Editable with illustration');
+      option('diagram','Editable graphics');
+      format.input.value=held.editorial_available&&canDraw?'editorial':planned&&canDraw?'illustrated':'diagram';
+    }
     const note=make('p','quiet');note.setAttribute('aria-live','polite');
     const explain=()=>{
-      const art=choice?choice.checked:planned;
-      note.textContent=art?'Your assistant directs the illustration. '+capability.disclosure:
-        'The page uses editable text and graphics. No image request.';
+      const mode=p.scene?(p.scene.art_mode==='editorial'?'editorial':planned?'illustrated':'diagram'):format.input.value;
+      note.textContent=mode==='editorial'?
+        'Your image provider receives the page copy and source names. Check the printed words before approval. '+capability.disclosure:
+        mode==='illustrated'?'Edit the words separately from the illustration. '+capability.disclosure:
+        (canDraw?'':'Image generation is unavailable. ')+'Build with editable text and graphics on this computer. No image request.';
     };
-    if(choice){choice.type='checkbox';choice.checked=!!planned;choice.addEventListener('change',explain);}
+    format.input.addEventListener('change',explain);
     explain();
-    sheet('Build this page',make('h3','card-title',story.headline),storyThumbnail(story),
-      choice?add(make('label','bar ig-art-choice'),choice,make('span','','Include a focal illustration')):null,
+    sheet('Build this page',make('h3','card-title',story.headline),make('p','',story.takeaway),
+      p.scene?null:format.wrap,
+      !p.scene&&!held.editorial_available?make('p','field-hint','This story uses precise wording, dates, links or measurements. Keep those elements editable.'):null,
       note,add(make('div','bar'),button('Create draft',async()=>{
-      const art_mode=!choice?'story':!choice.checked?'diagram':planned?'story':'illustrated';
+      const art_mode=p.scene?'story':format.input.value;
       if(!p.brand){try{await request('/api/brand-current',{id:p.id,expected_revision:p.revision});await openProject(p.id);}catch(f){error(f.message);return;}}
       // A build draws its page itself (once, after any artwork is placed) and shows it: there
       // is no second preview to ask for.
@@ -1568,10 +1582,18 @@ async function startImage(brief){
 function reviewSheet(delivery){
   const observations=field('What did you inspect on the actual composed page?','','textarea');
   observations.input.addEventListener('input',()=>{if(lines(observations.input.value).length)invalid(observations,'');});
-  const record=()=>{const seen=lines(observations.input.value);if(!seen.length){invalid(observations,'Record what you inspected on the actual page.');return;}return action('review',{export_id:delivery.id,observations:seen,then_check:true});};
+  const scene=held.project.scene,poster=scene?.art_mode==='editorial';
+  const confirm=make('input');confirm.type='checkbox';
+  const expected=poster?add(make('div','stack'),
+    detail('Compare with original copy',make('p','ig-transcript',scene.transcript+'\n\n'+scene.source_line)),
+    add(make('label','check'),confirm,make('span','','I verified the wording, sources, colors and readability, including labels in the artwork.'))):null;
+  const record=()=>{
+    if(poster&&!confirm.checked){confirm.setCustomValidity('Check the poster against the original copy first.');confirm.reportValidity();confirm.focus();return;}
+    const seen=lines(observations.input.value);if(!seen.length){invalid(observations,'Record what you inspected on the actual page.');return;}return action('review',{export_id:delivery.id,observations:seen,then_check:true,...(poster?{copy_checked:true}:{})});};
+  confirm.addEventListener('change',()=>confirm.setCustomValidity(''));
   const picture=make('img','ig-review-page');picture.alt='Draft revision '+pageOf(delivery);
   sheet('Review page',add(make('div','ig-review-layout'),picture,add(make('div','stack'),
-    make('p','','Check the facts, text and layout in revision '+pageOf(delivery)+'. Approval comes after the checks.'),observations.wrap)),detail('Optional: ask your assistant to inspect it',make('p','quiet','Your assistant looks at the actual page and artwork and records located findings. It uses your assistant allowance and never approves.'),button('Inspect page with assistant',()=>action('inspect-images',{then_check:true}))),add(make('div','bar'),button('Record review and run checks',record,true),button('Cancel',closeSheet)));
+    make('p','','Check the facts, text and layout in revision '+pageOf(delivery)+'. Approval comes after the checks.'),expected,observations.wrap)),detail('Optional: ask your assistant to inspect it',make('p','quiet','Your assistant looks at the actual page and artwork and records located findings. It uses your assistant allowance and never approves.'),button('Inspect page with assistant',()=>action('inspect-images',{then_check:true}))),add(make('div','bar'),button('Record review and run checks',record,true),button('Cancel',closeSheet)));
   showPicture(delivery,picture,held.project.id);
 }
 // `page` is the page revision the person chose; `version` is its newest saved revision.
@@ -1682,7 +1704,7 @@ window.addEventListener('pageshow',event=>{
   if($('sheet').open&&$('sheet-title')?.textContent==='Team repository')void teamSheet();
 });
 
-function reviseArtSheet(){const change=field('What should change?','','textarea'),preserve=field('What should stay the same?','Keep all other subjects, relationships, brand, empty label regions and composition.','textarea');sheet('Revise the artwork',make('p','','This sends the saved original as a reference to your selected image provider. It uses provider allowance; the earlier artwork remains in history.'),change.wrap,preserve.wrap,add(make('div','bar'),button('Create referenced revision',()=>action('revise-art',{change:change.input.value,preserve:preserve.input.value,request_id:requestId()}),true),button('Cancel',closeSheet)));}
+function reviseArtSheet(){const change=field('What should change?','','textarea'),preserve=field('What should stay the same?',held.project.scene?.art_mode==='editorial'?'Preserve the supplied copy, composition and brand.':'Keep all other subjects, relationships, brand, empty label regions and composition.','textarea');sheet('Revise the artwork',make('p','','This sends the saved original as a reference to your selected image provider. It uses provider allowance; the earlier artwork remains in history.'),change.wrap,preserve.wrap,add(make('div','bar'),button('Create referenced revision',()=>action('revise-art',{change:change.input.value,preserve:preserve.input.value,request_id:requestId()}),true),button('Cancel',closeSheet)));}
 // Compare shows what a person can see: words by element, sources, story, layout and a
 // thumbnail of each side. The saved fields themselves wait behind Advanced.
 async function compareSheet(version,page=pageOf(version)){
