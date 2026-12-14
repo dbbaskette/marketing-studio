@@ -8,6 +8,7 @@ Decide who will read the page and what they should remember. Start with a headli
 
 - **A sequence** needs visible order. In a portrait, a single short process or timeline can follow a continuous vertical path. Put one action and its detail beside each symbol. Explicit edge labels and branching relationships stay in the diagram layout.
 - **An explanation** can use an illustration to show how parts fit together. Plan the subject, relationship, framing and aspect ratio first. Use one connected scene with clear silhouettes. Short titles and relevant pictograms can help people recognize the message, as discussed in [Borkin and colleagues’ visualization study](https://pubmed.ncbi.nlm.nih.gov/26390488/).
+- **A field guide** can answer several related questions on a portrait page. Group concrete checks or examples under short headings. Give each item a caption that adds useful detail. When at least six captions fit, a compact illustration can share the headline area. Keep a simpler layout when the evidence is thin.
 - **A comparison** needs comparable items. Place labels close to the things they explain. State a supported difference in the heading and retain period, unit and source context. See the [Office for National Statistics guide to chart text](https://service-manual.ons.gov.uk/data-visualisation/guidance/chart-text). Keep measured quantities in exact, editable marks. Never manufacture a percentage to imitate a reference.
 
 ## Check the exported page

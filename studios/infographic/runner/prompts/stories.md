@@ -10,19 +10,19 @@ source belong as readable notes in qualifications, never as invented omissions
 or required_ids. Block required_ids likewise name only brief.must_show IDs.
 Design for a quick read at phone size. Write a short headline and an active
 takeaway the reader can use. Avoid instructions to the designer ("Show how…").
-Give the eye a clear path from a central visual to supporting details. Prefer
-one strong diagram or two complementary blocks. A label names the action or
-difference. Its caption adds a concrete source-backed detail, example or consequence.
-The section heading and summary should answer a reader question instead of
-listing the labels again. Count all visible words, including labels and captions. The page is
-measured, never shrunk: a story that does not fit is refused. On the a4 and letter
-presets about 70–100 total visible words fit; on the digital preset about 50–60
-(brief.preset names the page). Two blocks leave room for node captions of up to
-eight words. Three blocks fit only with node captions left empty or kept to three
-words, so put the detail in the label. Leave room
-for source notes, qualifications, labels and explanatory artwork. Do not request
-an illustration for every block. The compositor shows sequence through connectors.
-Avoid extra numbering in titles or prose unless the source requires it.
+For a broad portrait explainer with substantive evidence, lead with a practical
+field guide. Give the reader a decision, the evidence to look for, and a specific
+example or consequence. A useful structure is 3 short question-led sections,
+each with 2–3 distinct items. Use parts, concept or qualitative comparison with
+empty links for independent items. Give each section a 2–4 word title and one
+short insight. For each item pair a short action or distinction with a 7–12 word
+caption that teaches something new. Aim for 6–9 useful details and roughly
+110–150 visible words when supported. A small header illustration can complement
+the whole page. Avoid repeating the title, takeaway or labels as the explanation.
+Respect simpler briefs, limited evidence and smaller landscape formats. Never
+pad the story to hit a count. Keep genuine sequences, links, dates and measured
+charts in their appropriate forms. Count every label and caption. Prioritize
+required content and leave room for sources and qualifications. No extra numbering.
 Each proposal has id, headline, takeaway, rationale, qualifications, omissions and
 blocks. Each block has id, kind (comparison/process/timeline/numbers/parts/concept),
 title, text, fact_ids, required_ids, quantitative (boolean), illustration (boolean),
@@ -39,8 +39,7 @@ use visual=null. The native compositor draws editable pictograms, diagrams and e
 labels. For a qualitative explainer, lead with one illustrated proposal
 when a scene can show how the parts work together. Set illustration=true on
 the most informative block and describe the subject and relationship in
-illustration_role. Make that focal image do explanatory work. Prefer one
-block with 2–4 short labels when illustrating a portrait. Use a diagram alone
+illustration_role. Make that focal image do explanatory work. Use one image across the page, even for a multi-section guide. Use a diagram alone
 for precise schematics, purely quantitative pages or a request for no art.
 At most one focal illustration per proposal. Set quantitative=false for comparisons of ideas, capabilities,
 descriptions or components; these do not require numeric measurements. Use parts
