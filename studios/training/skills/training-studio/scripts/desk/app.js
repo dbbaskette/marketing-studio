@@ -6217,10 +6217,8 @@ async function catchUp(compact = false) {
 // This page load, to tell a refusal said now from one kept with a saved form.
 const PAGE_LOAD = String(Date.now()) + '-' + String(Math.random()).slice(2);
 
-// The New training sheet opened from a Document Library item: that revision picked as a
-// source, said at the top of the sheet. Nothing is made until the person presses Start. An
-// item that is hidden, missing or cannot be read is said instead, and the sheet opens as it
-// would.
+// Preselect the linked Document Library revision and show it above the form.
+// Wait for Create outline. If the source is unavailable, explain why and open the form anyway.
 async function openFromLibrary(pick) {
   let read = null, why = '';
   try {
