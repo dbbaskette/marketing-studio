@@ -237,6 +237,31 @@ class StreamedRunsTests(Case):
         )
         self.assertEqual(self.log()[0]['outcome'], 'failed')
 
+    def test_codex_startup_notices_do_not_look_like_failed_work(self):
+        notices = [
+            {'type': 'item.completed', 'item': {'type': 'error', 'message': message}}
+            for message in (
+                'Under-development features enabled: skip_host_skill_discovery. More details.',
+                'Code Mode is unavailable because code-mode host is disabled. More details.',
+            )
+        ]
+        self.agent(codex=[CODEX_EVENTS[0], *notices, {'type': 'turn.started'}, *CODEX_EVENTS[1:]])
+        self.assertEqual(self.generate('codex', seconds=10), VALUE)
+        [job] = self.log()
+        self.assertEqual(job['outcome'], 'finished')
+        self.assertEqual(
+            [line['text'] for line in job['lines']],
+            ['Started', 'Working', 'Thinking', 'Searching the web'],
+        )
+
+    def test_an_unexpected_codex_error_item_is_still_reported(self):
+        item = {'type': 'error', 'message': 'Unexpected synthetic problem'}
+        self.agent(codex=[CODEX_EVENTS[0], {'type': 'item.completed', 'item': item}], code=1)
+        with self.assertRaises(blog_worker.WorkerFailure) as failed:
+            self.generate('codex', seconds=10)
+        self.assertIn('ERROR: Unexpected synthetic problem', failed.exception.said)
+        self.assertIn('Codex reported a problem', json.dumps(self.log()))
+
     def test_a_line_never_keeps_a_secret_an_error_carried(self):
         said = [
             CODEX_EVENTS[0],

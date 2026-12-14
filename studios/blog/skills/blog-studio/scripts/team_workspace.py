@@ -288,6 +288,19 @@ def _readme(root, ident):
         studio.atomic(folder / 'README.md', ('\n'.join(lines) + '\n').encode())
 
 
+def ensure_driver(root, ident):
+    """Under the repository lock, claim a new blog and respect any existing decision."""
+    found = space(root)
+    if not found:
+        return
+    if not (root / studio.identifier(ident) / 'run.json').is_file():
+        with internal():
+            studio.write_json(root / ident / 'run.json', {'schema': 1, 'driver': None})
+        gitstate.commit(found, 'Keep selected shared references', ['.shared'])
+        _take(root, ident, found)
+    guard(root, ident)
+
+
 def saved(root, ident=None, message='Keep Blog Studio decision'):
     found = space(root)
     if not found:
@@ -297,12 +310,7 @@ def saved(root, ident=None, message='Keep Blog Studio decision'):
             # Only a blog can be claimed; a job or profile ID that reaches here is not one.
             ident = None
         if ident:
-            if not (root / ident / 'run.json').is_file():
-                with internal():
-                    studio.write_json(root / ident / 'run.json', {'schema': 1, 'driver': None})
-                gitstate.commit(found, 'Keep selected shared references', ['.shared'])
-                _take(root, ident, found)
-            guard(root, ident)
+            ensure_driver(root, ident)
             _readme(root, ident)
         gitstate.commit(found, message, [ident, '.shared'] if ident else ['.shared'])
     return (
