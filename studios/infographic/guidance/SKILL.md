@@ -48,7 +48,11 @@ half-done.
    as supplied, not independently corroborated. Block misleading comparisons.
 3. Save facts/stories as native actions and select a story. Pin the explicitly chosen
    installed brand's non-slide contract; do not invent an organization or logo.
-4. Compose readable editable text/chart geometry. Describe meaningful subjects,
+4. Lead with one takeaway. For an explainer, propose a focal illustration when
+   it can show how the parts work together. Pair short labels with useful details.
+   Keep charts and words editable. First builds follow the proposal by default.
+   Respect a creator’s choice of `--art-mode diagram` or `--art-mode illustrated`.
+   Describe meaningful subjects,
    counts, spatial relationships, reading order and reserved label regions before
    image generation. Never use artwork as the only representation of an exact value.
 5. Before an image action, run `computer` and disclose the image provider, any
@@ -56,7 +60,7 @@ half-done.
    default (Codex draws for Codex, Gemini for Claude Code). Never guess a price,
    silently switch providers or retry uncertain work. Check recovery after interruption.
 6. Render the actual page, inspect its PNG and original artwork at intended size,
-   record located observations and specific corrections. Generation is not visual
+   check the main idea and reading order at thumbnail size, then record located observations and specific corrections. Generation is not visual
    verification. Focused edits name one text element or preserve the original image
    as a reference. Never treat an older preview as the current revision.
 7. Run checks and present the actual current page. Only the user can authorize the

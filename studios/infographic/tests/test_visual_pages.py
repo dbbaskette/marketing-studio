@@ -129,6 +129,7 @@ class VisualPageTests(Isolated):
 
     def test_a_story_too_long_for_its_page_says_how_far_over_it_is(self):
         from runner.contracts import TooDense
+
         p = project(self.store, "parts")
         block = p["stories"][0]["blocks"][0]
         p["stories"][0]["blocks"] = [dict(block, id="b" + str(n)) for n in range(1, 5)]
@@ -137,6 +138,65 @@ class VisualPageTests(Isolated):
         self.assertIs(type(refused.exception.over), int)
         self.assertGreater(refused.exception.over, 0)
         self.assertIsNone(p["scene"])
+
+    def test_portrait_uses_a_focal_image_then_one_continuous_reading_path(self):
+        from runner import visual_scene
+
+        for preset in ("a4", "letter", "digital"):
+            p = project(self.store, "process", preset=preset)
+            before = deepcopy(p)
+            page = visual_scene.plan(p, art_mode="illustrated")
+            self.assertEqual(p, before)
+            self.assertEqual(len(page["art_regions"]), 1)
+            region = page["art_regions"][0]
+            x, y, w, h = region["bounds"]
+            self.assertGreater(h, page["height"] * 0.19)
+            self.assertLessEqual(y + h, page["height"])
+            items = {e["id"]: e for e in page["elements"]}
+            self.assertLessEqual(y + h, items["b1_heading"]["bounds"][1])
+            self.assertLess(
+                page["reading_order"].index(region["id"]),
+                page["reading_order"].index("b1_heading"),
+            )
+            labels = [e for e in items.values() if e["id"].endswith("_label")]
+            self.assertEqual(len(labels), 4)
+            self.assertEqual(len({e["bounds"][0] for e in labels}), 1)
+            self.assertEqual(len({e["bounds"][1] for e in labels}), 4)
+            self.assertEqual(sum(e.get("arrow", False) for e in items.values()), 3)
+            self.assertTrue(
+                all(
+                    checks.contrast(e["color"], e["background"]) >= 4.5
+                    for e in items.values()
+                    if e["kind"] == "text"
+                )
+            )
+
+    def test_explicit_relationships_keep_their_meaning_and_caption(self):
+        p = project(self.store, "process", preset="a4")
+        link = p["stories"][0]["blocks"][0]["visual"]["links"][0]
+        link["label"] = "Events enter analysis"
+        p["scene"] = scene.plan(p, arrangement="infographic")
+        self.assertIn(link["label"], svg.accessible_text(p))
+        self.assertIn(link["label"], svg.compose(self.store, p))
+
+    def test_single_concept_artwork_precedes_the_supporting_diagram(self):
+        p = project(self.store, "parts", preset="a4", art=True)
+        page = scene.plan(p, arrangement="infographic")
+        x, y, w, h = page["art_regions"][0]["bounds"]
+        heading = next(e for e in page["elements"] if e["id"] == "b1_heading")
+        self.assertLess(y + h, heading["bounds"][1])
+
+    def test_four_components_share_two_even_rows(self):
+        p = project(self.store, "parts", preset="a4")
+        elements = scene.plan(p, arrangement="infographic")["elements"]
+        panels = [
+            e["bounds"]
+            for e in elements
+            if "_node_" in e["id"] and e["id"].endswith("_panel")
+        ]
+        self.assertEqual(len(panels), 4)
+        self.assertEqual(len({x for x, y, w, h in panels}), 2)
+        self.assertEqual(len({y for x, y, w, h in panels}), 2)
 
     def test_qualitative_forms_have_real_graphics_and_editable_evidence_linked_labels(
         self,
@@ -311,6 +371,7 @@ class VisualPageTests(Isolated):
                         # A social card suits one or two short blocks; this fuller story is
                         # refused as too dense, saying how much to shorten.
                         from runner.contracts import TooDense
+
                         with self.assertRaises(TooDense):
                             scene.plan(p, arrangement="infographic")
                         continue

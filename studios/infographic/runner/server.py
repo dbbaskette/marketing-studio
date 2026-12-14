@@ -106,8 +106,9 @@ class Page(shared.Page):
             return shared.as_json(200,research.task(self.store.read(one('id')),one('source_mode')))
         if path == '/api/desk':
             ident = one('id')
-            return shared.as_json(HTTPStatus.OK, {**self.engine.inspect(ident),
-                                                  'activity': self.doing(ident)})
+            desk = self.engine.inspect(ident)
+            return shared.as_json(HTTPStatus.OK, {**desk, 'activity': self.doing(ident),
+                                                  'research': self.research.summary(desk['project'])})
         if path == '/api/activity':
             ident = one('id')
             project = self.store.read(ident, glance=True)   # shown only: workspace.Store.read
@@ -162,11 +163,12 @@ class Page(shared.Page):
             # Home shows the work each infographic is doing now; observing starts nothing. A
             # finished job's result and receipt are read for one infographic (/api/activity),
             # never sent with every card.
+            researching = self.research.active_projects()
             def card(ident):
                 shown = self.doing(ident)
                 return {k: v for k, v in shown.items() if k not in ('result', 'recovery')} if shown else shown
             return shared.as_json(HTTPStatus.OK, {'projects': [
-                {**item, 'activity': card(item['id'])} for item in self.store.listing()]})
+                {**item, 'activity': card(item['id']), 'researching': item['id'] in researching} for item in self.store.listing()]})
         if path == '/api/project':
             return shared.as_json(HTTPStatus.OK, {'project': self.store.read(one('id'))})
         if path == '/api/source':

@@ -395,6 +395,15 @@ const key=(editor,k)=>all(editor.node).find(n=>n.dataset.key===k);
   // A working part with no start to time it from shows no time.
   {const untimed=all(kit.progress({phase:'review',review_units:[{id:'u',kind:'content',label:'Untimed',status:'working',seconds:400}]}));
    assert.ok(untimed.some(n=>n.tagName==='li'&&text(n)==='Untimed · Checking'));assert.ok(!untimed.some(n=>/so far/.test(n.textContent)),'no stale time');}
+  const discovery=all(kit.progress({phase:'discovery',agents:{count:1,active:[{phase:'discovery'}]}},{compactProgress:true}));
+  assert.equal(discovery.find(n=>n.className==='research-agent-count').textContent,'1');
+  assert.ok(discovery.some(n=>n.textContent==='Finding public references'));
+  assert.ok(discovery.some(n=>n.textContent==='Public source search'));
+  const fetching=all(kit.progress({phase:'fetch',agents:{count:0,active:[]}},{compactProgress:true}));
+  assert.ok(!fetching.some(n=>n.className==='research-agent-counter'));
+  const complete=all(kit.progress({phase:'complete',timing:{elapsed_seconds:8}},{compactProgress:true}));
+  assert.ok(complete.some(n=>n.dataset.key==='research-record'));
+  assert.ok(!complete.some(n=>n.textContent==='Count unavailable'));
   // Live numbers that are not known are said to be unknown, never the limit.
   const unknown=all(kit.progress({...checking,agents:{count:null,unconfirmed:1,active:[{phase:'review',status:'termination-unconfirmed'}]},counts:{check:{working:null,waiting:2,kept:1,failed:1,stopped:0,total:5}}}));
   assert.equal(unknown.find(n=>n.className==='research-agent-count').textContent,'—');

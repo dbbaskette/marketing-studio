@@ -3972,7 +3972,6 @@ input.desk-text {
 .ig-project-card { border-radius: 22px; }
 .ig-work { border-radius: 18px; background: var(--paper); }
 .ig-story-grid .card { box-shadow: none; }
-.ig-story-grid .ig-thumbnail { height: 10rem; }
 @media (max-width: 52rem) {
   .ig-preview-scroll { padding: .75rem; }
 }

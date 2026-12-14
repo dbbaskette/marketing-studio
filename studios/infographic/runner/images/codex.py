@@ -42,8 +42,6 @@ def failure_reason(done, stderr=''):
         return None
     terminal = '\n'.join(json.dumps(e) for e in failures)
     diagnostics = (stderr + '\n' + terminal).casefold()
-    if 'please run /login' in diagnostics:
-        return 'sign-in-required'
     found = classify({**done, 'state': 'complete', 'events': terminal}, stderr)
     if found in ('sign-in', 'quota'):
         return {'sign-in': 'sign-in-required', 'quota': 'quota'}[found]

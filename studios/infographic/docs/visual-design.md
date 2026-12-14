@@ -1,0 +1,20 @@
+# Designing an infographic people can read at a glance
+
+## Choose one idea
+
+Decide who will read the page and what they should remember. Start with a headline and a takeaway that make sense together. Give the biggest visual the most important job. Use the rest of the page to answer the next question a reader would ask. The [CDC Clear Communication Index](https://www.cdc.gov/ccindex/widget.html) explains how position, type and graphics help readers find a message.
+
+## Match the picture to the evidence
+
+- **A sequence** needs visible order. In a portrait, a single short process or timeline can follow a continuous vertical path. Put one action and its detail beside each symbol. Explicit edge labels and branching relationships stay in the diagram layout.
+- **An explanation** can use an illustration to show how parts fit together. Plan the subject, relationship, framing and aspect ratio first. Use one connected scene with clear silhouettes. Short titles and relevant pictograms can help people recognize the message, as discussed in [Borkin and colleagues’ visualization study](https://pubmed.ncbi.nlm.nih.gov/26390488/).
+- **A comparison** needs comparable items. Place labels close to the things they explain. State a supported difference in the heading and retain period, unit and source context. See the [Office for National Statistics guide to chart text](https://service-manual.ons.gov.uk/data-visualisation/guidance/chart-text). Keep measured quantities in exact, editable marks. Never manufacture a percentage to imitate a reference.
+
+## Check the exported page
+
+1. Look at the thumbnail. Can you name the subject and follow the reading order?
+2. View the page at the intended size. Check that the focal image explains the relationship, labels remain readable and the most important thing attracts attention first.
+3. Compare every claim with its source. Inspect arrows, counts and proportions for unintended implications. Check qualifications and the source line.
+4. Inspect the generated pixels for stray lettering, logos, clipping and false details. Exact wording, charts, and sources remain separate from raster artwork. Check the accessible text in reading order.
+
+The application measures type and geometry before requesting an image. A creator can choose local diagrams for the first build. A generated asset remains subject to the same review and approval as the rest of the page.

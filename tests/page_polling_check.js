@@ -86,6 +86,7 @@ const Drafting = kit.Drafting;
 async function infographicResearch() {
   const source = fs.readFileSync(path.join(root, 'studios/infographic/runner/web/app.js'), 'utf8');
   const asked = [];
+  let drafts = 0;
   let state = { state: 'working', progress: { phase: 'investigate', timing: {} }, elapsed_seconds: 1, workers: [] };
   const sheetNode = Object.assign(new Element('dialog'), { open: true }), body = new Element('div');
   sheetNode.append(body);
@@ -99,9 +100,9 @@ async function infographicResearch() {
   const page = vm.createContext({
     ...base, Drafting, make: Drafting.make, add: Drafting.add,
     $: id => ({ sheet: sheetNode, 'sheet-body': body })[id],
-    held: { project: { id: 'synthetic', revision: 1, sources: [] } },
+    held: { project: { id: 'synthetic', revision: 1, sources: [], brief: {title:'Test'} } },
     request: async route => { asked.push(route); return JSON.parse(JSON.stringify(state)); },
-    StudioResearch: { Editor: class { constructor() { this.node = new Element('div'); } }, progress },
+    StudioResearch: { Editor: class { constructor() { drafts++; this.node = new Element('div'); } valid(){return false;} }, progress },
     button: (label, action) => { const b = new Element('button'); b.textContent = label; b.addEventListener('click', action); return b; },
     detail: (title, ...parts) => { const d = new Element('details'); d.append(...parts); return d; },
     sheet: (title, ...nodes) => body.replaceChildren(...nodes), closeSheet: () => { sheetNode.open = false; },
@@ -109,6 +110,10 @@ async function infographicResearch() {
   });
   vm.runInContext(cut(source, 'researchSheet'), page);
   await vm.runInContext('researchSheet()', page); await settle();
+  const buttons = () => body.querySelectorAll('button').map(node => node.textContent);
+  assert.equal(drafts, 0, 'opening active research never creates a second source draft');
+  assert.ok(!buttons().includes('Start research'));
+  assert.ok(buttons().includes('Stop') && buttons().includes('Close'));
   const reads = () => asked.filter(r => r.startsWith('/api/research-status')).length;
   assert.equal(reads(), 1);
   assert.deepEqual(waiting(), [1500], 'one read waits while the research works');
@@ -144,6 +149,17 @@ async function infographicResearch() {
   state = { ...state, state: 'complete' };
   await run(1500);
   assert.deepEqual(waiting(), []);
+  assert.ok(buttons().includes('Use research') && buttons().includes('Preview'));
+  assert.ok(!buttons().includes('Start research') && !buttons().includes('Stop'));
+  for (const [phase, expected] of [['paused','Resume research'],['failed','Retry'],['stopped','Retry'],['needs-attention','Close']]) {
+    state = { ...state, state: phase };
+    await vm.runInContext('researchSheet()', page);
+    assert.ok(buttons().includes(expected), phase);
+    assert.ok(!buttons().includes('Start research') && !buttons().includes('Use research'), phase);
+  }
+  assert.equal(drafts, 0);
+  assert.ok(!buttons().includes('New research'), 'cannot restart an unconfirmed job');
+  assert.ok(asked.every(path => path.startsWith('/api/research-status')), 'inspecting never starts work');
   timers.clear();
 }
 

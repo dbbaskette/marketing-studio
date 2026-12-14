@@ -46,6 +46,38 @@ class ResearchJobsTests(Isolated):
                 return review(payload['review_template'])
         self.jobs = research_jobs.Jobs(self.store, author=Author(), runtime=RUNTIME)
 
+    def test_signed_out_discovery_names_saved_assistant_and_how_to_switch(self):
+        from runner.author import Author
+
+        def run(command, prompt, folder, seconds, **options):
+            self.calls.append('discovery')
+            self.discovering = self.jobs.read(self.p['id'])
+            self.summary = self.jobs.summary(self.p)
+            (folder / 'stderr.txt').write_text('Please run /login. Private account details.')
+            return {'state': 'complete', 'returncode': 1, 'events': ''}
+
+        source = research_sources.Sources(self.workspace / '.research-sources')
+        draft = source.mutate(self.draft['id'], self.draft['revision'], 'configure', external=True)
+        ref = {'id': draft['id'], 'expected': draft['revision']}
+        agent = {'agent': 'claude'}
+        self.jobs.author = Author(agent, run=run)
+        with patch.object(research_jobs.settings, 'snapshot', return_value={'assistant': agent}):
+            self.jobs.start(self.p['id'], 0, ref)
+            deadline = time.monotonic() + 10
+            while self.jobs.active and time.monotonic() < deadline:
+                time.sleep(.025)
+        state = self.jobs.read(self.p['id'])
+        self.assertEqual(state['state'], 'failed')
+        self.assertEqual(self.summary, {'state':'working', 'phase':'discovery', 'assistant':'Claude Code'})
+        self.assertEqual(self.discovering['progress']['agents'], {'count':1, 'active':[{'phase':'discovery'}]})
+        self.assertEqual(self.discovering['workers'][0]['count'], 0)
+        self.assertEqual(state['progress']['agents']['count'], 0)
+        self.assertIn('Sign in to Claude Code', state['problem'])
+        self.assertIn('Start research', state['problem'])
+        self.assertNotIn('Private account details', str(state))
+        self.assertEqual(self.calls, ['discovery'])
+        self.assertEqual(self.store.read(self.p['id'])['revision'], 0)
+
     def test_optional_job_checks_sources_and_preview_without_changing_project(self):
         ref = {'id':self.draft['id'], 'expected':self.draft['revision']}
         with patch.object(research_jobs.settings, 'snapshot', return_value={'assistant':{'agent':'codex'}}):
@@ -133,6 +165,7 @@ class ResearchJobsTests(Isolated):
         # Use research adds the findings as a source in one step.
         used = self.jobs.control(self.p['id'], 'use')
         self.assertEqual(used['project']['sources'][-1]['kind'], 'research')
+        self.assertIsNone(self.jobs.summary(used['project']))
 
     def test_an_edit_to_what_research_reads_still_stops_it(self):
         def audience(project):
@@ -197,3 +230,4 @@ class ResearchJobsTests(Isolated):
             self.assertEqual(self.store.read(self.p['id'])['sources'], [], 'Nothing is added until the person acknowledges.')
             used = self.jobs.control(self.p['id'], 'use', acknowledge_warnings=True)
         self.assertEqual(used['project']['sources'][-1]['kind'], 'research')
+        self.assertIsNone(self.jobs.summary(used['project']))

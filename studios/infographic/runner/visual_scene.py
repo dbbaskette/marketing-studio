@@ -4,6 +4,7 @@ from copy import deepcopy
 import math
 
 from . import brand, evidence, visuals
+from .checks import contrast
 from .contracts import PRESETS, Invalid, TooDense, digest
 from .scene import wrapped
 from .validation import require, validate_project
@@ -21,7 +22,42 @@ def element_id(value):
     return value if len(value) <= 64 else "v_" + digest(value)[:24]
 
 
-def plan(project, *, body_size=None):
+def diagram_nodes(block, facts):
+    nodes = deepcopy(visuals.nodes(block, facts))
+    if block["kind"] == "timeline":
+        for node in nodes:
+            periods = list(
+                dict.fromkeys(facts[key]["period"] for key in node["fact_ids"])
+            )
+            node["caption"] = " · ".join(periods) + (
+                " · " + node["caption"] if node.get("caption") else ""
+            )
+    return nodes
+
+
+def artwork(story, mode, facts):
+    """An explicit build choice affects the layout only. Preserve the selected story."""
+    if mode == "story":
+        return story
+    require(mode in ("illustrated", "diagram"), "Choose a supported illustration mode.")
+    copy = deepcopy(story)
+    focal = None
+    if mode == "illustrated":
+        eligible = [
+            b
+            for b in copy["blocks"]
+            if not evidence.quantitative(b, [facts[key] for key in b["fact_ids"]])
+        ]
+        require(eligible, "Use the exact chart for a quantitative story.")
+        focal = next((b for b in eligible if b["illustration"]), eligible[0])
+    for block in copy["blocks"]:
+        block["illustration"] = block is focal
+        if block is focal and not block.get("illustration_role"):
+            block["illustration_role"] = block["title"] + ". " + block["text"]
+    return copy
+
+
+def plan(project, *, body_size=None, art_mode="story"):
     require(
         project["brand"] is not None,
         "Select a pinned brand before composing the infographic.",
@@ -53,14 +89,20 @@ def plan(project, *, body_size=None):
             ).split()
         )
         preferred = (
-            round((40 if count < 80 else 32) * scale) if digital else (16 if count < 80 else 14)
+            round((40 if count < 80 else 32) * scale)
+            if digital
+            else (16 if count < 80 else 14)
         )
         failure = None
         for chosen in dict.fromkeys(
-            (max(body, preferred), max(body, round(32 * scale) if digital else 14), body)
+            (
+                max(body, preferred),
+                max(body, round(32 * scale) if digital else 14),
+                body,
+            )
         ):
             try:
-                return plan(project, body_size=chosen)
+                return plan(project, body_size=chosen, art_mode=art_mode)
             except Invalid as problem:
                 failure = problem
         raise failure
@@ -71,11 +113,17 @@ def plan(project, *, body_size=None):
         colors["headingPrimary"],
         colors["canvasPrimary"],
     )
+    if contrast(accent, canvas) < 4.5 <= contrast(ink, canvas):
+        accent = ink
     surface = tint(accent, canvas)
+    if min(contrast(c, surface) for c in (ink, accent)) < 4.5:
+        surface = canvas
     margin, gap = (height if wide else width) * 0.05, body * 0.85
     usable = width - margin * 2
     elements, regions, reading = [], [], []
     facts = {f["id"]: f for f in project["facts"]}
+
+    story = artwork(story, art_mode, facts)
 
     def words(
         ident,
@@ -92,6 +140,7 @@ def plan(project, *, body_size=None):
         background=canvas,
         weight=400,
         min_lines=1,
+        centered=False,
     ):
         ident = element_id(ident)
         lines = wrapped(value, w, font_size)
@@ -113,6 +162,8 @@ def plan(project, *, body_size=None):
                 "weight": weight,
             }
         )
+        if centered:
+            elements[-1]["centered"] = True
         reading.append(ident)
         return h
 
@@ -138,6 +189,7 @@ def plan(project, *, body_size=None):
         end,
         *,
         arrow=False,
+        color=accent,
         refs=(),
         block=None,
         meaning="Grouped components; no measured flow.",
@@ -153,10 +205,10 @@ def plan(project, *, body_size=None):
                 "kind": "connector",
                 "bounds": [x, y, w, h],
                 "points": [list(start), list(end)],
-                "color": accent,
-                "stroke_width": max(1, body * 0.08),
+                "color": color,
+                "stroke_width": max(1, body * 0.13),
                 "arrow": arrow,
-                "arrow_size": body * 0.3,
+                "arrow_size": body * 0.49,
                 "fact_ids": list(refs),
                 "block_id": block,
                 "meaning": meaning,
@@ -164,7 +216,266 @@ def plan(project, *, body_size=None):
         )
         reading.append(ident)
 
-    # A typographic header and accent rule; the explanatory graphics own the page below.
+    footer = "Supplied sources: " + "; ".join(
+        s.get("name", "Source") for s in project["sources"]
+    )
+    if story.get("qualifications"):
+        footer += ". " + " ".join(story["qualifications"])
+    footer_h = len(wrapped(footer, usable, foot)) * foot * 1.4
+    bottom = height - margin - footer_h - gap
+    blocks = story["blocks"]
+
+    # A single portrait sequence gets one continuous reading path, with space
+    # reserved for the focal image before any image request. Complex graphs,
+    # charts and landscape pages keep their relationship-aware grid.
+    def sequence():
+        if wide or len(blocks) != 1 or blocks[0]["kind"] not in ("process", "timeline"):
+            return False
+        block = blocks[0]
+        nodes = diagram_nodes(block, facts)
+        if not 2 <= len(nodes) <= 4:
+            return False
+        edges = (block.get("visual") or {}).get("links", [])
+        pairs = list(zip(nodes, nodes[1:]))
+        if edges and (
+            [(e["from"], e["to"]) for e in edges]
+            != [(a["id"], b["id"]) for a, b in pairs]
+            or any(e.get("label") for e in edges)
+        ):
+            return False
+        bid = block["id"]
+        illustrated = block["illustration"]
+        # Try a poster headline, retaining space for the takeaway and every label.
+        title_size = min(body * 3.2, usable / (0.58 * max(1, len(story["headline"]))))
+        title_size = max(body * 2, title_size)
+        label_size = body * (1.24 if illustrated else 1.5)
+        icon = body * (2.8 if illustrated else 3.7)
+        left = margin + icon + body
+        measure = width - margin - left
+
+        def depth(text, w, size):
+            return len(wrapped(text, w, size)) * 1.4 * size
+
+        top = margin + depth(story["headline"], usable, title_size) + gap * 0.4
+        y = top + depth(story["takeaway"], usable, body * 1.18) + gap
+        heading_h = depth(block["title"], usable, body * 1.48)
+        intro_h = depth(block["text"], usable, body)
+        lines = []
+        for node in nodes:
+            h = depth(node["label"], measure, label_size)
+            if node.get("caption"):
+                h += depth(node["caption"], measure, body)
+            lines.append(h)
+        rows = [max(icon, h) for h in lines]
+        # Text gets its measured height even on small portrait presets.
+        free = (
+            bottom
+            - y
+            - heading_h
+            - intro_h
+            - gap * 2.7
+            - sum(rows)
+            - gap * (len(rows) - 1)
+        )
+        if free < 0 or (illustrated and free < usable * 0.29):
+            return False
+        art_h = min(usable * 0.55, free) if illustrated else 0
+        extra = (free - art_h) / len(rows)
+        words(
+            "headline",
+            story["headline"],
+            margin,
+            margin,
+            usable,
+            title_size,
+            color=ink,
+            role="heading",
+            weight=700,
+            centered=True,
+        )
+        words(
+            "takeaway",
+            story["takeaway"],
+            margin,
+            top,
+            usable,
+            body * 1.18,
+            color=accent,
+            weight=600,
+            centered=True,
+        )
+        if illustrated:
+            reserve(block, margin, y, usable, art_h)
+            y += art_h
+        # A dark field binds all stages. The source lives on the page canvas.
+        y += gap * 0.65
+        shape(bid + "_field", 0, y, width, bottom - y, color=ink, block=bid)[
+            "radius"
+        ] = 0
+        y += gap * 0.8
+        y += words(
+            bid + "_heading",
+            block["title"],
+            margin,
+            y,
+            usable,
+            body * 1.48,
+            weight=700,
+            role="heading",
+            refs=block["fact_ids"],
+            block=bid,
+            color=canvas,
+            background=ink,
+        )
+        y += words(
+            bid + "_text",
+            block["text"],
+            margin,
+            y,
+            usable,
+            refs=block["fact_ids"],
+            block=bid,
+            color=canvas,
+            background=ink,
+        )
+        y += gap * 0.65
+        for i, node in enumerate(nodes):
+            key = bid + "_node_" + node["id"]
+            refs = node["fact_ids"]
+            row_h = rows[i] + extra
+            center = y + row_h / 2
+            cx = margin + icon / 2
+            if i:
+                edge_refs = (
+                    edges[i - 1]["fact_ids"]
+                    if edges
+                    else list(dict.fromkeys(nodes[i - 1]["fact_ids"] + refs))
+                )
+                link(
+                    bid + "_link_" + str(i - 1),
+                    (cx, previous + icon / 2),
+                    (cx, center - icon / 2),
+                    refs=edge_refs,
+                    block=bid,
+                    arrow=True,
+                    meaning=nodes[i - 1]["label"] + " → " + node["label"],
+                    color=canvas,
+                )
+            previous = center
+            shape(
+                key + "_disc",
+                margin,
+                center - icon / 2,
+                icon,
+                icon,
+                color=canvas,
+                refs=refs,
+                block=bid,
+            )["radius"] = icon / 2
+            shape(
+                key + "_icon",
+                margin + icon * 0.18,
+                center - icon * 0.32,
+                icon * 0.64,
+                icon * 0.64,
+                color=accent,
+                glyph=node["icon"],
+                refs=refs,
+                block=bid,
+            )
+            ty = center - lines[i] / 2
+            ty += words(
+                key + "_label",
+                node["label"],
+                left,
+                ty,
+                measure,
+                label_size,
+                weight=700,
+                refs=refs,
+                block=bid,
+                color=canvas,
+                background=ink,
+            )
+            if node.get("caption"):
+                words(
+                    key + "_caption",
+                    node["caption"],
+                    left,
+                    ty,
+                    measure,
+                    body,
+                    refs=refs,
+                    block=bid,
+                    color=canvas,
+                    background=ink,
+                )
+            y += row_h + gap
+        return True
+
+    def reserve(block, x, y, w, h):
+        ident = element_id(block["id"] + "_art")
+        regions.append(
+            {
+                "id": ident,
+                "block_id": block["id"],
+                "bounds": [x, y, w, h],
+                "role": block["illustration_role"],
+                "fit": "contain",
+                "asset_id": None,
+            }
+        )
+        reading.append(ident)
+
+    def finish():
+        words(
+            "sources",
+            footer,
+            margin,
+            height - margin - footer_h,
+            usable,
+            foot,
+            role="source",
+        )
+        result = {
+            "id": "scene_"
+            + digest(
+                {
+                    "story": story,
+                    "brand": project["brand"]["sha256"],
+                    "preset": project["brief"]["preset"],
+                    "visual_version": 2,
+                    "art_mode": art_mode,
+                }
+            )[:20],
+            **{key: size[key] for key in ("width", "height", "unit")},
+            "elements": elements,
+            "art_regions": regions,
+            "reading_order": reading,
+            "arrangement": "infographic",
+            "background": canvas,
+            "visual_version": 2,
+            "art_mode": art_mode,
+        }
+        candidate = deepcopy(project)
+        candidate.update(
+            scene=result, image_briefs=[], attempts=[], checks=[], approval=None
+        )
+        validate_project(candidate)
+        return result
+
+    try:
+        composed = sequence()
+    except Invalid:
+        # A word may need the wider grid. Do not drop content to force a style.
+        elements.clear()
+        regions.clear()
+        reading.clear()
+        composed = False
+    if composed:
+        return finish()
+
+    # Give short headlines more weight on portrait pages with a single diagram.
     y = margin
     y += (
         words(
@@ -173,7 +484,9 @@ def plan(project, *, body_size=None):
             margin,
             y,
             usable,
-            body * 2,
+            max(body * 2, min(body * 2.8, usable / (0.58 * len(story["headline"]))))
+            if not wide and len(blocks) == 1
+            else body * 2,
             color=accent,
             role="heading",
             weight=700,
@@ -186,14 +499,6 @@ def plan(project, *, body_size=None):
     )
     shape("page_rule", margin, y, usable, body * 0.16, color=accent)
     y += gap
-    footer = "Supplied sources: " + "; ".join(
-        s.get("name", "Source") for s in project["sources"]
-    )
-    if story.get("qualifications"):
-        footer += ". " + " ".join(story["qualifications"])
-    footer_h = len(wrapped(footer, usable, foot)) * foot * 1.4
-    bottom = height - margin - footer_h - gap
-    blocks = story["blocks"]
 
     def block_metrics(block, w):
         inside = w - body * 1.5
@@ -238,22 +543,14 @@ def plan(project, *, body_size=None):
             meta.update(chart_h=chart_h, context=context, context_h=context_h)
             visual_h = chart_h + context_h + gap * 0.5
         else:
-            nodes = deepcopy(visuals.nodes(block, facts))
-            if block["kind"] == "timeline":
-                for node in nodes:
-                    periods = list(
-                        dict.fromkeys(facts[key]["period"] for key in node["fact_ids"])
-                    )
-                    node["caption"] = " · ".join(periods) + (
-                        " · " + node["caption"] if node.get("caption") else ""
-                    )
+            nodes = diagram_nodes(block, facts)
             require(
                 1 <= len(nodes) <= 4,
                 "Prioritize at most four visual items per section before composing.",
             )
             cols = (
-                min(len(nodes), 3)
-                if inside >= body * 27
+                3
+                if len(nodes) == 3 and inside >= body * 27
                 else min(len(nodes), 2)
                 if inside >= body * 18
                 else 1
@@ -285,7 +582,9 @@ def plan(project, *, body_size=None):
                     )
             meta.update(nodes=nodes, node_cols=cols, node_width=nw, node_rows=rows)
         if block["illustration"]:
-            visual_h += body * 4 + gap
+            # Budget the focal scene before expanding the diagram to fill spare space.
+            meta["art_min"] = max(body * 4, inside * 0.25) if not wide else body * 4
+            visual_h += meta["art_min"] + gap
         meta["minimum"] = body * 1.5 + heading_h + caption_h + visual_h + gap * 2
         return meta
 
@@ -327,7 +626,10 @@ def plan(project, *, body_size=None):
             candidates.append((cols, bw, metrics, rows))
             break
         if bottom - y > 0:
-            over = min(over or 999, max(1, min(999, math.ceil((needed / (bottom - y) - 1) * 100))))
+            over = min(
+                over or 999,
+                max(1, min(999, math.ceil((needed / (bottom - y) - 1) * 100))),
+            )
     if not candidates:
         # How far over, at this type size, so the person and their assistant know how much to cut.
         raise TooDense(
@@ -350,6 +652,16 @@ def plan(project, *, body_size=None):
         spare = max(0, bh - meta["minimum"])
         pad = body * 0.75
         inside = bw - pad * 2
+        if block["illustration"]:
+            # Put the image before the details. Keep the image canvas clear of
+            # the section tint, including the letterbox around a nonmatching PNG.
+            art_h = meta["art_min"] + min(
+                spare * 0.78, max(0, inside * 0.55 - meta["art_min"])
+            )
+            reserve(block, x + pad, top, inside, art_h)
+            top += art_h + gap
+            bh -= art_h + gap
+            spare -= art_h - meta["art_min"]
         shape(bid + "_panel", x, top, bw, bh, block=bid)
         shape(
             bid + "_symbol",
@@ -420,9 +732,7 @@ def plan(project, *, body_size=None):
                         + body * 0.15
                         for f in used
                     )
-                    if desired <= chart_height + spare * (
-                        0.4 if block["illustration"] else 1
-                    ):
+                    if desired <= chart_height + spare:
                         chart_height, value_scale = desired, scale
                         break
             elements.append(
@@ -464,9 +774,7 @@ def plan(project, *, body_size=None):
             nc = meta["node_cols"]
             nw = meta["node_width"]
             positions = {}
-            node_extra = (
-                spare * (0.4 if block["illustration"] else 1) / len(meta["node_rows"])
-            )
+            node_extra = spare / len(meta["node_rows"])
             node_rows = [h + node_extra for h in meta["node_rows"]]
             node_top = cursor
             # Draw supported relationships behind the object panels, not over labels.
@@ -540,8 +848,8 @@ def plan(project, *, body_size=None):
             for i, edge in enumerate(links):
                 a, b = positions[edge["from"]], positions[edge["to"]]
                 if abs(a[1] - b[1]) < 0.01:
-                    start = (a[0] + (a[2] if b[0] > a[0] else 0), a[1] + body)
-                    end = (b[0] + (0 if b[0] > a[0] else b[2]), b[1] + body)
+                    start = (a[0] + (a[2] if b[0] > a[0] else 0), a[1] + a[3] / 2)
+                    end = (b[0] + (0 if b[0] > a[0] else b[2]), b[1] + b[3] / 2)
                 else:
                     start = (a[0] + a[2] / 2, a[1] + a[3])
                     end = (b[0] + b[2] / 2, b[1])
@@ -568,7 +876,7 @@ def plan(project, *, body_size=None):
                     refs=refs,
                     block=bid,
                 )
-                icon = min(body * 3.5, body * 1.9 + node_extra * 0.4, nw - body)
+                icon = min(body * 6, body * 1.9 + node_extra * 0.62, nw - body)
                 label_h = (
                     max(2, len(wrapped(node["label"], nw - body, body))) * body * 1.4
                 )
@@ -600,7 +908,8 @@ def plan(project, *, body_size=None):
                     nw - body,
                     refs=refs,
                     block=bid,
-                    weight=650,
+                    weight=700,
+                    centered=True,
                     min_lines=2,
                 )
                 if node.get("caption"):
@@ -610,6 +919,7 @@ def plan(project, *, body_size=None):
                         nx + body * 0.5,
                         text_y,
                         nw - body,
+                        centered=True,
                         refs=refs,
                         block=bid,
                     )
@@ -627,57 +937,8 @@ def plan(project, *, body_size=None):
                         block=bid,
                         background=surface,
                     )
-        if block["illustration"]:
-            cursor += gap
-            ah = top + bh - pad - cursor
-            require(
-                ah >= body * 3, "Reserve enough space for the explanatory illustration."
-            )
-            regions.append(
-                {
-                    "id": element_id(bid + "_art"),
-                    "block_id": bid,
-                    "bounds": [x + pad, cursor, inside, ah],
-                    "role": block["illustration_role"],
-                    "fit": "contain",
-                    "asset_id": None,
-                }
-            )
-            reading.append(element_id(bid + "_art"))
         require(
             cursor <= top + bh - pad + 0.01,
             "The diagram needs shorter labels or fewer visual items.",
         )
-    words(
-        "sources",
-        footer,
-        margin,
-        height - margin - footer_h,
-        usable,
-        foot,
-        role="source",
-    )
-    result = {
-        "id": "scene_"
-        + digest(
-            {
-                "story": story,
-                "brand": project["brand"]["sha256"],
-                "preset": project["brief"]["preset"],
-                "visual_version": 1,
-            }
-        )[:20],
-        **{key: size[key] for key in ("width", "height", "unit")},
-        "elements": elements,
-        "art_regions": regions,
-        "reading_order": reading,
-        "arrangement": "infographic",
-        "background": canvas,
-        "visual_version": 1,
-    }
-    candidate = deepcopy(project)
-    candidate.update(
-        scene=result, image_briefs=[], attempts=[], checks=[], approval=None
-    )
-    validate_project(candidate)
-    return result
+    return finish()

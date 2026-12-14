@@ -102,6 +102,19 @@ class PlanningTests(Isolated):
         quoted = {'type': 'item.completed', 'item': {'type': 'agent_message', 'text': 'A source discusses quota and sign-in.'}}
         self.assertEqual(classify({'state': 'unknown', 'events': json.dumps(quoted)}), 'timeout')
 
+    def test_claude_sign_in_diagnostics_exclude_quoted_source_text(self):
+        for event in (
+                {'type': 'assistant', 'error': 'authentication_failed'},
+                {'type': 'result', 'is_error': True, 'result': 'Not signed in · Please run /login'},
+                {'type': 'result', 'is_error': True, 'result': 'Invalid API key'},
+                {'type': 'error', 'error': {'type': 'authentication_error'}}):
+            with self.subTest(event=event):
+                self.assertEqual(classify({'events': json.dumps(event)}), 'sign-in')
+        for event in (
+                {'type': 'assistant', 'message': {'content': 'Please run /login'}},
+                {'type': 'result', 'is_error': False, 'result': 'Invalid API key'}):
+            self.assertEqual(classify({'events': json.dumps(event)}), 'worker')
+
     def test_schema_keeps_calculations_and_never_requires_manual_offsets(self):
         fact = PLAN['properties']['facts']
         self.assertEqual(fact['maxItems'], 12)
