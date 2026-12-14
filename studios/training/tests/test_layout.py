@@ -354,14 +354,14 @@ class LayoutTests(test_desk.ScriptedPage, test_desk.PageCase):
             {'click': 'New training'}, {'snapshot': 'goal'}, *self.FILLED,
             {'click': 'Next'}, {'snapshot': 'sources'},
             {'click': 'Next'}, {'snapshot': 'review'}], strictIntake=True)
-        headings = ['1. Goal and audience', '2. Sources and questions', '3. Outputs and review']
+        headings = ['1. Goal and audience', '2. Sources and questions', '3. Review your plan']
         for index, name in enumerate(['goal', 'sources', 'review']):
             shot = result['snapshots'][name]
             self.assertIn(headings[index], shot['sheet'])
             for other in headings:
                 if other != headings[index]:
                     self.assertNotIn(other, shot['sheet'])
-            self.assertEqual(shot['filled'], ['Start' if index == 2 else 'Next'])
+            self.assertEqual(shot['filled'], ['Create outline' if index == 2 else 'Next'])
             self.assertIn('Save and close', shot['buttons'])
             self.assertIn('Discard draft', shot['buttons'])
             self.assertEqual(shot['posts'], 0)
@@ -372,10 +372,10 @@ class LayoutTests(test_desk.ScriptedPage, test_desk.PageCase):
             {'snapshot': 'sources'}, {'click': 'Next'}, {'snapshot': 'review'}], strictIntake=True)
         sources = result['snapshots']['sources']['sheet']
         self.assertIn('Research from the public web.', sources)
-        self.assertNotIn('Start', result['snapshots']['sources']['buttons'])
+        self.assertNotIn('Create outline', result['snapshots']['sources']['buttons'])
         review = result['snapshots']['review']['sheet']
-        self.assertLess(review.index('3. Outputs and review'), review.rindex('Start'))
-        self.assertIn('Outputs:', review)
+        self.assertLess(review.index('3. Review your plan'), review.rindex('Create outline'))
+        self.assertIn('Materials, slides & Yoodli', review)
 
     def test_the_sheet_sends_guide_first_with_selected_outputs(self):
         result = self.run_page(self.begun(), [
@@ -389,7 +389,7 @@ class LayoutTests(test_desk.ScriptedPage, test_desk.PageCase):
             {'click': 'Copies of the guide and brief'}, {'tick': 'Google Docs'},
             {'fill': 'How long it should take', 'value': '30 minutes'},
             {'snapshot': 'filled'},
-            {'click': 'Start'}])
+            {'click': 'Create outline'}])
         filled = result['snapshots']['filled']
         self.assertEqual(filled['fields']['How long it should take (optional)'], '30 minutes')
         # The desk start has no stops to count.
@@ -409,9 +409,9 @@ class LayoutTests(test_desk.ScriptedPage, test_desk.PageCase):
 
     def test_start_checks_every_step_and_focuses_the_first_gap(self):
         result = self.run_page(self.begun(), [
-            {'click': 'New training'}, {'click': 'Start'}, {'snapshot': 'empty'},
+            {'click': 'New training'}, {'click': 'Create outline'}, {'snapshot': 'empty'},
             # The learner guide is chosen to start with: taken off, nothing is left to make.
-            *self.FILLED, {'tick': 'Learner guide'}, {'click': 'Start'},
+            *self.FILLED, {'tick': 'Learner guide'}, {'click': 'Create outline'},
             {'snapshot': 'no materials'}])
         empty = result['snapshots']['empty']
         self.assertEqual((empty['focus'], empty['posts']), ('new-title', 0))
@@ -424,7 +424,7 @@ class LayoutTests(test_desk.ScriptedPage, test_desk.PageCase):
         result = self.run_page(self.begun(), [
             {'click': 'New training'}, *self.FILLED,
             {'tick': 'Reference brief'}, {'click': 'Cancel'}, {'snapshot': 'closed'},
-            {'click': 'Resume draft'}, {'snapshot': 'again'}])
+            {'click': 'Resume draft'}, {'click': 'Materials, slides & Yoodli'}, {'snapshot': 'again'}])
         shots = result['snapshots']
         self.assertEqual(shots['closed']['sheet'], '')
         self.assertEqual(shots['closed']['heading'], 'Home')
@@ -448,7 +448,7 @@ class LayoutTests(test_desk.ScriptedPage, test_desk.PageCase):
         result = self.run_page(answers, [
             {'click': 'New training'}, *self.FILLED,
             {'intakePage': 1}, {'snapshot': 'research'}, {'tick': 'Your sites (2)'}, {'snapshot': 'sites'},
-            {'tick': 'The public web'}, {'click': 'Start'}])
+            {'tick': 'The public web'}, {'click': 'Create outline'}])
         research = result['snapshots']['research']
         self.assertEqual(test_desk.research_ticks(research), ['The public web'])
         self.assertIn('Your sites (2)', research['buttons'])

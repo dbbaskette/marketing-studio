@@ -6,10 +6,11 @@ The desk is where you read, change and finish a new training as Training Studio 
 
 ## Start in three short pages
 
-**New training** has Goal and audience, Sources and questions, then Outputs and review.
-Back and Next keep your answers and source choices. The last page describes the next
-operation and the selected materials, with assistant limits under a disclosure.
-**Start** creates the training and begins work. Moving between pages starts no work.
+1. **Goal and audience** asks what learners will do and who they are. **Guide first** starts with a learner guide. **Yoodli practice** starts with scenarios and a reference brief from your own documents.
+2. **Sources and questions** lets you supply material or allow search. You can also choose who reviews flagged research.
+3. **Review your plan** shows your source choices, level and materials. Open **Learning level** to change the default 101 introduction. Each additional level gets separate materials and adds cost. **Materials, slides & Yoodli** lets you adjust the formats and describe practice scenarios. **Advanced settings** contains assistant limits, copies and any deck brand.
+
+Back and Next keep your choices. **Create outline** starts a quick scan. You can edit and save the lessons before approving research.
 
 Your unfinished form is saved privately on this computer for its configured workspace,
 including its current page, captured source identity and selected Library revisions.
@@ -31,7 +32,7 @@ protected by a browser navigation warning. Conflicting inputs never overwrite yo
 scope and approval consequence stay visible. Incomplete-scan warnings stay visible too.
 
 **Use my goal** bases the lesson on your topic and audience. Select Field enablement,
-Technical upskilling or General knowledge to specify a purpose. New guides start with one output even if you have a favorite brand. Use **Plan an outline without sources** to edit and download a worksheet before you have references. For a checked guide, add a readable source or explicitly allow search. Compare the lessons together, then expand a title to edit it. Compare its outcome with the original goal, check the minutes, remove unnecessary depth and describe what a successful learner will do.
+Technical upskilling or General knowledge to specify a purpose. New guides start with one output even if you have a favorite brand. Use **Download an outline worksheet** to edit and download a worksheet before you have references. For a checked guide, add a readable source or explicitly allow search. Compare the lessons together, then expand a title to edit it. Compare its outcome with the original goal, check the minutes, remove unnecessary depth and describe what a successful learner will do.
 
 **Approve outline & research** fixes the scope for research. Up to three areas run
 in parallel. **Lesson evidence** shows the approved task and first accepted findings
@@ -263,7 +264,7 @@ revision N."), or why it was not kept. Keeping it never stops or delays the trai
 Opened from Marketing Studio's **Continue in another studio** (`library=<id>@<revision>` in
 the link), Training Studio opens **New training** with that revision already among the
 sources of step 2, and says "Starting from: <title>, from the Document Library." at the top.
-Nothing is made until you choose **Start**. An item that was removed, is missing or has no
+Nothing is made until you choose **Create outline**. An item that was removed, is missing or has no
 readable text is said there instead, and the form opens as it would.
 
 ### Choosing practice and Yoodli scenarios

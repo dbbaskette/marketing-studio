@@ -22,7 +22,9 @@ Choose **New training** and describe a decision the learner will face. Here’s 
 
 ### 1. Shape the lesson
 
-Add the policy and template under **Sources and questions**. Choose whether the assistant may look beyond them. Select **Learner guide** under **Outputs and review**. For a first pass without references, choose **Plan an outline without sources** to prepare a worksheet.
+Choose **Guide first** and add the policy and template under **Sources and questions**. Turn on web search only if you want research beyond those documents. For a local worksheet without references, choose **Download an outline worksheet**.
+
+Under **Review your plan**, the default is one introductory learner guide. Open **Learning level** to change the depth or **Materials, slides & Yoodli** to plan other formats. Choose **Create outline** for an editable lesson list. Detailed research waits for approval.
 
 Check the outline against the goal. Does it teach the engineer how to decide, or just list ticket types? Expand a lesson to edit the outcome, minutes, practice task and success criterion. **Save outline** keeps those changes locally. Choose **Approve outline & research** when the scope is right.
 

@@ -1233,13 +1233,15 @@ function trainingStart(first) {
   const key = first ? 'new' : 'start-new';
   const go = make('button', 'button' + (first && !view.sheet ? ' button-filled' : ''), 'New training');
   go.dataset.key = key;
-  return Drafting.studioStart({
+  const intro = Drafting.studioStart({
     studio: 'training', heading: first ? 'Start your first training' : 'Start a training',
     prompt: 'What do you want to teach?', placeholder: 'A short title for the training', limit: 400,
-    hint: 'Training Studio proposes an outline with one Quick scan. Edit and approve it before detailed research starts.',
+    hint: 'Begin with a learning goal. Review the outline before research starts.',
     after: 'Read early lessons and approve your guide. Request slide text, design or other materials when you need them.',
     button: go, begin: (title, control) => openNew(key, false, control, title)
   });
+  intro.classList.add('training-start');
+  return intro;
 }
 
 function startCard() {
@@ -1285,7 +1287,7 @@ function drawHome(fresh) {
   // needs the person first.
   const start = view.runner && all.length ? newButton(lead ? '' : 'filled') : null;
   const said = greeting();
-  const parts = [['greeting', [said], () => make('p', 'large-title', said)]];
+  const parts = all.length || !view.runner ? [['greeting', [said], () => make('p', 'large-title', said)]] : [];
   if (all.length) parts.push(['head', [], () => pageHead(HOME_LEDE)]);
   if(privateIntake?.saved)parts.push(['intake',[privateIntake.revision],()=>intakeStore().resumeCard({resume:()=>openNew(undefined,true),fresh:(event)=>openNew(undefined,false,event?.currentTarget),discarded:()=>{view.draft=null;drawHome(true);}})]);
   const setup = [['updates', [upkeepOf()], updatesCard],
@@ -3356,15 +3358,17 @@ function scenarioPlanFields(draft, changed = () => {}, prefix = 'new') {
   return add(box, mode, custom);
 }
 
-// The desk start's second step: what is made, at which levels. The deck's brand and the
-// copies are settings, asked in the third step (brandOption, copiesOption); a change to the
-// deck is said to them through retell().
+// Keep each choice editable in place. The summaries reflect the same values as deskBody.
+const TRAINING_DEPTHS = ['Introduction', 'Application', 'Trade-offs', 'Advanced'];
+function trainingRow(id, label, value, ...fields) {
+  const row = trainingOptions(label, id, ...fields);
+  row.id = id;
+  row.classList.add('training-row');
+  row.querySelector('summary').append(make('span', 'offscreen', ' '), value);
+  return row;
+}
+
 function shapeStep(draft) {
-  const toggle = (held) => (value, on) => {
-    draft[held] = draft[held].filter((other) => other !== value);
-    if (on) draft[held].push(value);
-    retell();
-  };
   settleDeck(draft);
   const able = brandsFound().length > 0;
   // Asked once a training: a talk is presented live, a handout is read on its own.
@@ -3386,7 +3390,7 @@ function shapeStep(draft) {
       (on) => { draft.slideTextReview = on; }, 'slide-text-review'),
     make('p', 'quiet field-hint', 'On to start with: you read and approve every slide’s words and notes as text, and only then is the deck drawn. Turn it off to have the deck drawn straight from its words.'));
   const hint = make('p','quiet field-hint','Approve slide text first. You decide when to start design.');
-  const guidance = make('p','quiet');
+  const guidance = make('p','quiet field-hint');
   const updateDeck = () => {
     const guide = draft.materials.includes('document');
     hint.hidden = used.hidden || !guide;
@@ -3397,6 +3401,7 @@ function shapeStep(draft) {
   updateDeck();
   const deck = choice('The slide deck', DECKS.map((kind) => kind[1]), draft.deck, (index) => {
     draft.deck = index;
+    if (DECKS[index][0]) say(byId('new-problem'), '');
     used.hidden = !able || DECKS[index][0] === null;
     updateDeck();
     retell();
@@ -3409,15 +3414,24 @@ function shapeStep(draft) {
   yoodliNote.id = 'new-yoodli-note'; yoodliNote.setAttribute('role', 'status');
   yoodliNote.hidden = !draft.yoodliNote;
   const scenarios = scenarioPlanFields(draft, () => {
+    if (!scenarioPlanProblem(draft)) say(byId('new-problem'), '');
     retell(); if (view.draft === draft) intakeStore().queue(draft);
   });
   scenarios.hidden = !draft.materials.includes('scenario');
-  return [
+  const levelText = make('span', 'training-selection');
+  const outputText = make('span', 'training-selection');
+  const choices = checkChoices('Levels', LEVELS.map(level => [level, level]),
+    level => draft.levels.includes(level), (level, on) => {
+      draft.levels = LEVELS.filter(id => id === level ? on : draft.levels.includes(id));
+      retell();
+    }, 'level', 'Each level gets separate materials and adds cost. Clear all for one unnumbered training.');
+  choices.classList.add('training-levels');
+  choices.querySelectorAll('label').forEach((label, index) => {
+    label.append(make('span', 'level-description', ' ' + TRAINING_DEPTHS[index]));
+  });
+  const levels = trainingRow('training-levels', 'Learning level', levelText, choices);
+  const materials = trainingRow('training-materials', 'Materials, slides & Yoodli', outputText,
     guidance,
-    checkChoices('Levels', LEVELS.map((level) => [level, level]),
-      (level) => draft.levels.includes(level), toggle('levels'), 'level',
-      '101 basics · 201 application · 301 trade-offs · 401 advanced. '
-        + 'Each level adds separate materials and cost. Leave all unchecked for one unnumbered training.'),
     materialChoices(draft, updateDeck),
     checkChoices('Practice', [['yoodli', 'Make scenarios for Yoodli']], () => draft.yoodli,
       (value, on) => {
@@ -3441,7 +3455,24 @@ function shapeStep(draft) {
     used, hint, walk, words,
     trainingOptions('About the reference brief', 'training-depth',
       choice('What the brief is about', ['One product or technology', 'A comparison'],
-        draft.brief, (index) => { draft.brief = index; }, 'brief'))].filter(Boolean);
+        draft.brief, (index) => { draft.brief = index; }, 'brief')));
+  const prior = draft.retell;
+  draft.retell = () => {
+    prior();
+    const selected = LEVELS.filter(level => draft.levels.includes(level));
+    levelText.textContent = selected.length > 1 ? selected.join(' · ') + ' — separate materials for each level'
+      : selected.length ? selected[0] + ' · ' + TRAINING_DEPTHS[LEVELS.indexOf(selected[0])] : 'One unnumbered training';
+    const outputs = draft.materials.map(id => MATERIALS.find(one => one[0] === id)?.[1] || id);
+    if (draft.yoodli) outputs.push('Yoodli');
+    if (DECKS[draft.deck][0]) outputs.push(DECKS[draft.deck][1]);
+    outputText.textContent = outputs.join(' · ') || 'Choose at least one material';
+    const review = materials.closest('form')?.querySelectorAll('.intake-step-summary')[2];
+    if (review) review.textContent = reviewLabel(draft);
+  };
+  // Practice-only authors often want to supply their own short scenario descriptions.
+  if (draft.practiceOnly || !draft.materials.length) materials.open = true;
+  draft.retell();
+  return [levels, materials];
 }
 
 // The deck's brand, under the start's settings. It shows only while a deck is chosen.
@@ -3516,6 +3547,7 @@ function questionsField(draft) {
 function startReady(draft) {
   const scenarioProblem = draft.materials.includes('scenario') ? scenarioPlanProblem(draft) : '';
   if (scenarioProblem) {
+    byId('training-materials').open = true;
     say(byId('new-problem'), scenarioProblem);
     byId('new-scenario-options')?.querySelector('textarea')?.focus();
     return false;
@@ -3533,6 +3565,7 @@ function startReady(draft) {
     return false;
   }
   if (!draft.materials.length && !DECKS[draft.deck][0]) {
+    byId('training-materials').open = true;
     say(byId('new-problem'), 'Choose at least one material to make, or a slide deck.');
     focusKey('material document');
     return false;
@@ -5481,7 +5514,7 @@ function copiedNote(draft) {
   if (!draft.copiedFrom) return null;
   const node = callout('',
     make('p', '', 'Copied from “' + draft.copiedFrom + '”: its setup, its documents and where '
-      + 'its research may search. Change anything, then Start. It is researched and written '
+      + 'its research may search. Change anything, then choose Create outline. It is researched and written '
       + 'again as a new training, and “' + draft.copiedFrom + '” stays as it is.'));
   for (const said of list(draft.copyLeft)) add(node, make('p', 'problem', said));
   return node;
@@ -6212,7 +6245,7 @@ function libraryStartNote(draft) {
   return callout('', make('p', '', 'Starting from: ' + start.title + ', from the Document '
     + 'Library' + (still ? '' : ' (removed from the sources)') + '.'), make('p', 'quiet',
     still ? 'It is one of the sources in step 2, revision ' + start.revision + '. Nothing is '
-      + 'made until you choose Start.' : 'Add it again from step 2, or start without it.'));
+      + 'made until you choose Create outline.' : 'Add it again from step 2, or start without it.'));
 }
 
 function begin() {

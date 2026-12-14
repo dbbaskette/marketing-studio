@@ -732,7 +732,7 @@ function build(shell) {
 }
 
 // Existing field-focused journeys use the real Back/Next controls to reach an intake
-// field. No hidden control is edited and no validation or final Start is bypassed.
+// field. No hidden control is edited and no validation or final Create outline is bypassed.
 async function reachIntake(step, strict) {
   if(strict)return;
   const kind=step.click ? 'click' : step.fill !== undefined || step.attach !== undefined
@@ -747,15 +747,20 @@ async function reachIntake(step, strict) {
   const candidate=body.all().find(n => ['BUTTON','SUMMARY','INPUT','TEXTAREA','SELECT'].includes(n.tagName)
     && (fieldName(n) === label || fieldName(n).startsWith(label)));
   const target=candidate?.closest('.create-step');
-  const destination=step.intakePage !== undefined ? step.intakePage : label === 'Start' ? body.children.length-1 : target ? body.children.indexOf(target) : -1;
+  const destination=step.intakePage !== undefined ? step.intakePage : label === 'Create outline' ? body.children.length-1 : target ? body.children.indexOf(target) : -1;
   if(destination < 0)return;
   for(let tries=0;tries<4;tries++){
     const index=body.children.findIndex(n => !n.hidden);
-    if(index === destination)return;
+    if(index === destination){
+      // Open the same review rows a person must open to reach their checkboxes.
+      const row=candidate?.closest('.training-row');
+      if(row && !row.open && !visible(candidate))row.querySelector('summary').click();
+      return;
+    }
     const direction=document.body.querySelector('[data-key="'+(destination < index ? 'intake-back' : 'continue')+'"]');
     if(!direction || direction.disabled)return;
     direction.click();await settle();
-    if(body.children.findIndex(n => !n.hidden) === index){if(label === 'Start')step.click='Next';return;}
+    if(body.children.findIndex(n => !n.hidden) === index){if(label === 'Create outline')step.click='Next';return;}
   }
 }
 

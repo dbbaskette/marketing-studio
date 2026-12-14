@@ -2108,7 +2108,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'tick': 'The public web'},
             {'snapshot': 'ready'},
             {'fill': 'What should the research answer? (optional)', 'value': 'Why?\nWhat next?'},
-            {'click': 'Start'}, {'snapshot': 'kept'}])
+            {'click': 'Create outline'}, {'snapshot': 'kept'}])
         posted = self.posts(result)
         self.assertEqual(len(posted), 1)
         self.assertEqual(posted[0][1]['materials'], ['document'])
@@ -2120,13 +2120,19 @@ class RunnerScreenTests(ScriptedPage, PageCase):
         self.assertIn('1 document to add', result['snapshots']['ready']['text'])
         self.assertIn('Your answers are still here', result['snapshots']['kept']['text'])
 
-    def test_the_form_starts_with_the_learner_guide_chosen_and_the_levels_in_the_open(self):
+    def test_the_default_guide_and_level_are_visible_before_opening_the_controls(self):
         result = self.run_page(self.answers(), [
             {'click': 'New training'}, {'fill': 'A short title', 'value': 'Synthetic defaults'}, {'fill': 'What should it teach?', 'value': 'A synthetic topic.'}, {'fill': 'Who is it for?', 'value': 'Synthetic learners'}, {'intakePage': 2},
             {'fill': 'A short title', 'value': 'Restart practice'},
             {'fill': 'What should it teach?', 'value': 'Choose a safe restart strategy.'},
             {'fill': 'Who is it for?', 'value': 'New operators'},
-            {'intakePage':2}, {'snapshot': 'shape'}])
+            {'intakePage':2}, {'snapshot': 'summary'}, {'click':'Learning level'},
+            {'click':'Materials, slides & Yoodli'}, {'snapshot': 'shape'}])
+        summary = result['snapshots']['summary']
+        self.assertIn('101 · Introduction', summary['sheet'])
+        self.assertIn('Learner guide', summary['sheet'])
+        self.assertEqual(summary['trainingChecked'], [])
+        self.assertNotIn('Google Slides', summary['buttons'])
         shape = result['snapshots']['shape']
         # The learner guide is chosen to start with, as Home says, so Start needs only the
         # three boxes filled; the rest are the person's to add.
@@ -2135,8 +2141,8 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             self.assertNotIn(material, shape['trainingChecked'])
         self.assertEqual(shape['pressed'], ['No deck'],
                          'no deck until a brand is set')
-        self.assertIn('201', shape['text'], 'the levels are chips in the open')
-        self.assertIn('101', shape['trainingChecked'])
+        self.assertIn('201 Application', shape['text'])
+        self.assertIn('101 Introduction', shape['trainingChecked'])
 
     def test_a_shared_brand_only_styles_a_requested_deck(self):
         setup = {**SET_UP, 'shared': {'brand': {'brand': 'example-co', 'variant': 'dark'},
@@ -2146,7 +2152,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'fill': 'A short title', 'value': 'Restart practice'},
             {'fill': 'What should it teach?', 'value': 'Choose a safe restart strategy.'},
             {'fill': 'Who is it for?', 'value': 'New operators'},
-            {'intakePage':2}, {'snapshot': 'shape'}])
+            {'intakePage':2}, {'click':'Materials, slides & Yoodli'}, {'snapshot': 'shape'}])
         self.assertEqual(result['snapshots']['shape']['pressed'],
                          ['No deck'])
 
@@ -2159,7 +2165,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'fill': 'Who is it for?', 'value': 'New operators'},
             {'click': 'No deck'}, {'tick': 'Make scenarios for Yoodli'},
             {'attach': 'Add documents', 'files': [{'name': 'reference.pdf', 'text': '%PDF-synthetic'}]},
-            {'snapshot': 'ready'}, {'click': 'Start'}])
+            {'snapshot': 'ready'}, {'click': 'Create outline'}])
         posted = self.posts(result)
         self.assertEqual(len(posted), 1)
         self.assertTrue(posted[0][1]['yoodli'])
@@ -2184,7 +2190,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'fill': 'A short title', 'value': 'Restart practice'},
             {'fill': 'What should it teach?', 'value': 'Choose a safe restart strategy.'},
             {'fill': 'Who is it for?', 'value': 'New operators'},
-            {'click': 'No deck'}, {'tick': 'Learner guide'}, {'click': 'Start'},
+            {'click': 'No deck'}, {'tick': 'Learner guide'}, {'click': 'Create outline'},
             {'snapshot': 'empty'},
             {'tick': 'Reference brief'}, {'tick': 'Make scenarios for Yoodli'},
             {'snapshot': 'dependency'}, {'tick': 'Practice scenarios'}, {'snapshot': 'removed'},
@@ -2231,7 +2237,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
                     {'fill': 'Who is it for?', 'value': 'New operators'},
                     {'fill': 'What should the research answer? (optional)',
                      'value': '\n'.join(lines)}, {'snapshot': 'typed'},
-                    {'click': 'Start'}, {'snapshot': 'refused'}])
+                    {'click': 'Create outline'}, {'snapshot': 'refused'}])
                 shots = result['snapshots']
                 self.assertIn(said, shots['typed']['text'])
                 self.assertIn(said, shots['refused']['text'])
@@ -2249,7 +2255,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'fill': 'Who is it for?', 'value': 'New operators'},
             {'tick': '201'},
             {'tick': 'Reference brief'}, {'click': 'PowerPoint'},
-            {'click': 'Start'}])
+            {'click': 'Create outline'}])
         sent = [body for _, body in self.posts(result)]
         self.assertEqual(len(sent), 1)
         self.assertEqual(sent[0]['flow'], 'desk')
@@ -2274,8 +2280,8 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'fill': 'What should it teach?', 'value': 'Choose a safe restart strategy.'},
             {'fill': 'Who is it for?', 'value': 'New operators'},
             {'click': 'No deck'},
-            {'click': 'Start'}, {'snapshot': 'refreshed'},
-            {'click': 'Start'}, {'snapshot': 'kept'}])
+            {'click': 'Create outline'}, {'snapshot': 'refreshed'},
+            {'click': 'Create outline'}, {'snapshot': 'kept'}])
         self.assertIn('Your answers are still here', result['snapshots']['refreshed']['text'])
         sent = [body for _, body in self.posts(result)]
         self.assertEqual(len(sent), 2)
@@ -2835,7 +2841,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'fill': 'Who is it for?', 'value': 'Platform engineers new to it.'},
             {'intakePage':2}, {'tick':'Learner guide'}, {'click':'PowerPoint'}, {'snapshot': 'two'},
             {'tick': 'Walk through each slide’s design before it is built'},
-            {'click': 'Start'}])
+            {'click': 'Create outline'}])
         two = result['snapshots']['two']
         label = 'Walk through each slide’s design before it is built'
         self.assertIn(label, two['text'])
@@ -2849,18 +2855,18 @@ class RunnerScreenTests(ScriptedPage, PageCase):
         answers = self.answers({**SET_UP, 'shared': shared, 'shared_problem': None})
         result = self.run_page(answers, [
             {'click': 'New training'}, {'snapshot': 'full'},
-            {'click': 'Practice only, from my documents'}, {'snapshot': 'chosen'},
+            {'click': 'Yoodli practice'}, {'snapshot': 'chosen'},
             {'fill': 'A short title', 'value': 'Rolling restarts'},
             {'fill': 'What should it teach?', 'value': 'How a rolling restart works.'},
             {'fill': 'Who is it for?', 'value': 'Platform engineers new to it.'},
             {'intakePage': 1}, {'attach': 'Add documents', 'files': [{'name':'sample.md', 'text':'Sample'}]},
             {'intakePage': 2}, {'snapshot': 'practice'},
-            {'intakePage': 0}, {'click': 'A full training'},
-            {'intakePage': 2}, {'snapshot': 'back'}, {'click': 'Start'}])
+            {'intakePage': 0}, {'click': 'Guide first'},
+            {'intakePage': 2}, {'click':'Materials, slides & Yoodli'}, {'snapshot': 'back'}, {'click': 'Create outline'}])
         shots = result['snapshots']
-        self.assertIn('A full training', shots['full']['pressed'])
-        self.assertIn('Practice only, from my documents', shots['chosen']['pressed'])
-        self.assertIn('No learner guide, no slide deck and no web search.', shots['chosen']['text'])
+        self.assertIn('Guide first', shots['full']['pressed'])
+        self.assertIn('Yoodli practice', shots['chosen']['pressed'])
+        self.assertIn('Uses your documents to prepare scenarios and a reference brief. Web search starts off.', shots['chosen']['text'])
         practice = shots['practice']
         self.assertIn('No deck', practice['pressed'])
         for label in ('Reference brief', 'Practice scenarios', 'Make scenarios for Yoodli'):
@@ -2886,7 +2892,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'intakePage':2}, {'click':'PowerPoint'}, {'snapshot': 'two'},
             {'click': 'Read on its own'}, {'intakePage':2}, {'snapshot': 'reading'},
             {'click': 'No deck'}, {'intakePage':2}, {'snapshot': 'none'}, {'click': 'PowerPoint'},
-            {'click': 'Start'}])
+            {'click': 'Create outline'}])
         two = result['snapshots']['two']
         self.assertIn('How is this deck used?', two['text'])
         self.assertIn('Presented in a session', two['pressed'])
@@ -2909,7 +2915,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
         two = result['snapshots']['two']
         self.assertEqual(two['pressed'], ['Google Slides', 'Presented in a session'])
         self.assertEqual((two['fields']['The deck’s brand'], two['fields']['The brand’s variant'],
-                          two['trainingChecked']), ('example-co', 'dark', ['101', 'Learner guide']))
+                          two['trainingChecked']), ('example-co', 'dark', ['Learner guide']))
         # A brand the brand skill here does not have is not offered: its first one is.
         shared = {'brand': {'brand': 'acme', 'variant': 'dark'}, 'output': 'pptx'}
         answers = self.answers({**SET_UP, 'shared': shared, 'shared_problem': None})
@@ -3108,7 +3114,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'click':'Advanced settings'}, {'click': 'Assistant and limits'}, {'snapshot': 'missed'},
             {'click': 'Look again'}, {'snapshot': 'listed'},
             {'fill': level, 'value': 'medium'},
-            {'click': 'Start'},
+            {'click': 'Create outline'},
         ])
         shots = result['snapshots']
         missed = shots['missed']
@@ -3156,8 +3162,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
     def test_254_home_says_what_a_new_training_makes_by_itself(self):
         result = self.run_page(self.answers(), [{'snapshot': 'home'}, {'click': 'New training'},
                                                 {'snapshot': 'form'}])
-        self.assertIn('proposes an outline with one Quick scan. Edit and approve it before '
-                      'detailed research starts.', result['snapshots']['home']['text'])
+        self.assertIn('Review the outline before research starts.', result['snapshots']['home']['text'])
         self.assertIn('Read early lessons and approve your guide.',
                       result['snapshots']['home']['text'])
         self.assertIn('Learner guide', result['snapshots']['form']['intakeTicked'])
@@ -3171,7 +3176,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'click': 'Go to Review'}, {'snapshot': 'review'},
             {'click': 'Go to Goal'}, {'snapshot': 'back'}])
         self.assertEqual(result['snapshots']['missing']['focus'], 'new-title')
-        self.assertIn('Start', result['snapshots']['review']['filled'])
+        self.assertIn('Create outline', result['snapshots']['review']['filled'])
         self.assertEqual(result['snapshots']['back']['fields']['A short title'], 'Short synthetic title')
         self.assertFalse(self.posts(result), 'Step navigation starts no training')
 
@@ -3200,7 +3205,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'click': 'Copies of the guide and brief'}, {'tick': 'Google Docs'},
             {'fill': 'How long it should take', 'value': '30 minutes'},
             {'click': 'Assistant and limits'}, {'snapshot': 'three'},
-            {'click': 'Start'}, {'snapshot': 'run'},
+            {'click': 'Create outline'}, {'snapshot': 'run'},
         ])
         shots = result['snapshots']
         self.assertEqual(shots['home']['filled'], ['New training'])
@@ -3223,9 +3228,9 @@ class RunnerScreenTests(ScriptedPage, PageCase):
 
         # Before it starts: every choice. Nothing stops for the person.
         three = shots['three']
-        self.assertEqual(three['filled'], ['Start'])
+        self.assertEqual(three['filled'], ['Create outline'])
         self.assertNotIn('Back a step', three['buttons'])
-        for shown in ('Next: one Quick scan, then your outline approval before detailed research and writing.', 'Claude Code',
+        for shown in ('You approve the outline before research or writing begins.', 'Claude Code',
                       'Assistant work is never stopped for how long it takes.',
                       'Claude Code, with the model it chooses itself.'):
             self.assertIn(shown, three['sheet'])
@@ -3236,7 +3241,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
         for pressed in ('Google Slides', 'Presented in a session',
                         'A comparison', 'Claude Code'):
             self.assertIn(pressed, three['pressed'])
-        self.assertEqual(three['trainingChecked'], ['101', '301', 'Learner guide', 'Reference brief',
+        self.assertEqual(three['trainingChecked'], ['101 Introduction', '301 Trade-offs', 'Learner guide', 'Reference brief',
                                            'Practice scenarios', 'Google Docs'])
         # With no sites shared, research looks at the public web, as it always has.
         self.assertIn('The public web', three['intakeTicked'])
@@ -3482,7 +3487,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
                     'GET /api/drafts': [a_desk()]})
                 result = self.run_page(answers, [
                     *self.to_the_last_step(*shape), *chose, {'snapshot': 'three'},
-                    {'click': 'Start'}, {'snapshot': 'run'}])
+                    {'click': 'Create outline'}, {'snapshot': 'run'}])
                 three, landed = result['snapshots']['three'], result['snapshots']['run']
                 self.assertEqual(research_ticks(three), ['The public web'] if chosen['web'] else [])
                 # The choice that is on says what it means, and the line says them together.
@@ -3530,12 +3535,12 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'click': 'Add the site'}, {'snapshot': 'added'},
             {'tick': 'docs.example.com'}, {'tick': 'blogs.vmware.com/tanzu'},
             {'tick': 'learn.example.com/guides'}, {'snapshot': 'none'},
-            {'click': 'Start'}, {'snapshot': 'refused'},
-            {'tick': 'Your sites (0)'}, {'click': 'Start'},
+            {'click': 'Create outline'}, {'snapshot': 'refused'},
+            {'tick': 'Your sites (0)'}, {'click': 'Create outline'},
             {'snapshot': 'nowhere'},
             {'tick': 'Your sites'}, {'tick': 'learn.example.com/guides'},
             {'tick': 'blogs.vmware.com/tanzu'}, {'tick': 'The public web'},
-            {'snapshot': 'ready'}, {'click': 'Start'}])
+            {'snapshot': 'ready'}, {'click': 'Create outline'}])
         shots = result['snapshots']
         # Your sites stay off until they are ticked: research looks at the public web.
         self.assertEqual(research_ticks(shots['default']), ['The public web'])
@@ -3648,7 +3653,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'fill': 'The deck’s brand', 'value': 'example-labs'}, {'intakePage':2}, {'snapshot': 'other'},
             {'click': 'No deck'}, {'intakePage':2}, {'snapshot': 'none'},
             {'click': 'PowerPoint'}, {'intakePage':2}, {'snapshot': 'three'},
-            {'click': 'Start'}])
+            {'click': 'Create outline'}])
         shots = result['snapshots']
         two = shots['two']
         self.assertEqual(two['pressed'], ['PowerPoint', 'Presented in a session'])
@@ -3674,9 +3679,9 @@ class RunnerScreenTests(ScriptedPage, PageCase):
 
         # No brand skill: a deck cannot be made here, the form says why, and none is sent.
         result = self.run_page(answers({**SET_UP, 'brand': NO_BRAND}), [
-            *self.to_the_last_step(), {'intakePage':2}, {'snapshot': 'two'},
+            *self.to_the_last_step(), {'intakePage':2}, {'click':'Materials, slides & Yoodli'}, {'snapshot': 'two'},
             {'click': 'PowerPoint'}, {'click': 'Google Slides'}, {'intakePage':2}, {'snapshot': 'still'},
-            {'intakePage':2}, {'snapshot': 'three'}, {'click': 'Start'}])
+            {'intakePage':2}, {'snapshot': 'three'}, {'click': 'Create outline'}])
         shots = result['snapshots']
         for name in ('two', 'still'):
             with self.subTest(screen=name):
@@ -4816,7 +4821,7 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
             {'click':'Next'}, {'snapshot':'sources'}, {'click':'Next'}, {'snapshot':'review'}], strictIntake=True)
         for key, title, primary in [('goal','1. Goal and audience','Next'),
                                     ('sources','2. Sources and questions','Next'),
-                                    ('review','3. Outputs and review','Start')]:
+                                    ('review','3. Review your plan','Create outline')]:
             shot=result['snapshots'][key]
             self.assertEqual([part for part in shot['parts'] if part[:1].isdigit()],[title])
             self.assertEqual(shot['filled'],[primary])
@@ -4829,7 +4834,7 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
     def test_documents_are_added_before_research_starts(self):
         result = self.run_page(self.start_answers(ok({}), ok({}), ok({})), self.start_steps(
             {'attach': 'Add documents', 'files': self.FILES}, {'snapshot': 'held'},
-            {'click': 'Start'}, {'snapshot': 'desk'}))
+            {'click': 'Create outline'}, {'snapshot': 'desk'}))
         held = result['snapshots']['held']
         self.assertIn('Remove notes.docx', held['buttons'])
         posts = self.posts(result)
@@ -4873,7 +4878,7 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
         refused_add = {'status': 400, 'body': {'error': 'It could not be read.'}}
         result = self.run_page(self.start_answers(ok({}), refused_add, ok({})),
                                self.start_steps(
-            {'attach': 'Add documents', 'files': self.FILES}, {'click': 'Start'},
+            {'attach': 'Add documents', 'files': self.FILES}, {'click': 'Create outline'},
             {'snapshot': 'failed'}, {'click': 'Start without it'}, {'snapshot': 'after'}))
         failed = result['snapshots']['failed']
         self.assertIn('One document could not be added: notes.docx. Add it again, or start '
@@ -4890,7 +4895,7 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
         refused_add = {'status': 400, 'body': {'error': 'It could not be read.'}}
         result = self.run_page(self.start_answers(ok({}), refused_add, ok({}), ok({})),
                                self.start_steps(
-            {'attach': 'Add documents', 'files': self.FILES}, {'click': 'Start'},
+            {'attach': 'Add documents', 'files': self.FILES}, {'click': 'Create outline'},
             {'click': 'Add it again'}, {'snapshot': 'after'}))
         posts = self.posts(result)
         self.assertEqual([(body.get('action'), body.get('name')) for _, body in posts[1:]],
@@ -4903,7 +4908,7 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
         answers = self.start_answers(ok({}), refused_add, ok({}))
         answers['POST /api/drafts/ready'] = [{'status': 409, 'body': {'error': said}}]
         result = self.run_page(answers, self.start_steps(
-            {'attach': 'Add documents', 'files': self.FILES}, {'click': 'Start'},
+            {'attach': 'Add documents', 'files': self.FILES}, {'click': 'Create outline'},
             {'click': 'Mark ready'}, {'snapshot': 'refused'},
             {'click': 'Start without it'}, {'snapshot': 'after'}))
         self.assertIn(said, result['snapshots']['refused']['text'])
@@ -4920,7 +4925,7 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
         answers['GET /api/run'] = [a_desk_run('waiting', 'Waiting for your documents.',
                                               documents=supplied(unread))]
         result = self.run_page(answers, self.start_steps(
-            {'attach': 'Add documents', 'files': self.FILES[1:]}, {'click': 'Start'},
+            {'attach': 'Add documents', 'files': self.FILES[1:]}, {'click': 'Create outline'},
             {'snapshot': 'refused'}))
         shot = result['snapshots']['refused']
         self.assertIn(said, shot['text'])

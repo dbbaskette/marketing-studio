@@ -258,3 +258,12 @@ its DOM harness models focus loss when a connected subtree is moved. See
 ## Training outcomes
 
 Use the [paired teaching benchmark](../studios/training/docs/teaching-benchmark.md) for a blinded comparison of technical workshops and CLI labs, followed by a separately scored learner transfer exercise.
+
+### Training Studio creation and review
+
+Run `bash scripts/ci/tart-macos.sh --guest scripts/ci/guest-training-ui.sh` from
+the repository root for the full Training Studio suite and shared UI checks.
+The repository mount keeps shared files available to the studio. With Playwright
+available, run `node tests/studio_start_browser.cjs` for the live forms, including
+level changes, validation inside collapsed Yoodli settings and saving an outline.
+The Training Studio fixture uses a synthetic scan and never starts a provider.

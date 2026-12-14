@@ -38,22 +38,45 @@ const Drafting = (() => {
       shape(parent, 'path', {d, fill, stroke, 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'});
     const dot = (parent, cx, cy, r, fill) => shape(parent, 'circle', {cx, cy, r, fill});
     const line = (parent, x, y, length, width, color) => path(parent, 'M'+x+' '+y+'h'+length, 'none', color, width);
+    if (studio === 'training') {
+      // A small field-guide print. The open edges let it sit on either the page or the cover.
+      svg.setAttribute('viewBox', '0 0 400 200');
+      svg.setAttribute('class', 'training-landscape');
+      const ridge = 'var(--training-vivid)', forest = 'var(--ink)', snow = 'var(--paper)';
+      const mist = 'var(--training-wash)';
+      dot(svg, 244, 79, 56, gold);
+      for (const [x,y,w] of [[137,45,60],[154,38,17],[296,66,65],[322,59,18],[56,79,30]]) {
+        line(svg,x,y,w,3,ink);
+      }
+      for (const [x,y] of [[72,44],[92,34],[111,49]]) {
+        path(svg,'M'+x+' '+y+'q6 -1 9 4q3 -5 10 -5','none',forest,2);
+      }
+      path(svg,'M15 143L76 89L114 113L172 61L212 105L255 87L278 101L319 76L386 145Z',mist);
+      path(svg,'M42 144L104 83L115 89L160 27L205 91L221 77L242 96L281 52L348 140Z',ridge);
+      path(svg,'M160 27L137 59L148 54L156 62L161 50L182 70Z M281 52L263 72L275 67L284 78L284 66L301 79Z',snow);
+      path(svg,'M160 27L205 91L221 77L201 130L180 92L166 98L183 74Z M281 52L346 135L289 124L300 105L280 91L295 88Z',forest);
+      path(svg,'M50 137Q119 81 181 116Q243 142 312 98L369 150L280 171L127 168Z',ink);
+      path(svg,'M23 152Q76 113 142 121T261 122Q307 103 366 148Q328 175 207 177T23 152',mist);
+      path(svg,'M106 183Q96 161 184 151C272 141 256 134 213 130Q164 124 187 114L206 108Q175 121 226 124C305 132 276 149 207 158Q147 166 163 189Z',gold);
+      for (const [x,y,h] of [[34,149,23],[49,153,37],[64,157,68],[84,159,45],[100,153,28],
+          [306,157,31],[322,161,54],[340,159,71],[359,155,40],[374,150,26]]) {
+        const tree=shape(svg,'g',{transform:'translate('+x+' '+y+') scale('+(h/60)+')'});
+        path(tree,'M0 -60L-10 -33H-6L-15 -17H-9L-18 -4H18L9 -17H15L6 -33H10Z M-2 -6H2V2H-2Z',forest);
+      }
+      path(svg,'M12 147Q56 139 112 162L92 171Q49 167 12 147 M255 175Q334 134 388 148Q353 168 255 175',forest);
+      path(svg,'M160 28V5','none',forest,2.5);
+      path(svg,'M161 5L187 11L161 18Z',gold);
+      // Walker and walking pole, on the near bend.
+      dot(svg,214,135,4,forest);
+      path(svg,'M216 141L212 149L207 157M212 149L218 154M215 142L222 145','none',forest,3.6);
+      path(svg,'M223 141L221 155','none',forest,1.7);
+      path(svg,'M211 140L208 146','none',ridge,5);
+      return svg;
+    }
     dot(svg, 180, 112, 104, 'var(--studio-wash)');
     path(svg, 'M24 173C-36 121 169 113 164 62C158 4 351 26 328 103S211 174 244 210', 'none', gold, 9);
     const group = shape(svg, 'g', {transform:'rotate(-7 180 115)'});
-    if (studio === 'training') {
-      path(group, 'M47 53Q108 29 178 65Q240 36 313 57V184Q236 165 178 200Q116 166 47 184Z', ink);
-      path(group, 'M57 38Q122 22 178 57Q234 26 303 42V167Q235 152 178 187Q117 151 57 167Z', paper, ink, 3);
-      path(group, 'M178 57V185', 'none', ink, 3);
-      for (const y of [65,99,133]) {
-        dot(group, 83, y, 10, ink);
-        path(group, 'M78 '+y+'l4 4 6 -8', 'none', paper, 3);
-        line(group, 104, y, y===99?36:51, 6, ink);
-      }
-      path(group, 'M196 143L221 105L236 116L268 69L291 144Z', ink);
-      path(group, 'M268 71V27L303 36L268 49Z', gold, gold, 4);
-      path(group, 'M224 141L242 121L256 124L270 101', 'none', paper, 4);
-    } else if (studio === 'presentation') {
+    if (studio === 'presentation') {
       path(group, 'M49 68H289V197H49Z', ink, ink, 5);
       path(group, 'M62 50H303V181H62Z', gold, ink, 4);
       path(group, 'M75 33H316V165H75Z', paper, ink, 4);
@@ -1405,6 +1428,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     return k;
   }
 
-  return { DIFF_LIMIT, SAVE_WAIT, POLL, DIFF_WAIT, SELECTION, make, add, studioStart, cover, optionGroup, hidden, shown, redraw, confirmInPlace, words, diffWords, age, kit, slideContent, ReviewDraft, Intake, trapSheet, cultTabs, cultExpandable };
+  return { DIFF_LIMIT, SAVE_WAIT, POLL, DIFF_WAIT, SELECTION, make, add, studioStart, cover, sample, optionGroup, hidden, shown, redraw, confirmInPlace, words, diffWords, age, kit, slideContent, ReviewDraft, Intake, trapSheet, cultTabs, cultExpandable };
 })();
 if (typeof module === 'object' && module.exports) module.exports = Drafting;

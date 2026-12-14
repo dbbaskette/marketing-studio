@@ -5003,3 +5003,90 @@ body:has(.sheet:not([hidden]) .illustrated-intake) { overflow:hidden; }
   #slide-text-review .slide-text-item { padding-top:.55rem; }
   #slide-text-review .slide-text-item > h3 { margin-block:0; font-size:1rem; }
 }
+
+/* Training Studio uses the illustration as a margin drawing, with the goal first. */
+.training-start.studio-start {
+  grid-template-columns:minmax(0,1fr) minmax(12rem,.56fr);
+  gap:.75rem 1.65rem;
+  background:linear-gradient(105deg,var(--paper) 52%,var(--training-wash));
+}
+.training-start > .card-title, .lesson-heading .doc-title {
+  font-family:ui-serif, "Iowan Old Style", Georgia, serif;
+  letter-spacing:-.035em;
+}
+.training-start.studio-start > svg { max-width:20rem; }
+.training-start .studio-start-hint { color:var(--quiet); max-width:46ch; }
+.training-intake .studio-proof { border:1px solid var(--hair); background:var(--paper); padding:1.55rem; }
+.training-intake .studio-proof .proof-label { border:0; padding:0; }
+.training-intake .studio-proof .proof-title { margin-top:.85rem; font-size:clamp(1.5rem,14cqi,2.4rem); }
+.training-intake .studio-proof svg { order:1; margin:1.8rem auto 0; }
+.training-intake .training-next.intake-outcome {
+  padding:.9rem 1rem; border:none; border-radius:12px; font-weight:400; line-height:1.42;
+}
+.training-next strong { display:block; font-size:1.1rem; margin-bottom:.2rem; }
+.training-next .training-scope { margin-top:.45rem; font-size:.88rem; color:var(--training); font-weight:600; }
+body[data-product="Training Studio"] .training-intake .training-options {
+  margin-block:.45rem 0; padding:0 .85rem; border-radius:12px; background:var(--paper);
+}
+body[data-product="Training Studio"] .training-intake .training-options > summary {
+  min-height:46px; padding:.7rem 0; line-height:1.35; color:var(--training);
+}
+.training-intake .training-options > summary:hover { text-decoration:underline; }
+.training-intake .training-options[open] > summary { border-bottom:1px solid var(--hair); }
+.training-intake .training-options[open] > :last-child { margin-bottom:.8rem; }
+.training-intake .training-options[open] > :not(summary) { margin-block:.8rem; }
+.training-selection { display:block; font-weight:500; font-size:.96rem; color:var(--ink); padding:.16rem 0 0 1.04rem; }
+.training-intake .training-levels .research-choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem; }
+.training-intake .training-levels .check {
+  display:grid; grid-template-columns:auto 1fr; gap:.1rem .5rem; padding:.55rem .7rem; cursor:pointer;
+  border-radius:9px; border:1px solid var(--control-line); background:var(--control-fill); font-weight:650;
+}
+.training-levels .level-description { grid-column:2; color:var(--quiet); font-size:.875rem; font-weight:400; }
+.training-intake .training-levels .check:has(:checked) { border-color:var(--training); background:var(--training-wash); }
+.training-intake .training-levels input { margin:0; }
+.training-intake .training-row .check { cursor:pointer; min-height:44px; }
+.training-intake .create-step .field-hint { margin-top:.25rem; }
+.lesson-heading { display:flex; gap:.5rem; align-items:center; justify-content:space-between; }
+.lesson-heading .doc-title { font-size:clamp(1.5rem,3vw,2.1rem); line-height:1.12; text-wrap:balance; }
+.lesson-heading .training-landscape { width:clamp(5.5rem,23%,9rem); flex:none; }
+.lesson-outline .outline-lessons > li { position:relative; border-bottom:none; padding:.6rem 0; }
+.outline-lessons > li:not(:last-child)::before {
+  content:""; position:absolute; top:3rem; left:1.38rem; bottom:-1.1rem;
+  border-left:2px dotted var(--training); opacity:.55; pointer-events:none;
+}
+.outline-lessons .lesson-expand { position:relative; font-weight:700; }
+.outline-lessons .guide-number { background:var(--training-wash); color:var(--training); border-color:var(--training); }
+.outline-lessons .lesson-expand[aria-expanded="true"] .guide-number { color:var(--on-studio); background:var(--studio-color); }
+.outline-lessons .lesson-aim, .outline-lessons .lesson-practice { margin:.2rem .5rem 0 2.95rem; }
+.outline-lessons .lesson-fields { margin-inline-start:2.9rem; }
+.outline-lessons .lesson-expand[aria-expanded="true"] ~ :is(.lesson-aim,.lesson-practice) { display:none; }
+@media (max-width:52rem) {
+  .training-start.studio-start { grid-template-columns:1fr; background:var(--paper); }
+  .training-start.studio-start > svg { grid-area:1/1; justify-self:end; width:26%; max-width:8rem; }
+  .training-start.studio-start > .card-title { grid-area:1/1; max-width:72%; }
+  .outline-lessons .lesson-fields { margin-inline-start:0; }
+  .outline-lessons > li:has([aria-expanded="true"])::before { display:none; }
+}
+@media (max-width:37.5rem) {
+  .training-intake .training-next.intake-outcome { padding:.75rem; font-size:.93rem; }
+  .training-intake .training-levels .check { padding:.45rem; gap:.1rem .3rem; }
+  .training-levels .level-description { grid-column:1/-1; }
+  .sheet:has(.training-intake) .create-foot .button { padding-inline:.45rem; font-size:.9rem; }
+  .sheet:has(.training-intake) .create-foot [type="submit"] { min-width:0; max-width:none; }
+  .lesson-heading .training-landscape { width:24%; }
+  .outline-lessons .lesson-aim, .outline-lessons .lesson-practice { margin-inline-start:2.65rem; }
+}
+
+.lesson-outline .lesson-tally, .lesson-outline .lesson-status {
+  display:flex; align-items:baseline; flex-wrap:wrap; gap:.15rem .55rem; margin-top:.85rem;
+}
+.lesson-outline .lesson-tally > *, .lesson-outline .lesson-status > * { margin:0; }
+.lesson-outline .lesson-status { font-size:.93rem; }
+.lesson-outline .lesson-actions { margin-block:.6rem; padding-top:.65rem; }
+.lesson-outline .outline-lessons { margin-bottom:.5rem; }
+.training-intake .training-levels legend { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+@media (max-width:37.5rem) {
+  .training-intake .intake-step { font-size:.8rem; }
+  .training-intake .intake-step-mark:not(:empty) { margin-right:.08rem; }
+  .training-intake .intake-step-summary { font-size:.76rem; }
+}

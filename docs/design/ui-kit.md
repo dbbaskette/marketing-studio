@@ -314,3 +314,13 @@ Explain what the primary action produces and which decision comes next. Keep
 source permissions explicit. Show web search or approved sites in the summary
 even when no files were added. When someone is reading their training outline,
 leave room for the lessons by skipping the duplicate plan notification.
+
+### Training Studio
+
+Keep the field-guide illustration smaller than the task on Home and in the outline.
+On narrow screens it sits beside the heading. In setup the cover appears only when
+there is room for a second column. The illustration is decorative and uses local SVG.
+
+Show the selected level and materials on closed disclosure rows. A validation error
+opens the row and focuses the field that needs attention. Keep the outline decision
+directly after the numbered lessons, ahead of the optional research notes.
