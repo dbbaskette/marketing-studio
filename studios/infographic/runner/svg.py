@@ -25,6 +25,9 @@ def compose(store, project: dict, *, draft=False) -> str:
         common = {'id': element['id'], 'data-id': element['id'],
                   'data-box': ' '.join(str(v) for v in element['bounds'])}
         if element['kind'] == 'text':
+            if element.get('centered'):
+                x += width / 2
+                common['text-anchor'] = 'middle'
             attrs = {**common, 'x': str(x), 'y': str(y + element['font_size']),
                      'font-family': element['font'], 'font-size': str(element['font_size']), 'fill': element['color'],
                      'font-weight': str(element.get('weight', 400)), 'aria-label': element['text']}

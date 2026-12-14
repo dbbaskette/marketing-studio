@@ -23,9 +23,10 @@ def read(store, ident, project=None):
         action, label = ACTIONS[value['step']]
         if value.get('next_action') not in (None, action): return None
         values = value.get('next_values')
-        allowed = {'request_id'} if action == 'build' else {'asset_id'} if action == 'compose-image' else {'draft'} if action == 'export' else set()
+        allowed = {'request_id', 'art_mode'} if action == 'build' else {'asset_id'} if action == 'compose-image' else {'draft'} if action == 'export' else set()
         if not isinstance(values, dict) or not set(values) <= allowed: return None
         if any(not isinstance(v, str) or not re.fullmatch('[A-Za-z0-9_-]{1,64}', v) for k,v in values.items() if k != 'draft'): return None
+        if 'art_mode' in values and values['art_mode'] not in ('illustrated', 'diagram'): return None
         if 'draft' in values and values['draft'] is not False: return None
         if not isinstance(value.get('completed'), list) or len(value['completed']) > 8 or any(not isinstance(v,str) or len(v)>100 for v in value['completed']): return None
         if value.get('diagnostic') and not re.fullmatch('[a-f0-9]{16}', value['diagnostic']): return None

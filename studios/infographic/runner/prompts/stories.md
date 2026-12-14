@@ -8,16 +8,21 @@ The omissions array contains only IDs from brief.must_show that this story leave
 out. It is [] when brief.must_show is empty. Optional details left out of the
 source belong as readable notes in qualifications, never as invented omissions
 or required_ids. Block required_ids likewise name only brief.must_show IDs.
-Design an infographic, not a page of paragraphs. Prefer two or three concise blocks
-and count every visible word, including all node labels and captions. The page is
+Design for a quick read at phone size. Write a short headline and an active
+takeaway the reader can use. Avoid instructions to the designer ("Show how…").
+Give the eye a clear path from a central visual to supporting details. Prefer
+one strong diagram or two complementary blocks. A label names the action or
+difference. Its caption adds a concrete source-backed detail, example or consequence.
+The section heading and summary should answer a reader question instead of
+listing the labels again. Count all visible words, including labels and captions. The page is
 measured, never shrunk: a story that does not fit is refused. On the a4 and letter
 presets about 70–100 total visible words fit; on the digital preset about 50–60
 (brief.preset names the page). Two blocks leave room for node captions of up to
 eight words. Three blocks fit only with node captions left empty or kept to three
 words, so put the detail in the label. Leave room
 for source notes, qualifications, labels and explanatory artwork. Do not request
-an illustration for every block. Process step numbers are added by the compositor;
-do not add extra numbering to titles or prose unless it is required source content.
+an illustration for every block. The compositor shows sequence through connectors.
+Avoid extra numbering in titles or prose unless the source requires it.
 Each proposal has id, headline, takeaway, rationale, qualifications, omissions and
 blocks. Each block has id, kind (comparison/process/timeline/numbers/parts/concept),
 title, text, fact_ids, required_ids, quantitative (boolean), illustration (boolean),
@@ -31,10 +36,13 @@ nodes for comparisons, supplied ordered stages for processes, components for par
 and relationships supported by the source for concepts. Block text is a short summary
 (prefer at most 20 words), not a paragraph repeating the diagram. Numeric charts can
 use visual=null. The native compositor draws editable pictograms, diagrams and exact
-labels without an image provider. Request illustration=true only when a specific
-pictorial illustration adds information beyond the native diagram, at most one
-focal illustration per page; never merely
-because a qualitative block needs graphics. Set quantitative=false for comparisons of ideas, capabilities,
+labels. For a qualitative explainer, lead with one illustrated proposal
+when a scene can show how the parts work together. Set illustration=true on
+the most informative block and describe the subject and relationship in
+illustration_role. Make that focal image do explanatory work. Prefer one
+block with 2–4 short labels when illustrating a portrait. Use a diagram alone
+for precise schematics, purely quantitative pages or a request for no art.
+At most one focal illustration per proposal. Set quantitative=false for comparisons of ideas, capabilities,
 descriptions or components; these do not require numeric measurements. Use parts
 with quantitative=false to explain components rather than proportions. Use
 quantitative=true for scaled charts, measured part-to-whole visuals and number

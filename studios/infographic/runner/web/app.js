@@ -84,8 +84,7 @@ function showNotice() {
 // straight away when motion is reduced, as in Presentation Studio and shared setup.
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function toast(message) {
-  const node = make('p', 'toast glass', message); $('toasts').append(node);
-  while ($('toasts').children.length > 3) $('toasts').firstElementChild.remove();
+  const node = make('p', 'toast glass', message); $('toasts').replaceChildren(node);
   setTimeout(() => { node.classList.add('toast-leaving'); setTimeout(() => node.remove(), calm() ? 0 : 260); }, 4200);
 }
 function button(label, action, primary=false) { const node = make('button', 'button' + (primary ? ' button-filled' : ''), label); node.type = 'button'; node.addEventListener('click', action); return node; }
@@ -428,7 +427,14 @@ async function action(verb, values={}, revision=null, options={}) {
     else if(answer.result?.state==='unknown')error(imageUncertain);
     else if(answer.result?.state==='failed')error(imageProblems[answer.result.reason]||'The image provider could not finish. Your earlier work is kept.');
     else if(answer.result?.state==='outdated')toast('The earlier result was kept privately and did not replace newer work.');
-    else toast(finished(verb));
+    else if(['suggest','select','build','approve','review','export'].includes(verb)&&held.roadmap){
+      // Only a deliberate change of step moves to the new work. Polls, text edits
+      // and checks in the background never move the page.
+      if(here(id)&&!$('sheet').open){
+        $('toasts').replaceChildren();
+        $('title').focus({preventScroll:true});window.scrollTo(0,0);
+      }
+    }else toast(finished(verb));
     return answer.result;
   } catch (failure) {
     if(followed(verb)&&(!failure.status||failure.status>=500)){
@@ -474,15 +480,90 @@ function returnToPlace(id){
 let homeTimer=null,homeWaiting=false;
 // Whether an infographic is working now: its saved activity says so, or this page started it.
 // Home's card and Search and jump both ask this.
-function workingNow(p){return p.activity?.state==='running'||running.has(p.id);}
+function workingNow(p){return p.researching||p.activity?.state==='running'||running.has(p.id);}
 async function home() {
   resetPicture(); held = null; error(''); remember('home');
-  heading('Infographics', button('New infographic', event => startNewIntake(event.currentTarget,$('main')), true),button('Team repository',teamSheet));
+  heading('Infographics', button('New infographic', event => startNewIntake(event.currentTarget,$('main'),$('main').querySelector('.ig-start input')?.value||''), true),button('Team repository',teamSheet));
   delete $('main').dataset.home;
   await drawHome();
 }
 // Home's cards, with the work each infographic is doing now. While any runs, the cards are
 // read again every few seconds; reading starts and repeats nothing.
+// A small print sample made from the same geometry as the format picker.
+// No project data or network requests are needed to draw it.
+function printSample(){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 420 264');svg.setAttribute('aria-hidden','true');
+  const shape=(tag,attrs,parent=svg)=>{
+    const el=document.createElementNS(svg.namespaceURI,tag);
+    for(const [name,value] of Object.entries(attrs))el.setAttribute(name,value);
+    parent.append(el);return el;
+  };
+  const teal='var(--infographic-vivid)',gold='var(--yours-fill)',ink='var(--ink)',paper='var(--paper)';
+  for(const [i,x,y,turn] of [[0,40,45,-13],[1,250,35,13],[2,139,10,-2]]){
+    const g=shape('g',{transform:'translate('+x+' '+y+') rotate('+turn+' 69 101)'});
+    const base=[teal,gold,paper][i],pen=[paper,ink,teal][i];
+    shape('rect',{width:142,height:201,rx:4,fill:base,stroke:'var(--hair)'},g);
+    for(const [j,width] of [77,48].entries())shape('rect',{x:15,y:17+j*10,width,height:5,fill:pen},g);
+    if(i===0){
+      for(let j=0;j<8;j++)shape('circle',{cx:63,cy:108,r:7+j*7,stroke:pen,'stroke-width':2,fill:'none'},g);
+    }else if(i===1){
+      for(let j=0;j<6;j++)shape('rect',{x:18+j*18,y:136-j*15,width:11,height:28+j*15,fill:pen},g);
+    }else{
+      for(const [j,r] of [48,35,22].entries()){
+        shape('circle',{cx:71,cy:101,r,fill:'none',stroke:'var(--well)','stroke-width':10},g);
+        shape('circle',{cx:71,cy:101,r,fill:'none',stroke:[teal,ink,gold][j],'stroke-width':10,
+          'stroke-dasharray':(r*[4.9,3.8,2.6][j])+' 400',transform:'rotate(-90 71 101)'},g);
+      }
+      for(let j=0;j<3;j++){
+        shape('circle',{cx:19+j*40,cy:174,r:4,fill:[teal,ink,gold][j]},g);
+        shape('rect',{x:26+j*40,y:172,width:20,height:4,fill:ink},g);
+      }
+    }
+  }
+  return svg;
+}
+function studioIntro(empty){
+  const intro=make('div','intro ig-intro');
+  if(!empty)return add(intro,make('h2','large-title','Your infographics'));
+  intro.classList.add('ig-blank');
+  const title=make('h2','large-title','What do you want to explain?');
+  const topic=field('Topic');
+  topic.input.placeholder='Name a process, comparison or idea';
+  const start=make('form','ig-start');
+  const go=button('Start with a topic',()=>{},true);go.type='submit';
+  const files=button('Use my material',()=>begin(false));
+  const begin=research=>startNewIntake(research?go:files,$('main'),topic.input.value,research);
+  start.addEventListener('submit',event=>{event.preventDefault();void begin(true);});
+  add(start,topic.wrap,add(make('div','bar'),go,files));
+  return add(intro,printSample(),title,make('p','lede','Research a topic or bring your own notes. Pick the story, then shape it into one page.'),start);
+}
+function sourceChoice(notes){
+  const group=make('div','segmented');group.setAttribute('role','group');group.setAttribute('aria-label','Starting material');
+  const hint=make('p','field-hint'),controls=[];
+  function choose(research){
+    draft.research_first=research;
+    group.dataset.at=research?'1':'0';
+    controls.forEach((node,index)=>node.setAttribute('aria-pressed',String(index===Number(research))));
+    // Sources provided alongside research stay visible and are still included.
+    notes.hidden=research&&!draft.text.trim();
+    hint.textContent=research?'References are optional. Choose what to search after saving your brief.':'';
+    hint.hidden=!research;
+  }
+  for(const [index,label] of ['Use my material','Research first'].entries()){
+    const pick=button(label,()=>{choose(index===1);privateIntake.queue(draft);});
+    pick.className='seg-option';controls.push(pick);
+  }
+  const thumb=make('span','seg-thumb');thumb.setAttribute('aria-hidden','true');
+  add(group,thumb,...controls);choose(draft.research_first);
+  group.classList.add('ig-mode');return {group,hint};
+}
+function formatSample(preset){
+  const page=make('span','ig-format-page');
+  page.dataset.size=preset;page.setAttribute('aria-hidden','true');
+  return add(page,make('span'),make('span'),make('span'));
+}
+
 async function drawHome() {
   clearTimeout(homeTimer);
   if (screen !== 'home') return;
@@ -493,20 +574,21 @@ async function drawHome() {
     await privateIntake.load();
     if (screen !== 'home') return;
     // Redraw only when something a card says has changed, so focus and place stay put.
-    const said = privateIntake.revision+JSON.stringify(data.projects.map(p => [p.id, p.title, p.problem, p.page_revision, p.readiness, p.activity?.state, p.activity?.label, running.has(p.id)]));
-    if ($('main').dataset.home === said) { if (data.projects.some(p => p.activity?.state === 'running' || running.has(p.id))) homeTimer = setTimeout(drawHome, 2000); return; }
+    const said = privateIntake.revision+JSON.stringify(data.projects.map(p => [p.id, p.title, p.problem, p.page_revision, p.readiness, p.researching, p.activity?.state, p.activity?.label, running.has(p.id)]));
+    if ($('main').dataset.home === said) { if (data.projects.some(workingNow)) homeTimer = setTimeout(drawHome, 2000); return; }
     $('main').dataset.home = said;
     listedProjects = data.projects;
     const cards = data.projects.map(p => {
       const working=workingNow(p);
-      const state=working?stateLine('current','Working now: '+(p.activity?.label||running.get(p.id)?.label||'Working')):p.activity?.state==='interrupted'?stateLine('review','Interrupted: '+p.activity.label+'. Open it to see what to do next.'):stateLine(p.readiness?.state||'current',p.readiness?.summary||'Saved');
+      const state=working?stateLine('current','Working now: '+(p.activity?.label||running.get(p.id)?.label||(p.researching?'Researching':'Working'))):p.activity?.state==='interrupted'?stateLine('review','Interrupted: '+p.activity.label+'. Open it to see what to do next.'):stateLine(p.readiness?.state||'current',p.readiness?.summary||'Saved');
       const node=card(p.title || 'Unreadable infographic', ...(p.problem?[make('p','problem',p.problem)]:[state,make('p','quiet','Revision '+pageOf(p))]), button('Open ' + (p.title || p.id), () => openProject(p.id)));
       node.classList.add('ig-project-card'); if(working)node.dataset.working=''; return node;
     });
-    const intro=add(make('div','intro'),make('h2','large-title','Your infographics'),make('p','lede','Turn supplied information into one clear page.'));
+    const intro=studioIntro(!cards.length);
+    $('actions').firstElementChild.classList.toggle('button-filled',cards.length>0);
     $('main').replaceChildren(intro, add(make('div','ig-project-list'),...cards));
     const unfinished=privateIntake.resumeCard({resume:()=>newSheet(),fresh:event=>startNewIntake(event?.currentTarget),discarded:()=>{resetIntake();void home();}});if(unfinished)$('main').prepend(unfinished);
-    if (!cards.length&&!unfinished) $('main').append(card('Make your first infographic', make('p','','Add notes, choose what matters, and review the page before exporting.')));
+    if(!cards.length&&!unfinished)$('main').querySelector('.ig-project-list').hidden=true;
     if (cards.some(node => node.dataset.working !== undefined)) homeTimer = setTimeout(drawHome, 2000);
   } catch (failure) { error(failure.message); }
 }
@@ -529,7 +611,11 @@ async function startFromLibrary(pick){
   await newSheet();
   if(problem)error(problem+' The New infographic sheet is open without it.');
 }
-async function startNewIntake(control=null,place=null){if(!await privateIntake.startFresh(control,place))return;resetIntake();intakeLoaded=true;await newSheet();}
+async function startNewIntake(control=null,place=null,title='',research=false){
+  if(!await privateIntake.startFresh(control,place))return;
+  resetIntake();draft.title=title.trim();draft.research_first=research;
+  intakeLoaded=true;await newSheet();
+}
 async function newSheet() {
   try{await pageSizes();if(!intakeLoaded){const saved=await privateIntake.load();if(saved)Object.assign(draft,saved);intakeLoaded=true;}await keepIntake();}catch(failure){error(failure.message);return;}
   error('');
@@ -537,25 +623,25 @@ async function newSheet() {
   // field itself, rather than leaving it to the browser's own check.
   if (draft.step > 1) draft.step = 1;
   const form = make('form', 'create-flow'); form.noValidate = true;
-  const names = ['1. Add information', '2. Set the direction and page'];
+  const names = ['Topic and sources', 'Audience and page'];
   // The same guided step row as the other studios' starts: what each step holds so far, and a
   // press that opens it. Going on to the second step is checked as Continue checks it.
   const says=index=>index===0?(draft.title.trim()||'Title and information')
     :(PAGE_SIZES.find(([value])=>value===draft.preset)?.[1]||'Page')+(draft.audience.trim()?' · '+draft.audience.trim():'');
   const stepRow=make('ol','intake-progress intake-guided');stepRow.setAttribute('aria-label','Creation progress');
-  stepRow.append(...Drafting.Intake.steps(['Information','Direction and page'],draft.step,new Set(draft.step?[0]:[]),says,async index=>{
+  stepRow.append(...Drafting.Intake.steps(names,draft.step,new Set(draft.step?[0]:[]),says,async index=>{
     if(index===draft.step)return;
     if(index>draft.step){form.requestSubmit();return;}
     try{draft.step=index;await keepIntake();await newSheet();}catch(failure){problem.textContent=failure.message;}
   }));
   const retell=()=>stepRow.querySelectorAll('.intake-step-summary').forEach((node,index)=>{node.textContent=says(index);});
   form.addEventListener('input',retell);form.addEventListener('change',retell);
-  add(form, stepRow, make('h3','sheet-part',names[draft.step]));
+  form.append(stepRow);
   if(startingFrom&&draft.library.some(one=>one.title===startingFrom))form.append(add(make('p','callout ig-starting'),make('strong','','Starting from: '),document.createTextNode(startingFrom+', from the Document Library. Nothing is made until you save the brief.')));
   const problem = make('p', 'problem'); problem.setAttribute('role','alert');
   let title = null;
   if (draft.step === 0) {
-    title = field('Working title',draft.title); const text = field('Notes or text',draft.text,'textarea'); text.input.classList.add('ig-source-input');
+    title = field('Working title',draft.title);title.input.placeholder='What should the page explain?'; const text = field('Notes or text',draft.text,'textarea'); text.input.classList.add('ig-source-input');
     retain(title.input,'title'); retain(text.input,'text'); add(form,title.wrap);
     title.input.addEventListener('input',()=>{if(title.input.value.trim())invalid(title,'');});
     const upload = field('Upload files — text, Markdown, CSV, PDF, Word, HTML or Excel');
@@ -591,8 +677,8 @@ async function newSheet() {
     opener.dataset.key='ig-add-sources';
     const chips=add(make('div','bar ig-source-chips'),...names.map(name=>make('span','tag',name)));
     add(sources,opener,upload.wrap,make('p','quiet',draft.upload?'Selected: '+draft.upload.name:'Files are read locally. No OCR, linked-resource fetch or assistant work starts during this preview.'));
-    const researchFirst=make('input');researchFirst.type='checkbox';researchFirst.checked=!!draft.research_first;researchFirst.addEventListener('change',()=>{draft.research_first=researchFirst.checked;});
-    form.append(add(make('label','check'),researchFirst,document.createTextNode('Research this topic first')),make('p','quiet','You can save a topic and brief without source material, then choose references and optional external search.'));
+    text.input.placeholder='Paste the facts, steps or examples you want to show.';
+    const researchChoice=sourceChoice(text.wrap);
     const fromLibrary=button('Add from Document Library',()=>libraryPick(draftLibrary).then(done=>{if(done)void newSheet();}));fromLibrary.dataset.key='ig-new-library';
     const sourceBar=add(make('div','bar'),
       button('Add a folder',()=>folderSheet(found=>{draft.materials.push(...found.map(preview=>({preview,acknowledged:false})));void newSheet();})),
@@ -601,7 +687,7 @@ async function newSheet() {
       button('Add a Google Doc, Slides, public page or a file of links',()=>remoteSheet(preview=>{draft.materials.push({preview,acknowledged:false});void newSheet();},previews=>{for(const preview of previews)draft.materials.push({preview,acknowledged:false});void newSheet();})));
     sources.append(sourceBar);
     // The controls stay beside the brief even when new sources extend the form.
-    title.wrap.after(sources,chips,text.wrap);
+    title.wrap.after(researchChoice.group,sources,chips,researchChoice.hint,text.wrap);
     chips.hidden=!names.length;
     for(const chosen of draft.library){
       const kept=card(chosen.title,make('p','quiet','From the Document Library, revision '+chosen.revision+' · '+chosen.characters+' readable characters. It becomes a source when you save the brief.'),list(chosen.gaps));
@@ -626,21 +712,39 @@ async function newSheet() {
     }
   } else if(draft.step===1) {
     const direction = field('How should we find the story?',draft.direction,'select');
-    for(const [value,label] of [['direct','I know what to show'],['suggest','Suggest the story'],['hybrid','Build on my ideas']]) { const option=make('option','',label); option.value=value; direction.input.append(option); } direction.input.value=draft.direction; retain(direction.input,'direction'); add(form,direction.wrap);
-    for(const [key,label] of [['audience','Audience and prior knowledge'],['purpose','Desired takeaway or purpose'],['must','Must-show ideas — one per line']]) { const f=field(label,draft[key],key==='must'?'textarea':'input');retain(f.input,key);add(form,f.wrap); }
-    const locked=field('Exact wording to preserve — one phrase per line',draft.locked,'textarea'), excluded=field('Leave out — one item per line',draft.exclusions,'textarea'); retain(locked.input,'locked');retain(excluded.input,'exclusions'); add(form,detail('Wording and exclusions',locked.wrap,excluded.wrap));
-    const preset=field('Page size',draft.preset,'select');for(const [value,label,size] of PAGE_SIZES) { const option=make('option','',label+' — '+size);option.value=value;preset.input.append(option); }preset.input.value=draft.preset;retain(preset.input,'preset');add(form,preset.wrap);
+    for(const [value,label] of [['direct','I know what to show'],['suggest','Suggest the story'],['hybrid','Build on my ideas']]) { const option=make('option','',label); option.value=value; direction.input.append(option); } direction.input.value=draft.direction; retain(direction.input,'direction');
+    const audience=field('Audience and prior knowledge',draft.audience);
+    audience.input.placeholder='Who will read this?';
+    const purpose=field('Desired takeaway or purpose',draft.purpose);
+    purpose.input.placeholder='What should readers remember?';
+    retain(audience.input,'audience');retain(purpose.input,'purpose');
+    add(form,audience.wrap,purpose.wrap);
+    const constraints=detail('Story direction and wording',direction.wrap);
+    for(const [key,label] of [['must','Must-show ideas — one per line'],['locked','Exact wording to preserve — one phrase per line'],['exclusions','Leave out — one item per line']]){
+      const f=field(label,draft[key],'textarea');retain(f.input,key);constraints.append(f.wrap);
+    }
+    if(draft.must||draft.locked||draft.exclusions||draft.direction!=='suggest')constraints.open=true;
+    const preset=field('Page size',draft.preset,'select');for(const [value,label] of PAGE_SIZES) { const option=make('option','',label);option.value=value;preset.input.append(option); }preset.input.value=draft.preset;retain(preset.input,'preset');
+    const sample=formatSample(draft.preset);
+    form.append(add(make('div','ig-size'),sample,preset.wrap));
+    preset.input.addEventListener('change',()=>{sample.dataset.size=preset.input.value;});
     // What the chosen size holds, said at the point of choosing it, so a refusal later is no surprise.
     const suits=make('p','field-hint ig-size-suits');suits.id='ig-size-suits';suits.setAttribute('aria-live','polite');
-    const tell=()=>{const found=PAGE_SIZES.find(([value])=>value===preset.input.value);suits.textContent=found?.[3]||'';suits.hidden=!suits.textContent;};
+    const tell=()=>{const found=PAGE_SIZES.find(([value])=>value===preset.input.value);suits.textContent=[found?.[2],found?.[3]].filter(Boolean).join(' · ');suits.hidden=!suits.textContent;};
     preset.input.setAttribute('aria-describedby',suits.id);preset.input.addEventListener('change',tell);tell();form.append(suits);
-    try { preferences=await request('/api/preferences'); const capability=await request('/api/computer'); add(form,make('p','',capability.disclosure),make('p','quiet','Brand: '+(preferences.brand.brand || 'Choose in shared settings before composing.')),make('p','quiet','Saving this brief starts no assistant, image generation or installation.')); } catch(failure) {problem.textContent=failure.message;}
+    form.append(constraints);
+    try {
+      const [prefs,capability]=await Promise.all([request('/api/preferences'),request('/api/computer')]);
+      preferences=prefs;
+      form.append(detail('Brand and assistant',make('p','','Brand: '+(prefs.brand.brand||'Choose in shared settings before composing.')),make('p','quiet',capability.disclosure)));
+    }catch(failure){problem.textContent=failure.message;}
+    form.append(make('p','quiet',draft.research_first?'Next, choose sources before starting research.':'Save now. You decide when to ask for story ideas.'));
   }
-  const go=button(draft.step===1?'Save brief':'Continue',()=>{},true);go.type='submit';
+  const go=button(draft.step===1?(draft.research_first?'Save and set up research':'Save brief'):'Continue',()=>{},true);go.type='submit';
   const recoverSlot=make('div','bar');
   form.addEventListener('submit',async event=>{event.preventDefault();problem.textContent='';recoverSlot.replaceChildren();
     if(draft.step===0 && !draft.title.trim()) {invalid(title,'Give this infographic a working title.');return;}
-    if(draft.step===0 && !draft.research_first && !draft.text.trim() && !draft.upload && !draft.materials.length && !draft.library.length) {problem.textContent='Add some information: paste notes, upload a file, add a document, or choose Research this topic first.';return;}
+    if(draft.step===0 && !draft.research_first && !draft.text.trim() && !draft.upload && !draft.materials.length && !draft.library.length) {problem.textContent='Add some information: paste notes, upload a file, add a document, or choose Research first.';return;}
     if(draft.materials.some(m=>!m.preview.readable || (m.preview.warnings.length&&!m.acknowledged)) || draft.library.some(one=>one.gaps.length&&!one.acknowledged)) {problem.textContent='Review the file previews and acknowledge readable-only coverage, or remove unreadable files.';return;}
     if(draft.step===0 && draft.materials.reduce((n,m)=>n+m.preview.characters, draft.library.reduce((n,one)=>n+one.characters,draft.text.length))>120000){problem.textContent='Choose smaller files or explicit excerpts within 120,000 readable characters for one story-planning job. Nothing was sent to an assistant.';return;}
     if(draft.upload?.kind==='csv' && !draft.selection) {problem.textContent='Preview and confirm the CSV selection first.';return;}
@@ -671,16 +775,20 @@ async function newSheet() {
       }
       const researchFirst=draft.research_first;
       if(!await privateIntake.discard())throw Error(privateIntake.problem);
-      closeSheet();resetIntake();await openProject(p.id);if(researchFirst)await researchSheet();else toast('Brief saved. Choose Find the story when you are ready to use your assistant.');
+      closeSheet();resetIntake();await openProject(p.id);if(researchFirst&&here(p.id))await researchSheet();
     }catch(failure){problem.textContent=failure.message+' Your answers are still here.';if(draft.created)recoverSlot.replaceChildren(button('Open the kept infographic',()=>{closeSheet();openProject(draft.created.id);}));}finally{controls.forEach((node,index)=>node.disabled=disabled[index]);}
   });
   const saved=make('p','quiet field-hint');saved.dataset.intakeStatus='true';saved.setAttribute('role','status');
   for(const event of ['input','change'])form.addEventListener(event,()=>privateIntake.queue(draft));
   const discard=button('Discard draft',async()=>{if(!await Drafting.confirmInPlace(discard,{message:'Discard this unfinished form? Captured sources and any saved infographic stay in place.',action:'Discard draft'}))return;if(await privateIntake.discard()){resetIntake();closeSheet();void home();}else problem.textContent=privateIntake.problem;});
   add(form,problem,recoverSlot,saved,draft.created||draft.request_id?button('Open the saved draft',async()=>{await keepIntake(false);closeSheet();void home();openProject(draft.created?.id||draft.request_id);}):null,
+    detail('Draft options',discard),
     foot(go,draft.step?button('Back',async()=>{draft.step--;await keepIntake();await newSheet();}):null,
-      button('Save and close',async()=>{try{await keepIntake(false);closeSheet();void home();}catch(failure){problem.textContent=failure.message;}}),discard));
+      button('Save and close',async()=>{try{await keepIntake(false);closeSheet();void home();}catch(failure){problem.textContent=failure.message;}})));
   sheet('New infographic',form);privateIntake.status();
+  $('sheet').scrollTop=0;
+  if(title&&!draft.title)title.input.focus({preventScroll:true});
+
 
 }
 // A folder on this computer (only from a page opened here) or a Google Drive folder link: every
@@ -728,6 +836,84 @@ async function download(manifest,format,view=false) {
   const blob=await response.blob(),url=URL.createObjectURL(blob);if(view) return url;
   const link=make('a');link.href=url;link.download=(manifest.draft?'draft-':'')+'infographic.'+({text:'txt'}[format]||format);link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+// The desk follows the same saved request as the sheet. Only the status line and
+// the next action change, so a person reading the brief never loses their place.
+function followResearch(desk,toolbar,sourceLink,route,story,next,needs,first){
+  const id=desk.project.id,initial=benchRest,lead=route.querySelector('.ig-needs');
+  const hint=make('p','quiet');hint.setAttribute('role','status');
+  const supply=first&&!desk.project.sources.length?button('Add my own sources',()=>sourceSheet()):null;
+  if(supply)route.append(supply);
+  route.append(hint);
+  let timer,sequence=0;
+  const active=()=>held===desk&&here(id)&&route.isConnected;
+  const steps=route.querySelectorAll('.workflow-step');
+  if(first)lead.setAttribute('role','status');
+  const update=(state)=>{
+    if(!active())return;
+    clearTimeout(timer);const mine=++sequence;
+    if(state?.current===false)state=null;
+    const live=['working','pausing','stopping'].includes(state?.state);
+    const phase=state?.phase||state?.progress?.phase;
+    desk.research=state?{state:state.state,phase}:null;
+    const note=({discovery:'Finding public references',fetch:'Reading public references',investigate:'Collecting evidence',
+      synthesize:'Combining findings',review:'Checking sources'})[phase]||'Research in progress';
+    const words=({working:note,pausing:'Pausing research',stopping:'Stopping research',paused:'Research paused',
+      complete:'Research is ready for review',failed:'Research needs attention',stopped:'Research stopped',
+      'needs-attention':'Check the last research request'})[state?.state];
+    const label=live?'View research':state?.state==='complete'?'Review research':state?'Open research':'Research this topic';
+    const evidence=first&&(!desk.project.sources.length||!!state);
+    const text=(node,value)=>{if(node.textContent!==value)node.textContent=value;};
+    text(sourceLink,label);
+    if(first){
+      primary=evidence?label:next[0];
+      text(toolbar,primary);
+      const hideStory=live||state?.state==='complete';
+      if(story&&story.hidden!==hideStory){story.hidden=hideStory;drawParts();}
+      const current=evidence?0:1;
+      if(steps[current]?.getAttribute('aria-current')!=='step'){
+        for(const [index,step] of Array.from(steps).slice(0,2).entries()){
+          step.dataset.state=index===current?'current':index<current?'done':'waiting';
+          step.querySelector('.bead').dataset.state=index>current?'none':step.dataset.state;
+          step.setAttribute('aria-label',step.textContent+(index<current?' (done)':''));
+          if(index===current)step.setAttribute('aria-current','step');
+          else step.removeAttribute('aria-current');
+        }
+      }
+      if(supply)supply.hidden=!!state;
+      text(lead.querySelector('strong'),live?'Now: ':'Needs you: ');
+      const prompt=words||'Research this topic or add your own sources before finding the story.';
+      if(lead.lastChild.textContent!==(evidence?prompt:needs))lead.lastChild.textContent=evidence?prompt:needs;
+      benchRest=live?'working':initial;
+    }
+    hint.hidden=!state||first;
+    if(!hint.hidden&&hint.dataset.words!==words){
+      hint.dataset.words=words;
+      hint.replaceChildren(make('span','',words),button(label,researchSheet));
+    }
+    toolbar.dataset.research=String(evidence);
+    if(first&&$('ig-pulse')){
+      $('ig-pulse').dataset.state=running.has(id)?'working':benchRest;
+      route.dataset.move=benchRest==='yours'&&!running.has(id)?'yours':'';
+    }
+    if(live)timer=setTimeout(async function check(){
+      if(Drafting.hidden())await Drafting.shown();
+      if(mine!==sequence||!active())return;
+      if($('sheet').open){timer=setTimeout(check,2500);return;}
+      try{
+        const result=await request('/api/research-status?id='+encodeURIComponent(id));
+        if(mine===sequence&&active())update(result);
+      }catch(f){
+        if(mine===sequence&&active()){
+          text(sourceLink,'Check research');
+          if(first)text(toolbar,'Check research');
+          timer=setTimeout(check,5000);
+        }
+      }
+    },2500);
+  };
+  desk.showResearch=update;
+  update(desk.research);
+}
 function renderProject() {
   const p=held.project, selected=p.stories.find(s=>s.id===p.selected_story);
   const nativeReady=selected&&selected.blocks.every(b=>b.visual||b.kind==='numbers'||b.quantitative===true||(b.quantitative!==false&&b.fact_ids.every(id=>typeof p.facts.find(f=>f.id===id)?.value==='number'))||(b.fact_ids.length<=4&&b.fact_ids.every(id=>(p.facts.find(f=>f.id===id)?.statement||'').split(/\s+/).length<=8)));
@@ -738,12 +924,13 @@ function renderProject() {
   // action from the roadmap, unless saved artwork, an older plan or layout comes first.
   const run={
     story:()=>action('suggest'),
-    choose:()=>document.querySelector('#story-choice').scrollIntoView({behavior:'smooth'}),
+    choose:()=>{const group=$('story-choice');group.scrollIntoView({behavior:calm()?'auto':'smooth'});group.querySelector('button')?.focus({preventScroll:true});},
     build:compose, preview:()=>action('preview'), review:()=>reviewSheet(currentDelivery),
     check:()=>action('check'), approve:approveRevision, export:()=>action('export',{draft:false}),
     deliver:()=>approvedFiles&&deliverySheet(approvedFiles),
     updates:()=>{const node=$('ig-stale');if(node){node.scrollIntoView({behavior:calm()?'auto':'smooth',block:'start'});node.querySelector('button')?.focus({preventScroll:true});}}};
   let next=[held.roadmap?.action||'Find the story',run[stage]||run.story],needs=held.roadmap?.needs||'Find the story: your assistant proposes source-backed explanations.';
+  if(stage==='choose')needs=p.stories.length>1?'Pick the version that makes your point clearest.':'Use this story or ask for changes.';
   if(savedPlan&&(!stage||stage==='story')){next=['Check saved proposal',()=>action('suggest')];needs='Check saved proposal: it is checked on this computer, without using assistant allowance.';}
   if(p.scene&&needsArtwork){next=['Build page',compose];needs='Build page: this page still needs its artwork.';}
   if(selected&&!nativeReady&&(!p.scene||!p.scene.visual_version)){next=['Make this story visual',()=>reviseStorySheet(selected,true)];needs='Make this story visual: its labels are too long for diagrams, so your assistant suggests a visual plan first.';}
@@ -757,10 +944,14 @@ function renderProject() {
   if(uncertain&&!recoverable){next=['Cancel uncertain request',()=>action('image-cancel',{request_id:uncertain.attempt_id})];needs='Cancel uncertain request: '+imageUncertain.charAt(0).toLowerCase()+imageUncertain.slice(1).replace(' Cancel it under Image work needs attention before starting new image work.',' New image work can start once it is cancelled.');}
   if(recoverable){next=['Recover saved artwork',()=>action('image-recover',{request_id:recoverable.attempt_id})];needs='Recover saved artwork: '+imageFound.charAt(0).toLowerCase()+imageFound.slice(1).replace(' Choose Recover saved artwork to place',' Recovering places');}
   primary=next[0];
-  heading(p.brief.title,free(button('Infographics',home)),button(...next,true));
+  const first=!p.stories.length&&!savedPlan&&next[1]===run.story;
+  const toolbar=button(next[0],()=>toolbar.dataset.research==='true'?researchSheet():next[1](),true);
+  heading(p.brief.title,free(button('Infographics',home)),toolbar);
   const delivery=held.deliveries.find(d=>d.current) || held.deliveries[0];
   const doing=make('section','card ig-doing');doing.id='ig-doing';doing.hidden=true;doing.setAttribute('aria-label','What the assistant is doing');
-  const parts=[make('p','lede','Choose the explanation, review the actual page, then approve its exact revision.'),doing,standing(held.roadmap,p,delivery,needs)];
+  const finished=stage==='deliver'&&Boolean(approvedFiles)&&next[1]===run.deliver;
+  const route=standing(held.roadmap,p,delivery,needs,finished);
+  const parts=[doing,route];
   if(held.activity?.state==='interrupted')parts.push(interruptedCard(held.activity));
   parts.push(staleCard(p));
   if(held.workflow_recovery?.state==='failed') parts.push(card('Work kept after a failed step',recoveryContent(held.workflow_recovery)));
@@ -770,15 +961,21 @@ function renderProject() {
       button('Make this story visual',()=>reviseStorySheet(selected,true)),
       nativeReady?button('Rebuild visual layout',()=>action('visual-layout')):make('p','quiet','This older plan uses sentence-length labels. Make a visual plan first so the diagrams remain readable.')));
   }
-  if(!p.stories.length)parts.push(partAt('story',savedPlan?card('Planning response saved',make('p','','Check the saved response locally, without using assistant allowance. Asking for a new plan starts a new assistant request.'),held.planning_response.detail?detail('What needs attention',make('p','',held.planning_response.detail)):null,button('Check saved proposal',()=>action('suggest')),button('Review source material',reviewCapturedSources),button('Ask for a new plan',()=>action('suggest',{fresh:true}))):card('Find a useful story',make('p','','Your supplied information is saved. The assistant proposes source-backed explanations; generation is a later explicit action.'),button('Find the story',()=>action('suggest')),detail('Advanced: author in your conversation',make('p','','Your assistant can save located facts and story proposals directly from a conversation, using Infographic Studio’s action JSON, without this page or a nested planning assistant. See docs/conversation.md.')))));
+  if(!p.stories.length&&(savedPlan||p.sources.length))parts.push(partAt('story',savedPlan?card('Planning response saved',make('p','','Check the saved response locally, without using assistant allowance. Asking for a new plan starts a new assistant request.'),held.planning_response.detail?detail('What needs attention',make('p','',held.planning_response.detail)):null,button('Check saved proposal',()=>action('suggest')),button('Review source material',reviewCapturedSources),button('Ask for a new plan',()=>action('suggest',{fresh:true}))):card('Your brief',make('p','',p.brief.purpose||p.brief.title),make('p','quiet',[p.brief.audience,p.sources.length+(p.sources.length===1?' source':' sources')].filter(Boolean).join(' · ')),button('Find the story',()=>action('suggest')),detail('Advanced: author in your conversation',make('p','','Your assistant can save located facts and story proposals directly from a conversation, using Infographic Studio’s action JSON, without this page or a nested planning assistant. See docs/conversation.md.')))));
   if(held.planning_response?.problem)parts.push(card('Saved planning response needs attention',make('p','problem',held.planning_response.problem)));
   let chosenStory=null;
   if(p.stories.length){
-    const stories=p.stories.map(s=>card(s.headline,storyThumbnail(s),make('p','',s.takeaway),make('p','quiet',s.rationale),list(s.blocks.map(b=>b.title+': '+b.text)),...(s.qualifications.length?[list(s.qualifications)]:[]),s.omissions.length?make('p','problem','Required omissions: '+s.omissions.join(', ')):null,add(make('div','bar'),button('Ask for a revision',()=>reviseStorySheet(s)),s.id===p.selected_story?chosenMark():useStory(s))));
-    const choices=add(make('section','stack'),make('h2','card-title','Choose the story'),add(make('div','ig-story-grid'),...stories));
-    choices.id='story-choice';if(!p.scene){choices.dataset.igPart='story';parts.push(choices);}else{chosenStory=detail('Story: '+selected.headline,choices);chosenStory.dataset.igPart='story';}
+    const choices=storyChoices(p,selected);
+    if(!p.scene)parts.push(choices);
+    else{
+      delete choices.dataset.igPart;
+      chosenStory=partAt('story',detail('Story: '+selected.headline,choices));
+    }
   }
-  if(selected && !p.scene)parts.push(partAt('page',card('Make the page',make('p','',p.brand?'Using pinned '+p.brand.identity.name+'.':'Compose with your configured brand. Brand settings are pinned when you choose this action.'),button('Build page',compose))));
+  if(selected&&!p.scene){
+    const ready=card('Ready to build',make('p','quiet',p.brand?'Using '+p.brand.identity.name+'.':'Your current brand will be saved with this page.'),button('Build page',compose));
+    parts.push(partAt('page',ready));
+  }
   // With a page built, the page comes first and the chosen story waits below it.
   if(delivery||p.scene){const page=workbench(p,delivery);if(page&&page.dataset){page.dataset.zone='work';page.dataset.igPart='page';}parts.push(page);}
   parts.push(chosenStory);
@@ -809,14 +1006,13 @@ function renderProject() {
   // itself takes the middle and everything else the rail beside it. paintWork keeps the
   // light and the card's amber edge true as work starts and ends, without drawing again.
   if(typeof StudioShell!=='undefined'){
-    const finished=stage==='deliver'&&Boolean(approvedFiles)&&(held.google_deliveries||[]).some(sent=>sent.current&&sent.url);
     benchRest=finished?'still':'yours';
     const light=StudioShell.pulse(benchRest);light.id='ig-pulse';parts.unshift(light);
   }
   const shown=parts.filter(Boolean),light=shown[0]?.id==='ig-pulse'?shown.shift():null;
   const listed=typeof StudioShell!=='undefined'&&typeof StudioShell.parts==='function';
   const canvas=shown.find(node=>node.dataset?.igPart==='page'&&node.dataset?.zone==='work');
-  if(canvas&&!held.recovery.length&&held.activity?.state!=='interrupted'&&!held.workflow_recovery?.state){
+  if(canvas&&!held.recovery.length&&held.activity?.state!=='interrupted'&&held.workflow_recovery?.state!=='failed'&&!Object.values(p.stale||{}).some(Boolean)){
     shown.splice(shown.indexOf(canvas),1);
     shown.unshift(canvas);
   }
@@ -824,6 +1020,7 @@ function renderProject() {
   if(listed&&!shown.some(node=>node.dataset?.zone==='work')){const work=add(make('div','stack ig-column'),...shown);work.id='ig-column';work.dataset.zone='work';column=[work];}
   if(!partShown||partShown.project!==p.id){const kept=history.state?.infographicPart;partShown=kept&&kept.project===p.id&&typeof kept.part==='string'?{project:p.id,part:kept.part}:null;}
   $('main').replaceChildren(...[light,...column].filter(Boolean));
+  if(route)followResearch(held,toolbar,research,route,shown.find(node=>node.dataset.igPart==='story'),next,needs,first);
   partsSaid='';
   paintWork();     // this infographic's running work, its list of parts and its locked controls
   if(partShown)revealPart(partShown.part,{focus:false,scroll:false});   // the part marked stays open
@@ -853,7 +1050,7 @@ function partState(id){
   return '';
 }
 function partGroups(){
-  const p=held.project,here=new Set(Array.from($('main').querySelectorAll('[data-ig-part]'),node=>node.dataset.igPart));
+  const p=held.project,here=new Set(Array.from($('main').querySelectorAll('[data-ig-part]'),node=>node.hidden?null:node.dataset.igPart));
   const part=id=>here.has(id)?{id,name:PART_NAMES[id],state:partState(id),
     count:id==='sources'?p.sources.length+(p.sources.length===1?' source':' sources'):id==='files'?held.deliveries.length+(held.deliveries.length===1?' revision':' revisions'):undefined}:null;
   return [{title:'Infographic',parts:['story','page','artwork','review','files'].map(part).filter(Boolean)},
@@ -946,7 +1143,7 @@ function workbench(p,delivery){
     const fit=free(button('Fit page',()=>zoom(false))),actual=free(button('Actual pixels',()=>zoom(true)));
     function zoom(original){img.classList.toggle('ig-preview-actual',original);figure.classList.toggle('ig-actual',original);fit.setAttribute('aria-pressed',String(!original));actual.setAttribute('aria-pressed',String(original));scroll.setAttribute('aria-label',original?'Page at actual pixels':'Page preview');}
     zoom(false);
-    const zooming=add(make('div','ig-page-tools'),fit,actual);
+    const zooming=add(make('div','ig-page-tools ig-zoom'),fit,actual);
     const tools=make('div','ig-page-tools');
     const which=delivery.draft?' draft':delivery.approved_current?'':' (earlier approved)';
     for(const format of ['png','pdf','svg','text'])tools.append(free(button('Download '+FORMAT_NAMES[format]+which,async()=>{try{await download(delivery,format);}catch(f){error(f.message);}})));
@@ -954,9 +1151,14 @@ function workbench(p,delivery){
     const library=delivery.approved_current?keptPart(delivery):null;
     if(!p.scene)view.append(make('p','','Your current work, revision '+n+', has no page yet. '+again),make('p','quiet','This is revision '+pageOf(delivery)+(delivery.draft?', a draft.':'. Its approved files stay downloadable and unchanged.')));
     else if(kept)add(view,make('p','quiet','Shows approved revision '+pageOf(delivery)+'. Prepare the approved files for revision '+n+' on this computer so they carry its title. Nothing is sent anywhere.'),primary==='Prepare approved files'?null:button('Prepare approved files',()=>action('export',{draft:false}),true));
-    else view.append(make('p','quiet',delivery.current?'Shows revision '+pageOf(delivery)+'. Select words on the page to edit them.':'Shows revision '+pageOf(delivery)+'. Your current work is revision '+n+'.'));
+    else view.append(make('p','quiet',delivery.current?'Revision '+pageOf(delivery)+(delivery.approved_current?' · Approved files are ready.':' · Select text on the page to edit.'):'Shows revision '+pageOf(delivery)+'. Your current work is revision '+n+'.'));
     if(!delivery.current&&p.scene&&!kept&&primary!=='Update preview')view.append(button('Update preview',()=>action('preview')));
-    view.append(zooming,scroll,tools);
+    if(delivery.approved_current){
+      const mainFile=tools.firstElementChild;
+      view.append(add(make('div','ig-output bar'),mainFile,detail('More formats and sharing',tools)));
+    }
+    view.append(zooming,scroll);
+    if(!delivery.approved_current)view.append(detail('Download '+(delivery.draft?'draft':'earlier files'),tools));
     if(library)view.append(library);
     showPicture(delivery,img,p.id);
   }else if(p.scene)add(view,make('p','','No preview yet. Rendering is local and starts no assistant or image request.'),primary==='Create preview'?null:button('Create preview',()=>action('preview')));
@@ -969,13 +1171,13 @@ function workbench(p,delivery){
     toggle.setAttribute('aria-controls',panel.id);
     function showInspector(open,focus=true){
       bench.inspect=open;
-      panel.hidden=!open;
+      panel.hidden=!open;mark.hidden=!open||!img;
       toggle.textContent=open?'Close editor':'Edit words';
       toggle.setAttribute('aria-expanded',String(open));
       if(focus)(open?panel.querySelector('select'):toggle).focus();
     }
     showInspector(bench.inspect??Boolean(Object.keys(bench.drafts).length),false);
-    (view.querySelector('.ig-page-tools')||view).append(toggle);
+    (view.querySelector('.ig-zoom')||view).append(toggle);
     panel.addEventListener('keydown',event=>{
       if(event.key==='Escape'){event.stopPropagation();showInspector(false);}
     });
@@ -1095,11 +1297,19 @@ function chosenMark(){const mark=make('span','tag','Selected');mark.dataset.stat
 // A story is one choice among peers, so each card's Use this story is a quiet button that
 // names its story, never a filled one: the toolbar's next step stays the view's one main action.
 function useStory(s){const node=button('Use this story',()=>action('select',{story_id:s.id}));node.classList.add('button-quiet');node.setAttribute('aria-label','Use this story: '+s.headline);return node;}
-function standing(map,p,delivery,needs){
+function standing(map,p,delivery,needs,finished){
   if(!map)return null;
-  const steps=add(make('ol','workflow-steps ig-roadmap'),...map.steps.map(step=>{
+  const waiting=!p.stories.length&&!p.sources.length;
+  const route=[{id:'sources',label:'Sources',state:waiting?'current':'done'},
+    ...map.steps.map(step=>waiting?{...step,state:'waiting'}:step)];
+  const short={sources:'Sources',story:'Story',draft:'Draft',review:'Review',delivery:'Deliver'};
+  const steps=add(make('ol','workflow-steps ig-roadmap'),...route.map(step=>{
     const item=make('li','workflow-step');const bead=make('span','bead');bead.dataset.state=step.state==='done'?'done':step.state==='current'?'current':'none';bead.setAttribute('aria-hidden','true');
-    item.append(bead,document.createTextNode(' '+step.label+(step.state==='done'?' (done)':'')));if(step.state==='current')item.setAttribute('aria-current','step');return item;}));
+    item.append(bead,document.createTextNode(short[step.id]||step.label));
+    item.dataset.state=step.state;
+    item.setAttribute('aria-label',step.label+(step.state==='done'?' (done)':''));
+    if(step.state==='current')item.setAttribute('aria-current','step');
+    return item;}));
   steps.setAttribute('aria-label','Steps to an approved delivery');
   const line=(name,words,cls='')=>add(make('p',cls),make('strong','',name+' '),document.createTextNode(words));
   let ledger=null;
@@ -1111,7 +1321,11 @@ function standing(map,p,delivery,needs){
       ledgerItem('Approved delivery',approvedFiles?'Revision '+pageOf(approvedFiles)+(!approvedFiles.approved_current&&pageOf(approvedFiles)===n?' (withdrawn)':''):'None yet',approvedFiles?.approved_current?'done':'review',approvedFiles?(approvedFiles.approved_current?'Matches your current work.':pageOf(approvedFiles)===n?'Approval withdrawn by a new review until you approve again. The files are kept unchanged.':'Earlier files, kept unchanged.'):'Approve a checked revision to deliver it.'));
     ledger.setAttribute('aria-label','Revisions');ledger.setAttribute('role','group');
   }
-  return add(make('section','card stack ig-standing'),make('h2','card-title','Where this stands'),steps,line('Needs you:',needs,'ig-needs'),ledger,line('Downloads:',map.downloads));
+  const info=ledger?detail('Revision details',ledger,line('Downloads:',map.downloads)):null;
+  const status=add(make('section','card stack ig-standing'),make('h2','offscreen','Where this stands'),
+    steps,finished?line('Approved.','Download your files or send a copy.','ig-needs'):line('Needs you:',needs,'ig-needs'),info);
+  status.setAttribute('aria-label','Where this stands');
+  return status;
 }
 // Review and finish: the steps still to do, with finished ones folded into one line and
 // Review again behind a disclosure. Nothing here reads as required once it is done.
@@ -1128,9 +1342,8 @@ function finishCard(p,delivery,checked,approved){
     again('Review the page again or rerun the checks if something changed outside this page. Approval still waits for you.'),
     step('Approve (your decision)','Approval applies to revision '+n+' only. Its final files are prepared on this computer straight after; a later change needs a new review.',button('Approve revision '+n,approveRevision)));
   return card('Review and finish',
-    step('1. Review the page (required)','Look at the actual page for revision '+n+' at its intended size: facts and qualifications, objects and relationships, crop and resolution, label clearance and brand. Recording your review runs the checks straight after. Asking your assistant to inspect it is optional.',reviewing()),
-    step('2. Checks (on this computer)','Required content, factual support, page layout, brand and accessibility, and your latest review. They start no assistant or image request.',checking()),
-    step('3. Approve (your decision)','Approval becomes available when the current checks pass against your latest review.'));
+    step('Review revision '+n,'Check the facts, labels and layout. Recording your review runs the checks on this computer.',reviewing()),
+    detail('Checks and approval',make('p','','Approve once the page passes. Approval prepares the files locally. You choose where to send them.'),checking()));
 }
 async function approveRevision(){
   const id=held.project.id,result=await action('approve',{then_export:true});
@@ -1322,11 +1535,28 @@ async function compose(){
   try {
     const capability=await request('/api/computer');
     if(!capability.renderer_available){rendererSheet();return;}
-    sheet('Build this page',make('p','',capability.disclosure),make('p','','The selected story is composed with your pinned brand. If artwork helps explain the story, your assistant writes detailed art direction and the selected image provider generates it. Fonts and layout are checked first. Nothing is approved or published.'),add(make('div','bar'),button('Build page',async()=>{
-      if(!held.project.brand){try{await request('/api/brand-current',{id:held.project.id,expected_revision:held.project.revision});await openProject(held.project.id);}catch(f){error(f.message);return;}}
+    const p=held.project,story=p.stories.find(s=>s.id===p.selected_story);
+    const planned=p.scene?p.scene.art_regions?.length:story.blocks.some(b=>b.illustration);
+    const canIllustrate=story.blocks.some(b=>b.kind!=='numbers'&&
+      (!['parts','comparison'].includes(b.kind)||b.quantitative===false||
+        (b.quantitative==null&&b.fact_ids.every(id=>typeof p.facts.find(f=>f.id===id)?.value==='string'))));
+    const choice=!p.scene&&(planned||canIllustrate)?make('input'):null;
+    const note=make('p','quiet');note.setAttribute('aria-live','polite');
+    const explain=()=>{
+      const art=choice?choice.checked:planned;
+      note.textContent=art?'Your assistant directs the illustration. '+capability.disclosure:
+        'The page uses editable text and graphics. No image request.';
+    };
+    if(choice){choice.type='checkbox';choice.checked=!!planned;choice.addEventListener('change',explain);}
+    explain();
+    sheet('Build this page',make('h3','card-title',story.headline),storyThumbnail(story),
+      choice?add(make('label','bar ig-art-choice'),choice,make('span','','Include a focal illustration')):null,
+      note,add(make('div','bar'),button('Create draft',async()=>{
+      const art_mode=!choice?'story':!choice.checked?'diagram':planned?'story':'illustrated';
+      if(!p.brand){try{await request('/api/brand-current',{id:p.id,expected_revision:p.revision});await openProject(p.id);}catch(f){error(f.message);return;}}
       // A build draws its page itself (once, after any artwork is placed) and shows it: there
       // is no second preview to ask for.
-      await action('build',{request_id:requestId()});
+      await action('build',{request_id:requestId(),art_mode});
     },true),button('Cancel',closeSheet)));
   }catch(f){error(f.message);}
 }
@@ -1339,7 +1569,10 @@ function reviewSheet(delivery){
   const observations=field('What did you inspect on the actual composed page?','','textarea');
   observations.input.addEventListener('input',()=>{if(lines(observations.input.value).length)invalid(observations,'');});
   const record=()=>{const seen=lines(observations.input.value);if(!seen.length){invalid(observations,'Record what you inspected on the actual page.');return;}return action('review',{export_id:delivery.id,observations:seen,then_check:true});};
-  sheet('Review page',make('p','','Look at the rendered page for revision '+pageOf(delivery)+' at its intended size, then say what you checked. Recording your review runs the local checks straight after; nothing is approved.'),observations.wrap,detail('Optional: ask your assistant to inspect it',make('p','quiet','Your assistant looks at the actual page and artwork and records located findings. It uses your assistant allowance and never approves.'),button('Inspect page with assistant',()=>action('inspect-images',{then_check:true}))),add(make('div','bar'),button('Record review and run checks',record,true),button('Cancel',closeSheet)));
+  const picture=make('img','ig-review-page');picture.alt='Draft revision '+pageOf(delivery);
+  sheet('Review page',add(make('div','ig-review-layout'),picture,add(make('div','stack'),
+    make('p','','Check the facts, text and layout in revision '+pageOf(delivery)+'. Approval comes after the checks.'),observations.wrap)),detail('Optional: ask your assistant to inspect it',make('p','quiet','Your assistant looks at the actual page and artwork and records located findings. It uses your assistant allowance and never approves.'),button('Inspect page with assistant',()=>action('inspect-images',{then_check:true}))),add(make('div','bar'),button('Record review and run checks',record,true),button('Cancel',closeSheet)));
+  showPicture(delivery,picture,held.project.id);
 }
 // `page` is the page revision the person chose; `version` is its newest saved revision.
 function restoreSheet(version,page=pageOf(version)){sheet('Restore revision '+page+'?',make('p','','Creates a new revision with this page. Current sources, images and deliveries remain in history; approval is not restored.'),detail('Advanced',make('p','quiet','Restores saved revision '+version.revision+', exact identity '+version.sha256.slice(0,12)+'.')),add(make('div','bar'),button('Restore as a new revision',()=>action('restore',{revision:version.revision,sha256:version.sha256}),true),button('Cancel',closeSheet)));}
@@ -1528,30 +1761,48 @@ async function sourceTextSheet(source,start=0){
 function reviseStorySheet(story,visual=false,asked=''){const scope=field('Scope','','select'),instruction=field('What should change?',asked?asked:visual?'Make this an infographic with concise labels, diagrams, component maps and visual comparisons. Keep the meaning and required wording. Use charts only for supplied numbers.':'','textarea');const all=make('option','','Whole story');all.value='';scope.input.append(all);for(const block of story.blocks){const option=make('option','',block.title);option.value=block.id;scope.input.append(option);}scope.wrap.hidden=visual;sheet(visual?'Make this story visual':'Refine this story',make('p','',visual?'Uses your configured assistant to revise the saved facts into a visual plan. No new research or image generation. Review and choose the result before rebuilding.':'Your selected assistant revises the supplied explanation. A named block preserves all other content. Review and choose the revised story before rebuilding.'),scope.wrap,instruction.wrap,add(make('div','bar'),button(visual?'Suggest visual plan':'Suggest revision',()=>action('revise-story',{story_id:story.id,block_id:scope.input.value||null,instruction:instruction.input.value}),true),button('Cancel',closeSheet)));}
 function repairSheet(){sheet('Repair current findings',make('p','','Apply the recorded artwork correction, or try the other layout. Artwork correction uses your selected provider and the original as a reference. Layout and image repairs share a two-attempt budget; nothing is approved automatically.'),add(make('div','bar'),button('Apply bounded repair',()=>action('repair',{request_id:requestId()}),true),button('Cancel',closeSheet)));}
 
+// A proposal shows the actual words available for its first diagram. A flow has
+// reading order. A set of parts has no implied sequence or invented measurements.
 function storyThumbnail(story){
-  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
-  const node=(tag,attrs)=>{const e=document.createElementNS(ns,tag);for(const[k,v]of Object.entries(attrs))e.setAttribute(k,String(v));svg.append(e);return e;};
-  svg.setAttribute('viewBox','0 0 360 150');svg.setAttribute('class','ig-thumbnail');svg.setAttribute('role','img');
-  svg.setAttribute('aria-label','Visual story: '+story.blocks.map(b=>b.title+': '+(b.visual?.nodes||[]).map(n=>n.label).join(', ')).join('; '));
-  const names={process:'Process flow',timeline:'Timeline',parts:'Component map',comparison:'Visual comparison',numbers:'Number callouts',concept:'Concept diagram'};
-  for(const[i,b]of story.blocks.entries()){
-    const x=i*360/story.blocks.length+3,w=360/story.blocks.length-6;
-    node('rect',{x,y:8,width:w,height:132,rx:12,class:'ig-outline-block'});
-    const label=node('text',{x:x+8,y:30,class:'ig-outline-label'});label.textContent=names[b.kind];
-    const boxes=b.visual?.nodes||b.fact_ids.slice(0,3).map((id,j)=>({id:'n'+j,label:''}));
-    if(b.kind==='numbers'){
-      const f=held.project.facts.find(f=>f.id===b.fact_ids[0]);
-      const value=node('text',{x:x+8,y:90,class:'ig-outline-value'});value.textContent=f?String(f.literal??f.value)+' '+f.unit:'Exact values';
-    }else{
-      const count=Math.min(4,boxes.length), positions=[];
-      for(let j=0;j<count;j++)positions.push([x+10+(j%2)*(w-20)/2,48+Math.floor(j/2)*42]);
-      for(let j=1;j<count;j++)if(['process','timeline','parts'].includes(b.kind)){
-        const a=positions[j-1],c=positions[j];node('line',{x1:a[0]+(w-28)/4,y1:a[1]+15,x2:c[0]+(w-28)/4,y2:c[1]+15,class:'ig-outline-link'});
-      }
-      for(const[px,py]of positions){node('rect',{x:px,y:py,width:(w-28)/2,height:30,rx:7,class:'ig-outline-node'});node('circle',{cx:px+12,cy:py+15,r:5,class:'ig-outline-dot'});}
-    }
+  const block=story?.blocks?.[0];if(!block)return null;
+  const kind=block.kind;
+  const names={process:'Process flow',timeline:'Timeline',parts:'Component map',comparison:'Comparison',numbers:'Key figures',concept:'Concept diagram'};
+  const ordered=kind==='process'||kind==='timeline';
+  const panel=make('div','ig-sketch');panel.dataset.kind=kind;
+  const labels=block.visual?.nodes?.map(node=>node.label)||block.fact_ids.map(id=>{
+    const fact=held.project.facts.find(f=>f.id===id);
+    if(kind==='numbers'&&fact?.value!=null)return [fact.literal??fact.value,fact.unit].filter(v=>v!==''&&v!=null).join(' ');
+    return fact?.statement;
+  });
+  const items=labels.filter(Boolean);
+  const group=make(ordered?'ol':'ul',ordered?'ig-flow':'ig-map');
+  for(const [index,label] of items.slice(0,4).entries()){
+    const sign=make('span','ig-sigil',ordered?String(index+1):'');
+    sign.setAttribute('aria-hidden','true');
+    add(group,add(make('li'),sign,make('span','ig-sample-label',label)));
   }
-  return svg;
+  const extra=items.length-4;
+  const more=story.blocks.length>1?' · '+story.blocks.length+' sections':extra>0?' · +'+extra+' more':'';
+  return add(panel,make('p','ig-sketch-name',(names[kind]||block.title)+more),items.length?group:make('p','',block.title));
+}
+function proposal(story,selected){
+  const revisions=button('Ask for a revision',()=>reviseStorySheet(story));
+  const notes=detail('Story details',make('p','quiet',story.rationale),list(story.blocks.map(b=>b.title+' — '+b.text)));
+  const choices=add(make('div','bar'),selected?chosenMark():useStory(story),revisions);
+  const panel=card(story.headline,storyThumbnail(story),make('p','',story.takeaway),
+    story.qualifications.length?list(story.qualifications):null,
+    story.omissions.length?make('p','problem','Required omissions: '+story.omissions.join(', ')):null,choices,notes);
+  panel.classList.add('ig-proposal');
+  return panel;
+}
+function storyChoices(p,selected){
+  const group=make('section','stack ig-choices');group.id='story-choice';group.dataset.igPart='story';
+  const others=p.stories.filter(s=>s!==selected);
+  const grid=()=>add(make('div','ig-story-grid'),...others.map(story=>proposal(story,false)));
+  if(!selected)return add(group,make('h2','card-title',others.length===1?'Your story':others.length+' ways to tell it'),grid());
+  add(group,proposal(selected,true));
+  if(others.length)group.append(detail('Other stories ('+others.length+')',grid()));
+  return group;
 }
 
 async function imageRequestSheet(id){try{const saved=await request('/api/image-request?id='+encodeURIComponent(held.project.id)+'&request='+encodeURIComponent(id));sheet('Saved image request',make('p','',saved.provider+' · '+saved.operation),make('pre','ig-csv-preview',saved.brief.prompt),make('p','quiet','Remote cancellation and cost remain unknown unless the provider reported them.'),button('Done',closeSheet));}catch(f){error(f.message);}}
@@ -1674,59 +1925,170 @@ async function handoffSheet(done){
   sheet('Import a selected studio material',make('p','','Lists readable materials from the studio-owned folder. Select one file to preview; nothing else is imported or shared.'),studio.wrap,root.wrap,scan,problem,results,button('Cancel',()=>{closeSheet();if(!held)newSheet();}));
 }
 async function researchSheet(){
-  const ident=held.project.id,revision=held.project.revision;
-  const problem=make('p','problem');problem.setAttribute('role','alert');const status=make('div','stack');
-  const primary=held.project.sources.length>0;
-  const editor=new StudioResearch.Editor({request:sent=>request('/api/research-sources',sent),primarySummary:primary?'Your captured infographic material is included. Add any additional references here.':''});
-  const control=async action=>{try{const result=await request('/api/research-control',{id:ident,action});if(action==='preview'){sourceImportSheet(result);return;}await poll();}catch(f){problem.textContent=f.message;}};
-  // Use research: its checked findings become a source and your assistant suggests a story
-  // from them, in one action. Nothing is used until it is chosen.
-  const useResearch=async()=>{
-    try{const used=await request('/api/research-control',{id:ident,action:'use'});
-      // Gaps in its readable text are reviewed and acknowledged first, as for any source.
-      if(used.needs_acknowledgement){sourceImportSheet(used.preview);return;}
-      closeSheet();await openProject(ident);
-      toast('Research added as a source. Your assistant is suggesting a story from it.');
-      if(here(ident))await action('suggest',{fresh:true});}
-    catch(f){problem.textContent=f.message;}
-  };
-  // One read at a time, and none while the tab is hidden: it reads again as soon as it is
-  // shown. Each answer is drawn in place, keeping what the person opened, focused or scrolled.
-  let pollTimer=null,pollWaiting=false;
+  const desk=held,{id:ident,revision,sources,brief}=desk.project;
+  const status=make('div','stack ig-research'),problem=make('p','problem'),notice=make('p','quiet');
+  const actions=make('div','bar ig-research-actions'),close=button('Close',closeSheet);
+  close.dataset.free='';problem.setAttribute('role','alert');notice.setAttribute('role','status');
+  const visible=()=>$('sheet').open&&$('sheet-body').contains(status)&&held===desk;
+  let timer,serial=0,busy=false,editor=null,startButton=null,latest=null;
+  function message(words='',error=''){
+    notice.textContent=words;notice.hidden=!words;problem.textContent=error;problem.hidden=!error;
+  }
+  function footer(...buttons){actions.replaceChildren(...buttons,close);}
+  function top(){
+    $('sheet').scrollTop=0;
+    const heading=$('sheet-title');
+    if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
+  }
+  function setup(){
+    clearTimeout(timer);serial++;message();actions.dataset.state='';
+    $('sheet-title').textContent='Research this topic';
+    startButton=button('Start research',()=>{
+      if(editor.valid(sources.length>0))void send('start',editor.spec());
+    },true);
+    const update=()=>{startButton.disabled=busy||!editor?.valid(sources.length>0);};
+    editor=new StudioResearch.Editor({
+      request:sent=>request('/api/research-sources',sent),compactSources:true,onChange:update,
+      policyHint:s=>s.external?(s.restricted?'Search only your approved sites.':'Search public pages for references about this topic.')
+        :sources.length||s.sources.some(item=>item.status==='ready')?'Use only the sources you supplied.':'Allow web search or add at least one source below.'
+    });
+    update();
+    const intro=add(make('div','stack'),make('h3','card-title',brief.title),
+      make('p','quiet',sources.length?'Your infographic’s sources are included. Choose any additional references.':'Choose where to look. You can review the findings before adding them to your infographic.'));
+    status.replaceChildren(intro,editor.node,detail('Already have reviewed research?',button('Import a reviewed case',researchImportSheet)));
+    footer(startButton);top();
+  }
+  function show(state){
+    if(!visible())return;
+    clearTimeout(timer);
+    latest=state;
+    desk.showResearch?.(state);
+    if(!state||state.current===false){
+      if(!editor)setup();
+      else footer(startButton);
+      return;
+    }
+    editor=null;
+    const current=state.state,live=['working','pausing','stopping'].includes(current);
+    const progress=state.progress||{},phase=current==='working'?progress.phase:current;
+    const title=$('sheet-title');
+    const name=state.assistant?' · '+state.assistant:'';
+    if(title&&title.textContent!=='Research'+name)title.textContent='Research'+name;
+    const lines=(job,since)=>request('/api/activity-log?'+new URLSearchParams({id:ident,job,since}));
+    lines.scope='research '+ident;
+    const hooks={workers:state.workers||[],lines,compactProgress:true};
+    const buttons=[],parts=[];
+    const command=(label,verb,primary=false)=>{
+      const control=button(label,()=>send(verb),primary);control.dataset.key='research-'+verb;return control;
+    };
+    if(live){
+      if(current==='working')buttons.push(command('Pause','pause'));
+      if(current!=='stopping')buttons.push(command('Stop','stop'));
+      hooks.activityNote='You can close this panel. Research continues on this computer.';
+      if(current==='pausing')hooks.activityNote='Active work will finish before the pause takes effect.';
+      if(current==='stopping')hooks.activityNote='Waiting for active work to stop. Saved evidence stays here.';
+    }else{
+      hooks.activityNote='';
+      const fresh=button('New research',setup);
+      if(current==='complete'){
+        buttons.push(command('Use research','use',true),command('Preview','preview'));
+        hooks.activityNote='Preview the findings first, or use them as a source and ask your assistant for a story.';
+      }else if(!progress.agents?.unconfirmed){
+        if(current==='paused')buttons.push(command('Resume research','resume',true));
+        else if(['failed','stopped'].includes(current))buttons.push(command('Retry','retry',true));
+      }
+      if(['failed','stopped','paused','complete'].includes(current)&&!progress.agents?.unconfirmed){
+        if(current!=='complete'&&state.assistant)parts.push(make('p','quiet','Continue with '+state.assistant+' or choose New research to use your current settings.'));
+        parts.push(fresh);
+      }
+    }
+    const timing={...progress.timing,elapsed_seconds:state.elapsed_seconds};
+    parts.unshift(StudioResearch.progress({...progress,phase,timing},hooks));
+    if(state.problem&&state.problem!==progress.ended_in?.said)parts.unshift(make('p','problem',state.problem));
+    if(state.kept){
+      const saved=state.kept.state==='kept';
+      parts.splice(1,0,make('p',saved?'quiet':'problem',saved?'Saved in the Document Library.':'Research is complete. '+(state.kept.problem||'The Document Library copy could not be saved.')));
+    }
+    Drafting.redraw(status,...parts);
+    const key=current+' '+buttons.map(b=>b.textContent).join(' ');
+    if(actions.dataset.state!==key){
+      const focused=actions.contains(document.activeElement);
+      footer(...buttons);actions.dataset.state=key;
+      if(focused&&!busy)close.focus({preventScroll:true});
+    }
+    if(live)timer=setTimeout(poll,1500);
+  }
+  // Polling and commands share a generation. A delayed read cannot undo a pause,
+  // repaint a newer sheet or re-enable Start while its answer is in flight.
   async function poll(){
-    clearTimeout(pollTimer);pollTimer=null;
-    if(!$('sheet').open||!$('sheet-body').contains(status))return;
-    if(Drafting.hidden()){if(!pollWaiting){pollWaiting=true;await Drafting.shown();pollWaiting=false;void poll();}return;}
+    clearTimeout(timer);
+    const mine=++serial;
+    if(Drafting.hidden())await Drafting.shown();
+    if(!visible()||mine!==serial||busy)return;
     try{
       const state=await request('/api/research-status?id='+encodeURIComponent(ident));
-      const parts=[];
-      if(state){
-        // What each research assistant is doing now, shown in the research panel.
-        const lines=(job,since)=>request('/api/activity-log?'+new URLSearchParams({id:ident,job,since}));lines.scope='research '+ident;
-        const hooks={workers:state.workers||[],lines};
-        if(['working','pausing','stopping'].includes(state.state)){
-          if(state.state==='working')hooks.pause=()=>control('pause');
-          if(state.state!=='stopping')hooks.stop=()=>control('stop');
-        }else if(state.state==='complete')hooks.use=useResearch;
-        else if(state.state==='paused')hooks.resume=()=>control('resume');
-        else if(['failed','stopped'].includes(state.state))hooks.retry=()=>control('retry');
-        parts.push(StudioResearch.progress({...state.progress,phase:state.state==='complete'?'complete':state.state==='working'?state.progress.phase:state.state,timing:{...state.progress.timing,elapsed_seconds:state.elapsed_seconds}},hooks));
-        // The card already says how research ended, in the same sentence: said once (#379).
-        if(state.problem&&state.problem!==state.progress?.ended_in?.said)parts.push(make('p','problem',state.problem));
-        if(state.state==='complete')parts.push(make('p','quiet','Use research adds its checked findings as a source and asks your assistant for a story from them.'));
-        if(state.kept)parts.push(make('p',state.kept.state==='kept'?'quiet':'problem',state.kept.state==='kept'?'Kept in the Document Library too, for other projects.':'Not kept in the Document Library: '+(state.kept.problem||'it could not be kept.')+' The research itself is complete.'));
-      }
-      Drafting.redraw(status,...parts);
-      if(state&&['working','pausing','stopping'].includes(state.state)){clearTimeout(pollTimer);pollTimer=setTimeout(poll,1500);}
-    }catch(f){problem.textContent=f.message;}
+      if(!visible()||mine!==serial)return;
+      message();show(state);
+    }catch(f){
+      if(!visible()||mine!==serial)return;
+      message('','Could not refresh research. '+f.message);
+      if(latest&&['working','pausing','stopping'].includes(latest.state))timer=setTimeout(poll,4000);
+      else footer(button('Check status',poll));
+    }
   }
-  const start=button('Start research',async()=>{
-    if(!editor.valid(primary)){problem.textContent='Add readable sources or allow additional external search first.';return;}
-    start.disabled=true;problem.textContent='';
-    try{await request('/api/research-job',{id:ident,expected_revision:revision,research_inputs:editor.spec()});await poll();}
-    catch(f){problem.textContent=f.message;}finally{start.disabled=false;}
-  },true);
-  sheet('Research this topic',make('p','quiet','Optional: collect evidence, combine findings, then independently check the report. Your infographic stays unchanged until you choose Use research and import the preview.'),editor.node,start,status,problem,detail('Already have reviewed research?',button('Import a reviewed case',researchImportSheet)),button('Done',closeSheet));
+  async function send(verb,inputs){
+    if(busy||!visible())return;
+    busy=true;clearTimeout(timer);serial++;
+    message(({start:'Starting research…',preview:'Opening findings…',use:'Adding research…'})[verb]||'Updating research…');
+    status.inert=true;actions.inert=true;
+    if(verb==='start')startButton.textContent='Starting…';
+    for(const b of actions.querySelectorAll('button'))b.disabled=true;
+    try{
+      const result=verb==='start'
+        ?await request('/api/research-job',{id:ident,expected_revision:revision,research_inputs:inputs})
+        :await request('/api/research-control',{id:ident,action:verb});
+      if(!visible()){
+        if(held===desk&&verb!=='preview'&&verb!=='use')desk.showResearch?.(result);
+        if(held===desk&&result.project&&here(ident)&&!$('sheet').open)await openProject(ident);
+        return;
+      }
+      message();
+      if(result.needs_acknowledgement){sourceImportSheet(result.preview);return;}
+      if(verb==='preview'){
+        const refs=new Map();
+        const excerpt=result.excerpt.replace(/\[(f-[a-f0-9]{32})\]\(evidence\.md#\1\)/gi,(_,key)=>{
+          if(!refs.has(key))refs.set(key,refs.size+1);
+          return '['+refs.get(key)+']';
+        });
+        const preview=detail('Research preview',documentText(excerpt,result.kind),
+          refs.size?detail('Evidence references',list(Array.from(refs,([id,n])=>'['+n+'] '+id))):null,
+          result.characters>result.excerpt.length?make('p','quiet','Showing the first '+result.excerpt.length.toLocaleString()+' characters.'):null,
+          result.warnings.length?list(result.warnings):null);
+        preview.open=true;status.prepend(preview);top();
+        actions.querySelector('[data-key="research-preview"]').hidden=true;
+        return;
+      }
+      if(verb==='use'){
+        closeSheet();await openProject(ident);
+        if(here(ident)&&held!==desk)await action('suggest',{fresh:true});
+        return;
+      }
+      show(result);top();
+    }catch(f){
+      if(!visible())return;
+      message('',f.message);
+      if(!f.status||f.status>=500){
+        // Only check the outcome of a lost response. Never replay a write.
+        actions.dataset.state='';footer(button('Check status',poll));
+      }else if(!editor&&['working','pausing','stopping'].includes(latest?.state))timer=setTimeout(poll,4000);
+    }finally{
+      busy=false;status.inert=false;actions.inert=false;
+      if(verb==='start')startButton.textContent='Start research';
+      for(const b of actions.querySelectorAll('button'))b.disabled=false;
+    }
+  }
+  message('Checking for saved research…');footer();
+  sheet('Research',notice,problem,status,actions);
   await poll();
 }
 async function researchImportSheet(){

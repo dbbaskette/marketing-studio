@@ -157,9 +157,13 @@ block output. No font, brand or companion is automatically installed.
 
 `build ID --request-id UNIQUE_ID --expected-revision N` performs explicit layout,
 renderer preflight, precise art direction and selected-provider generation when the
-story calls for artwork. This can consume the selected assistant/provider allowance;
-read `computer` and disclose that boundary first. Artwork-free stories make no image
-call. Document graphics selects the image provider independently of the writing
+story calls for artwork. Read `computer` and disclose the account usage first.
+
+On the first build, `--art-mode story` follows the selected proposal by default.
+Use `--art-mode diagram` to skip generation, or `--art-mode illustrated` to request a
+focal image for a qualitative block. The action JSON field is `art_mode`. With a saved
+layout, omit the flag. A local refresh retains the layout’s illustration choice and
+reuses available artwork. Document graphics selects the image provider independently of the writing
 assistant. The `computer` command names the effective provider, the Gemini model
 when configured, and which account or key an image action will use.
 

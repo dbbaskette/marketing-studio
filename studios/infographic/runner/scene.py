@@ -141,10 +141,13 @@ def adopt(store, ident, *, expected_revision, arrangement='stack'):
         return store.change_locked(project, {'scene': plan(project, arrangement=arrangement)}, remade=('page',))
 
 
-def adopt_best(store, ident, *, expected_revision):
+def adopt_best(store, ident, *, expected_revision, art_mode=None):
     """Build an information-bearing visual before provider work; never drop text."""
     with store.locked():
         project = store.read(ident)
         store.expect(project, expected_revision)
-        planned = plan(project, arrangement='infographic')
+        from .visual_scene import plan as infographic
+        if art_mode is None:
+            art_mode = (project.get('scene') or {}).get('art_mode', 'story')
+        planned = infographic(project, art_mode=art_mode)
         return store.change_locked(project, {'scene': planned}, remade=('page',))

@@ -74,7 +74,7 @@ FIELDS = {
     'facts': {'data'}, 'stories': {'data'}, 'select': {'story_id'}, 'brand': {'data'},
     'layout': {'arrangement'}, 'visual-layout': set(), 'image-brief': {'data', 'edit'},
     'image-start': {'brief_id', 'provider', 'request_id', 'operation', 'parent'},
-    'image-cancel': {'request_id'}, 'image-recover': {'request_id'}, 'art-direct': set(), 'build': {'request_id'}, 'compose-image': {'asset_id'},
+    'image-cancel': {'request_id'}, 'image-recover': {'request_id'}, 'art-direct': set(), 'build': {'request_id', 'art_mode'}, 'compose-image': {'asset_id'},
     'suggest': {'automatic', 'fresh'}, 'edit-text': {'element_id', 'text'},
     'preview': set(), 'check': set(), 'review': {'export_id', 'observations', 'then_check'}, 'approve': {'then_export'},
     'export': {'draft'}, 'restore': {'revision', 'sha256'},
@@ -166,7 +166,9 @@ def action(found, sent):
         from . import stale
         if verb == 'keep-stale': return stale.keep(store, ident, sent.get('part'), expected_revision=revision)
         return stale.refresh_page(found, ident, expected_revision=revision)
-    if verb == 'build': return found.build(ident, expected_revision=revision, request_id=sent.get('request_id'))
+    if verb == 'build':
+        return found.build(ident, expected_revision=revision, request_id=sent.get('request_id'),
+                           art_mode=sent.get('art_mode', 'story'))
     if verb == 'image-brief': return found.image_direction(ident, sent.get('data'), edit=sent.get('edit'), expected_revision=revision)
     if verb == 'image-start':
         config = getattr(found, 'configuration', None)

@@ -59,7 +59,10 @@ def make(project: dict, direction: dict, *, edit=None) -> dict:
         artwork_info = {**info, 'canvas': {'width':rw,'height':rh,'unit':scene['unit']},
             'target_output_pixels': [round(output['width_px'] * rw / width), round(output['height_px'] * rh / height)],
             'regions': [{'id':placement,'bounds':[0,0,1,1],'owner':'image','purpose':planned[0]['role']}]}
-    framing = ('Fill the illustration canvas with the requested explanatory subjects. '
+    framing = (f'Compose one cohesive editorial illustration at {rw / rh:.2f}:1 width to height. '
+               'Fill the illustration canvas with the requested explanatory subjects. '
+               'Use a clear focal point and show the relationship between the subjects. '
+               'Keep all silhouettes inside a narrow safe margin. Use the brand canvas background. '
                'Return a tightly framed high-resolution PNG for this illustration alone; the compositor places it on the page. '
                'Do not create a mostly blank page or reproduce the page layout. ') if placement else (
                'Create explanatory artwork for this one-page composition. Return a high-resolution '

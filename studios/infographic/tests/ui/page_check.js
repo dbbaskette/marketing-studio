@@ -129,6 +129,17 @@ same(vm.runInContext('infographicCommands()', page).map(one => [one.group, one.t
   ['Start', 'New infographic']]);
 page.screen = 'home';
 
+// The sketch should explain what the proposal contains before selection.
+vm.runInContext(cut(source, 'storyThumbnail'), page);
+for (const [kind, tag] of [['process', 'OL'], ['parts', 'UL']]) {
+  const nodes = ['Plan', 'Check', 'Verify', 'Monitor'].map(label => ({label}));
+  const sketch = page.storyThumbnail({blocks: [{kind, visual: {nodes}}]});
+  assert.equal(sketch.children[1].tagName, tag);
+  same(Array.from(sketch.querySelectorAll('.ig-sample-label'), el => el.textContent),
+    nodes.map(node => node.label));
+}
+assert.equal(page.storyThumbnail(null), null);
+
 // A story is one choice among peers: Use this story is a quiet button named for its story,
 // never a second filled one; the story in use is a Selected tag, not a button.
 const use = vm.runInContext("useStory({id: 's2', headline: 'Synthetic headline'})", page);

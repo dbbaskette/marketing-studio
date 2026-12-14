@@ -50,35 +50,68 @@ class Jobs:
         with self.lock:
             return list((self.working.get(ident) or {}).items())
 
-    def workers(self, ident):
-        """The research jobs running now for one infographic, as the page polls them."""
-        return activity_log.live(self.running(ident))
-
     def folder(self, ident):
         require(identifier(ident), 'Choose a saved infographic.')
         self.store.read(ident)
         return rc.inside(self.store.root, '.research-runs/' + ident)
 
-    def _state(self, ident):
-        base = self.folder(ident)
+    def _state(self, ident, *, project=None):
+        # The desk already read and validated its project.
+        require(identifier(ident), "Choose a saved infographic.")
+        base = self.folder(ident) if project is None else rc.inside(self.store.root, '.research-runs/' + ident)
         if not (base / 'current.json').is_file(): return None, None
-        pointer = json.loads((base / 'current.json').read_text())
+        pointer = json.loads(rc.inside(base, 'current.json').read_text())
+        require(isinstance(pointer, dict), 'The research pointer is unreadable.')
         key = pointer.get('request')
         require(isinstance(key, str) and len(key) == 64 and all(c in '0123456789abcdef' for c in key), 'The saved research request is unreadable.')
         root = rc.inside(base, key)
         state = json.loads(rc.inside(root, 'state.json').read_text())
-        require(state.get('owner') == self.store.owner and state.get('project') == ident, 'This research belongs to another workspace.')
+        require(isinstance(state, dict) and state.get('owner') == self.store.owner and state.get('project') == ident, 'This research belongs to another workspace.')
         return root, state
 
-    def read(self, ident):
+    def active_projects(self):
         with self.lock:
-            _, state = self._state(ident)
+            return set(self.active)
+
+    def summary(self, project):
+        """Only send the current research step with the desk, never its report or log."""
+        try:
+            shown = self.read(project['id'], project=project)
+            if shown and shown['current']:
+                return {key: shown[key] for key in ('state', 'assistant', 'phase')}
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            # A damaged optional checkpoint must not take the infographic down with it.
+            return {'state': 'needs-attention'}
+        return None
+
+    def read(self, ident, *, project=None):
+        with self.lock:
+            require(identifier(ident), 'Choose a saved infographic.')
+            project = project or self.store.read(ident, glance=True)
+            _, state = self._state(ident, project=project)
             if not state: return None
-            shown = {k: state[k] for k in ('state', 'request', 'project_revision', 'progress', 'problem', 'kept') if k in state}
+            shown = {k: state[k] for k in ('state', 'request', 'project_revision', 'problem', 'kept') if k in state}
             shown['elapsed_seconds'] = round((state.get('ended') or time.time()) - state['started'])
-            shown['workers'] = self.workers(ident)
+            shown['assistant'] = {'claude': 'Claude Code', 'codex': 'Codex'}.get(state.get('configuration', {}).get('agent'))
             if state['state'] in ('working', 'pausing', 'paused', 'stopping') and state.get('ended') is None and ident not in self.active:
                 shown.update(state='needs-attention', problem='The previous research host ended without a terminal observation. Its evidence is kept. Do not repeat uncertain invocations; inspect or restore their terminal records first.')
+            shown['current'] = state.get('ended') is None or unchanged(project, state)
+            progress = dict(state.get('progress') or {})
+            agents = progress.get('agents') or {}
+            # Public discovery precedes the workflow's first progress event. Count actual
+            # invocations, including those with no lines yet, never the concurrency limit.
+            jobs = self.running(ident)
+            shown['workers'] = activity_log.live(jobs)
+            phases = [job['phase'] for _, job in jobs]
+            if shown['state'] == 'needs-attention' or agents.get('unconfirmed'):
+                progress['agents'] = {**agents, 'count': None, 'unconfirmed': agents.get('unconfirmed') or True}
+            elif not phases or sorted(phases) != sorted(a['phase'] for a in agents.get('active', [])):
+                progress['agents'] = {'count': len(jobs), 'active': [{'phase': phase} for phase in phases]}
+            else:
+                progress['agents'] = {**agents, 'count': len(jobs)}
+            if 'discovery' in phases:
+                progress['phase'] = 'discovery'
+            shown.update(phase=progress.get('phase'), progress=progress)
             return shown
 
     def start(self, ident, expected_revision, reference, *, retry=False):
@@ -165,7 +198,7 @@ class Jobs:
             # What this job does is shown while it runs, and kept in the Activity log after.
             lines, token = activity_log.Lines(), secrets.token_hex(6)
             label = self.DOING.get(phase, 'Researching')
-            job = {'label': label, 'started_at': activity_log.now(), 'lines': lines}
+            job = {'phase': phase, 'label': label, 'started_at': activity_log.now(), 'lines': lines}
             with self.lock:
                 self.working.setdefault(ident, {})[token] = job
             ended, detail = 'failed', None
@@ -211,6 +244,7 @@ class Jobs:
                         'Find up to eight primary public reference URLs for this topic. Use generic nonconfidential queries. '
                         + research_sites.guidance(choice) + ' Return only JSON {"urls":["https://..."]}.')
                     require(isinstance(result, dict) and isinstance(result.get('urls'), list) and len(result['urls']) <= 8, 'Discovery needs up to eight reference URLs.')
+                    save(progress={**state['progress'], 'phase': 'fetch'})
                     discovered = []
                     scope = research_sites.Scope(choice)
                     for url in dict.fromkeys(result['urls']):
@@ -225,6 +259,8 @@ class Jobs:
                             discovered.append({'gap': str(error)})
                     rc.write(root, 'discovery.json', json.dumps(discovered))
                 offered += [s for s in discovered if s.get('file')]
+                if state['progress'].get('phase') == 'fetch':
+                    save(progress={**state['progress'], 'phase': 'investigate'})
             transport = research_text.Transport(runtime, call)
             research_session.Workflow(runtime).run(root, state['task'], transport, offered,
                 limit=state['execution']['workers'], progress=lambda value: save(progress=value),
@@ -237,8 +273,14 @@ class Jobs:
             # never fails or delays the research: the research above is already complete.
             save(kept=self._keep(ident, root))
         except BaseException as error:
+            problem = str(error)
+            if isinstance(error, AssistantFailure) and error.reason == 'sign-in':
+                name = 'Claude Code' if state['configuration']['agent'] == 'claude' else 'Codex'
+                problem = (f'This research uses {name}. Sign in to {name} on the computer before retrying. '
+                           'If you switched assistants, choose New research, then Start research. '
+                           'Your saved work is kept.')
             save(state='paused' if paused.is_set() and not stop.is_set() else 'stopped' if stop.is_set() else 'failed',
-                problem=str(error), ended=time.time())
+                problem=problem, ended=time.time())
         finally:
             with self.lock: self.active.pop(ident, None)
 

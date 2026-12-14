@@ -33,12 +33,19 @@ def classify(outcome, stderr=''):
             event = json.loads(line)
         except ValueError:
             continue
-        if isinstance(event, dict) and (event.get('type') in ('error', 'turn.failed')
-                or event.get('type') == 'result' and event.get('is_error') is True):
+        if not isinstance(event, dict):
+            continue
+        if event.get('type') in ('error', 'turn.failed') or (
+                event.get('type') == 'result' and event.get('is_error') is True):
             diagnostics.append(json.dumps(event))
+        elif event.get('type') == 'assistant' and isinstance(event.get('error'), str):
+            # Claude can put the reason here. Never scan the assistant's prose.
+            diagnostics.append(event['error'])
     value = '\n'.join(diagnostics).casefold()
     for reason, terms in (
-            ('sign-in', ('not logged in', 'unauthorized', 'authentication failed', 'please sign in', 'login required')),
+            ('sign-in', ('not logged in', 'not signed in', 'please run /login', 'invalid api key',
+                         'unauthorized', 'authentication failed', 'authentication_failed',
+                         'authentication_error', 'please sign in', 'login required')),
             ('quota', ('usage limit', 'rate limit', 'rate_limit', 'quota', 'insufficient credits', 'too many requests')),
             ('model', ('model_not_found', 'model not found', 'model is not supported', 'model is unavailable')),
             ('incompatible', ('unexpected argument', 'unrecognized arguments', 'unknown option')),

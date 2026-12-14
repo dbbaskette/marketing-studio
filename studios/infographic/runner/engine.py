@@ -160,27 +160,33 @@ class Engine:
         return bool(self.renderer is not None or self.executable and Path(self.executable).is_file()
                     and os.access(self.executable, os.X_OK))
 
-    def build(self, ident, *, expected_revision, request_id):
+    def build(self, ident, *, expected_revision, request_id, art_mode='story'):
         with file_lock(self.store._project(ident) / 'jobs/build.lock'):
             from .validation import identifier
             require(identifier(request_id), 'Give this build an owned request identity.')
-            self.store.expect(self.store.read(ident), expected_revision)
+            current = self.store.read(ident)
+            self.store.expect(current, expected_revision)
+            require(art_mode in ('story', 'illustrated', 'diagram'), 'Choose an available artwork option.')
+            require(current['scene'] is None or art_mode == 'story',
+                    'An existing layout already defines its artwork. Open the saved page to continue.')
             # Said before anything is started, in words: a missing renderer is a setting to
             # fix, not a failed step to retry.
             require(self.can_draw(), NO_RENDERER)
             checkpoint = {'step': 'composition', 'completed': [], 'asset': None, 'revision': expected_revision}
             build_recovery.keep(self.store, ident, checkpoint['step'])
             try:
-                result = self._build(ident, expected_revision=expected_revision, request_id=request_id, checkpoint=checkpoint)
+                result = self._build(ident, expected_revision=expected_revision, request_id=request_id, checkpoint=checkpoint, art_mode=art_mode)
                 build_recovery.keep(self.store, ident, checkpoint['step'], checkpoint['completed'], state='complete', revision=checkpoint['revision'])
                 return result
             except Exception as failure:
                 values = {'asset_id': checkpoint['asset']} if checkpoint['step'] == 'place-artwork' else {}
-                if checkpoint['step'] == 'composition': values['request_id'] = request_id
+                if checkpoint['step'] == 'composition':
+                    values['request_id'] = request_id
+                    if art_mode != 'story': values['art_mode'] = art_mode
                 build_recovery.keep(self.store, ident, checkpoint['step'], checkpoint['completed'], state='failed', error=failure, values=values, revision=checkpoint['revision'])
                 raise
 
-    def _build(self, ident, *, expected_revision, request_id, checkpoint=None):
+    def _build(self, ident, *, expected_revision, request_id, checkpoint=None, art_mode='story'):
         """Explicit page build: plan, author art direction, generate if needed, compose, preview."""
         checkpoint = checkpoint if checkpoint is not None else {'step': 'composition', 'completed': [], 'asset': None, 'revision': expected_revision}
         from .image_jobs import Jobs
@@ -191,7 +197,7 @@ class Engine:
         require(project['selected_story'] is not None, 'Choose the story before building its page.')
         require(self.can_draw(), NO_RENDERER)
         if project['scene'] is None:
-            project = scene.adopt_best(self.store, ident, expected_revision=project['revision'])
+            project = scene.adopt_best(self.store, ident, expected_revision=project['revision'], art_mode=art_mode)
         checkpoint['completed'] = ['Page composition']
         checkpoint['revision'] = project['revision']
         # One full render per build: the page is drawn once, after any artwork is placed. Only
@@ -360,7 +366,11 @@ class Engine:
             completed = [a for a in project['attempts'] if a['state'] == 'complete' and asset_id in a['asset_ids']]
             brief = next((b for b in project['image_briefs'] if b.get('placement_region_id')
                           and any(a['image_brief_id'] == b['id'] for a in completed)), None)
-            if brief:
+            if planned.get('visual_version') == 2 and len(planned['art_regions']) == 1:
+                # A local refresh may have cleared the old image brief. A single
+                # illustration still belongs in its own frame on the new page.
+                layer['bounds'] = planned['art_regions'][0]['bounds'][:]
+            elif brief:
                 layer['bounds'] = next(r['bounds'][:] for r in planned['art_regions'] if r['id'] == brief['placement_region_id'])
             content = [e for e in planned['elements'] if e['id'] != 'artwork_layer']
             if planned.get('visual_version'):

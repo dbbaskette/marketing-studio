@@ -110,6 +110,8 @@ def parser():
             operation.add_argument('--account')
             operation.add_argument('--folder')
             operation.add_argument('--reconcile', action='store_true')
+        if name == 'build':
+            operation.add_argument('--art-mode', choices=('story', 'illustrated', 'diagram'))
         if name == 'layout': operation.add_argument('--arrangement', choices=('infographic', 'stack', 'columns'), default='infographic')
         if name == 'suggest':
             operation.add_argument('--automatic', action='store_true')

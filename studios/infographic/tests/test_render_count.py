@@ -78,6 +78,36 @@ class RenderCountTests(Isolated):
         self.engine.configuration = {'image_provider': 'gemini'}
         return current
 
+    def test_diagram_choice_overrides_art_without_mutating_the_story_or_requesting_images(self):
+        from runner import api, scene
+        current = self.with_artwork()
+        api.action(self.engine, dict(action='build', id=self.ident, expected_revision=current['revision'],
+                                     request_id='diagram', art_mode='diagram'))
+        built = self.store.read(self.ident)
+        self.assertEqual(built['stories'], current['stories'])
+        self.assertFalse(built['scene']['art_regions'])
+        self.assertFalse(built['attempts'])
+        self.engine.assistant.art_direction.assert_not_called()
+        rebuilt = scene.adopt_best(self.store, self.ident, expected_revision=built['revision'])
+        self.assertFalse(rebuilt['scene']['art_regions'])
+        self.assertEqual(self.launches.calls, ['--dump-dom', '--screenshot', '--print-to-pdf'])
+
+    def test_explicit_illustration_and_local_refresh_use_the_same_image_frame(self):
+        from runner import api, stale
+        current = self.with_artwork()
+        proposal = deepcopy(self.proposal)
+        current = stories.adopt(self.store, self.ident, [proposal], expected_revision=current['revision'])
+        current = stories.select(self.store, self.ident, 'story1', expected_revision=current['revision'])
+        api.action(self.engine, dict(action='build', id=self.ident, expected_revision=current['revision'],
+                                     request_id='art', art_mode='illustrated'))
+        built = self.store.read(self.ident)
+        self.assertEqual(built['stories'], current['stories'])
+        stale.refresh_page(self.engine, self.ident, expected_revision=built['revision'])
+        refreshed = self.store.read(self.ident)['scene']
+        asset = next(e for e in refreshed['elements'] if e['kind'] == 'artwork')
+        self.assertEqual(asset['bounds'], refreshed['art_regions'][0]['bounds'])
+        self.engine.assistant.art_direction.assert_called_once()
+
     def test_a_page_without_artwork_is_drawn_once(self):
         # Before: a preflight preview, the final preview and the page's own preview call
         # (three launches, the later two read back from the first). After: one render.

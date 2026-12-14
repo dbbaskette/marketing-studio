@@ -18,13 +18,27 @@ For a first install, download the suite or Infographic Studio, unzip it, and run
 
 Suppose you have an onboarding checklist and need a handout. Try *“Show new partners the steps from invitation to first login. Use the order and role names in this checklist. Make it fit on one printed page.”*
 
-1. **Capture the information.** Choose **New infographic → Add information**. Paste the checklist or upload it. You can also use CSV data, a public link, a Google Doc or Google Slides. Read the captured text before continuing.
+1. **Capture the information.** Choose **New infographic → Use my material**. Paste the checklist or upload it. You can also use CSV data, a public link, a Google Doc or Google Slides. Read the captured text before continuing.
 2. **Pick the story.** Give the audience, takeaway and anything the page must show. Choose A4, US Letter or a digital portrait, or a landscape widescreen 16:9 or social size. **Find the story** proposes ways to use the evidence. Pick one with **Use this story**.
-3. **Build the page.** Choose **Build page** and inspect the preview at its intended size. Use **Edit words** to fix a heading or label, then **Update preview**. For a chart, check that its values, units and comparison period match your source.
+3. **Build the page.** Choose **Build page**, confirm with **Create draft** and inspect the preview at its intended size. Use **Edit words** to fix a heading or label, then **Update preview**. For a chart, check that its values, units and comparison period match your source.
 4. **Approve what you see.** Open **Review page**, record your review and run the local checks. Resolve any findings, then choose **Approve revision N** to prepare files for that version. If preparation is interrupted, **Prepare approved files** retries it.
 5. **Choose a file or destination.** Download a file for local use, or choose **Deliver approved page** for the available PDF and Google Doc delivery options.
 
+### Starting with a topic
+
+Enter a topic and choose **Start with a topic**, or select **Research first** in **New infographic**. Choose **Continue**, then **Save and set up research**. Add references or allow a web search. Only **Start research** launches the request.
+
+Close the panel to return to the infographic. **View research** brings you back to the current stage, active agents and controls. **Pause** lets active work finish. **Resume research** and **Retry** use the original assistant. To switch assistants, choose **New research** after the run pauses or ends.
+
+When the independent check finishes, choose **Review research**. **Preview** shows an excerpt without changing the infographic. **Use research** adds the checked material as a source and asks the assistant to suggest a story. You still choose which story to build.
+
 For a Training Studio job aid, choose **Import selected studio material**, select the Training Studio materials folder, then select **One-page job aid** for the approved blueprint. The preview carries the approved steps, evidence and exceptions. Choose A4 or Letter and keep the accessible text alongside the print version.
+
+## Choose what the image explains
+
+Open **Build page**. On a new explanatory layout, **Include a focal illustration** follows the story’s recommendation. Select it to show how the parts work together in one scene. Clear it for a local diagram without an image request. The panel tells you which account will be used before you choose **Create draft**. The setting applies to this layout and leaves your story intact.
+
+For a short process, try a portrait page with two to four steps. Give each step a verb and one useful detail. At phone size, check that you can tell what the page teaches and where to look next. For a measured comparison, use the exact chart and verify the units and time period. [How Infographic Studio designs a page](docs/visual-design.md)
 
 ## Pick the right file
 
