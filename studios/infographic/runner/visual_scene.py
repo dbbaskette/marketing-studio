@@ -69,6 +69,10 @@ def plan(project, *, body_size=None, art_mode="story"):
         story is not None and not story.get("omissions"),
         "Choose a story with all required ideas first.",
     )
+    if art_mode == "editorial":
+        from . import editorial
+
+        return editorial.plan(project, story)
     size = PRESETS[project["brief"]["preset"]]
     width, height, digital = size["width"], size["height"], size["unit"] == "px"
     # A landscape page is laid out across (blocks side by side), with margins from its short

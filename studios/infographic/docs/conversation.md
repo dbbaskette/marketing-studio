@@ -159,7 +159,7 @@ block output. No font, brand or companion is automatically installed.
 renderer preflight, precise art direction and selected-provider generation when the
 story calls for artwork. Read `computer` and disclose the account usage first.
 
-On the first build, `--art-mode story` follows the selected proposal by default.
+The desk defaults to **Editorial poster** for eligible explainers. Use `--art-mode editorial` for that full-page image, including the copy and source names. On the CLI, omitting the option uses editorial for eligible illustrated proposals and keeps local proposals local. Explicit `--art-mode story` follows the proposal. The editorial poster requires human comparison with the transcript and `review --copy-checked` before approval.
 Use `--art-mode diagram` to skip generation, or `--art-mode illustrated` to request a
 focal image for a qualitative block. The action JSON field is `art_mode`. With a saved
 layout, omit the flag. A local refresh retains the layout’s illustration choice and
@@ -184,7 +184,7 @@ file paths or generic decorative prompts.
 
 ## Review, approve, export and recover
 
-Build now composes an editable visual infographic: pictograms, connected process
+An editable layout includes pictograms, connected process
 stages, component maps, comparisons and source-exact numeric marks. New story
 blocks describe `visual:{nodes,links}`. Each concise node has `id`, `label`,
 `caption`, a supported `icon` and captured `fact_ids`; each link names `from`,
@@ -232,8 +232,8 @@ retries it from the saved files alone; it is refused unless that export is the
 approved, visually checked current revision, and it never renders, uploads or starts a
 provider.
 
-Exports are immutable PNG, exactly one-page PDF, editable SVG and accessible text.
-Embedded artwork remains raster, with exact text and chart marks editable. Font
+Exports are immutable PNG, exactly one-page PDF, SVG and accessible text.
+The entire editorial poster stays raster. In native layouts, text and chart marks remain editable. Font
 licenses/availability affect portability; no font binaries are exported. Export
 retry reads the existing verified delivery and never regenerates an image.
 

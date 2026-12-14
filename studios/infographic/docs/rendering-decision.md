@@ -47,7 +47,7 @@ scaling labels down; layout authoring remains a later issue. Glyph fallback and
 font redistribution rights require brand-specific acceptance; merely finding a
 font does not prove it contains every requested glyph or may be embedded.
 
-The original SVG preserves text and chart geometry. Generated raster artwork
+Editorial SVG embeds the entire rendered poster and includes its intended copy in the description. The native diagram SVG preserves text and chart geometry. Generated raster artwork
 remains raster when embedded in SVG/PDF; it is not magically editable as vectors.
 Print documents are RGB, without press-ready bleed/CMYK or PDF accessibility tags.
 

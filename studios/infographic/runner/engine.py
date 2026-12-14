@@ -54,7 +54,9 @@ class Engine:
         recovery = build_recovery.read(self.store, ident, project=project)
         jobs = Jobs(self.store, self.adapters)
         pending = jobs.recovery(ident, project)
-        return {'workflow_recovery': recovery, 'project': project, 'history': listed, 'page_revision': pages.of(project['revision']),
+        from . import editorial
+        selected = next((s for s in project['stories'] if s['id'] == project['selected_story']), None)
+        return {'editorial_available': editorial.eligible(project, selected), 'workflow_recovery': recovery, 'project': project, 'history': listed, 'page_revision': pages.of(project['revision']),
                 'approval_words': progress.approved_words(project['approval'], pages.of) if project['approval'] else None,
                 'planning_response': planning_responses.status(self.store, project),
                 'source_findings': evidence.findings(project['facts']),
@@ -160,13 +162,19 @@ class Engine:
         return bool(self.renderer is not None or self.executable and Path(self.executable).is_file()
                     and os.access(self.executable, os.X_OK))
 
-    def build(self, ident, *, expected_revision, request_id, art_mode='story'):
+    def build(self, ident, *, expected_revision, request_id, art_mode=None):
         with file_lock(self.store._project(ident) / 'jobs/build.lock'):
             from .validation import identifier
             require(identifier(request_id), 'Give this build an owned request identity.')
             current = self.store.read(ident)
             self.store.expect(current, expected_revision)
-            require(art_mode in ('story', 'illustrated', 'diagram'), 'Choose an available artwork option.')
+            if art_mode is None:
+                from . import editorial
+                selected = next((s for s in current['stories'] if s['id'] == current['selected_story']), None)
+                # Existing pages keep their choice. Unattended local-only builds never opt into a new image job.
+                art_mode = 'editorial' if (not current['scene'] and editorial.eligible(current, selected)
+                    and any(b['illustration'] for b in selected['blocks'])) else 'story'
+            require(art_mode in ('editorial', 'story', 'illustrated', 'diagram'), 'Choose an available artwork option.')
             require(current['scene'] is None or art_mode == 'story',
                     'An existing layout already defines its artwork. Open the saved page to continue.')
             # Said before anything is started, in words: a missing renderer is a setting to
@@ -225,7 +233,8 @@ class Engine:
                 jobs = Jobs(self.store, self.adapters)
                 jobs.intent(ident, expected_revision=project['revision'], brief_id=project['image_briefs'][-1]['id'],
                             provider=selected, request_id=request_id)
-                self.progress('Generating the explanatory artwork')
+                self.progress('Illustrating and typesetting the full page' if project['scene'].get('art_mode') == 'editorial'
+                              else 'Generating the explanatory artwork')
                 answer = jobs.execute(ident, request_id)
                 if answer['state'] != 'complete' or not answer['adopted']:
                     # The page is still drawn as it stands, so the person sees it without
@@ -248,7 +257,7 @@ class Engine:
     def _drawn_anyway(self, ident, answer):
         try:
             current = self.store.read(ident)
-            if current['scene'] is not None:
+            if current['scene'] is not None and current['scene'].get('art_mode') != 'editorial':
                 return {**answer, 'preview': self.preview(ident, expected_revision=current['revision'])}
         except Stopped:
             raise
@@ -433,7 +442,7 @@ class Engine:
             library.keep(self.store, ident, manifest['id'])
         return manifest
 
-    def manual_review(self, ident, export_id, observations, *, expected_revision):
+    def manual_review(self, ident, export_id, observations, *, expected_revision, copy_checked=False):
         require(isinstance(observations, list) and bool(observations)
                 and all(text(v, limit=2000) for v in observations), 'Record what you inspected on the actual page.')
         with self.store.locked():
@@ -443,7 +452,10 @@ class Engine:
             require(found is not None and found['basis'] == basis(project)
                     and found['scene_digest'] == digest(project['scene']), 'Inspect the current rendered page before recording visual review.')
             exports.read(self.store, ident, export_id, 'png')
-            review = {'schema': 1, 'by': 'user', 'status': 'passed', 'basis': basis(project),
+            editorial_page = project['scene'].get('art_mode') == 'editorial'
+            require(not editorial_page or copy_checked is True,
+                    'Compare the printed words and source line with the original copy before recording review.')
+            review = {'schema': 1, 'by': 'user', 'copy_checked': editorial_page, 'status': 'passed', 'basis': basis(project),
                       'scene_digest': digest(project['scene']), 'export_id': export_id,
                       'inspected_png_sha256': next(f['sha256'] for f in found['files'] if f['format'] == 'png'),
                       'observations': observations, 'findings': []}

@@ -91,6 +91,9 @@ def build(store, ident, *, expected_revision, executable, draft=False, renderer=
                 raw = _read(store.root, f'projects/{ident}/' + item['file'], 64_000_000)
                 require(hashlib.sha256(raw).hexdigest() == item['sha256'], 'A prior delivery is damaged; restore its exact files before retrying.')
             return manifest
+    require(project['scene'].get('art_mode') != 'editorial' or
+            any(e['kind'] == 'artwork' for e in project['scene']['elements']),
+            'Finish the editorial artwork or switch to an editable layout before previewing.')
     # Render outside the project lock; adopt only on the unchanged content revision.
     with tempfile.TemporaryDirectory(prefix='infographic-export-') as temp:
         output = Path(temp) / 'page'

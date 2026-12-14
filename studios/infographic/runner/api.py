@@ -76,7 +76,7 @@ FIELDS = {
     'image-start': {'brief_id', 'provider', 'request_id', 'operation', 'parent'},
     'image-cancel': {'request_id'}, 'image-recover': {'request_id'}, 'art-direct': set(), 'build': {'request_id', 'art_mode'}, 'compose-image': {'asset_id'},
     'suggest': {'automatic', 'fresh'}, 'edit-text': {'element_id', 'text'},
-    'preview': set(), 'check': set(), 'review': {'export_id', 'observations', 'then_check'}, 'approve': {'then_export'},
+    'preview': set(), 'check': set(), 'review': {'export_id', 'observations', 'then_check', 'copy_checked'}, 'approve': {'then_export'},
     'export': {'draft'}, 'restore': {'revision', 'sha256'},
     'inspect-images': {'then_check'}, 'revise-art': {'change', 'preserve', 'request_id'},
     'compare': {'before', 'after'}, 'repair': {'request_id'}, 'revise-story': {'story_id', 'block_id', 'instruction'},
@@ -168,7 +168,7 @@ def action(found, sent):
         return stale.refresh_page(found, ident, expected_revision=revision)
     if verb == 'build':
         return found.build(ident, expected_revision=revision, request_id=sent.get('request_id'),
-                           art_mode=sent.get('art_mode', 'story'))
+                           art_mode=sent.get('art_mode'))
     if verb == 'image-brief': return found.image_direction(ident, sent.get('data'), edit=sent.get('edit'), expected_revision=revision)
     if verb == 'image-start':
         config = getattr(found, 'configuration', None)
@@ -199,7 +199,7 @@ def action(found, sent):
     if verb == 'check': return found.check(ident, expected_revision=revision)
     if verb == 'review':
         then = _then(sent, 'then_check')
-        review = found.manual_review(ident, sent.get('export_id'), sent.get('observations'), expected_revision=revision)
+        review = found.manual_review(ident, sent.get('export_id'), sent.get('observations'), expected_revision=revision, copy_checked=_then(sent, 'copy_checked'))
         return found.check_after(ident, review, expected_revision=revision) if then else review
     if verb == 'approve':
         if _then(sent, 'then_export'):

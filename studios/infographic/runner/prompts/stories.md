@@ -17,8 +17,8 @@ each with 2–3 distinct items. Use parts, concept or qualitative comparison wit
 empty links for independent items. Give each section a 2–4 word title and one
 short insight. For each item pair a short action or distinction with a 7–12 word
 caption that teaches something new. Aim for 6–9 useful details and roughly
-110–150 visible words when supported. A small header illustration can complement
-the whole page. Avoid repeating the title, takeaway or labels as the explanation.
+110–150 visible words when supported. Plan one illustrated composition that leads the reader through
+the whole story. Keep the text suitable for a one-page editorial poster. Avoid repeating the title, takeaway or labels as the explanation.
 Respect simpler briefs, limited evidence and smaller landscape formats. Never
 pad the story to hit a count. Keep genuine sequences, links, dates and measured
 charts in their appropriate forms. Count every label and caption. Prioritize

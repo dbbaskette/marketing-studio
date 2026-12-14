@@ -27,7 +27,8 @@ class StaleWorkTests(Isolated):
     def approve(self):
         manifest = self.engine.preview(self.ident, expected_revision=self.current()['revision'])
         self.engine.manual_review(self.ident, manifest['id'], ['Inspected the actual page and its relationships.'],
-                                  expected_revision=self.current()['revision'])
+                                  expected_revision=self.current()['revision'],
+                                  copy_checked=self.current()['scene'].get('art_mode') == 'editorial')
         self.engine.check(self.ident, expected_revision=self.current()['revision'])
         return self.engine.approve(self.ident, expected_revision=self.current()['revision'])
 

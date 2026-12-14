@@ -48,13 +48,12 @@ half-done.
    as supplied, not independently corroborated. Block misleading comparisons.
 3. Save facts/stories as native actions and select a story. Pin the explicitly chosen
    installed brand's non-slide contract; do not invent an organization or logo.
-4. Lead with one takeaway. For an explainer, propose a focal illustration when
-   it can show how the parts work together. Pair short labels with useful details.
-   Keep charts and words editable. First builds follow the proposal by default.
-   Respect a creator’s choice of `--art-mode diagram` or `--art-mode illustrated`.
-   Describe meaningful subjects,
-   counts, spatial relationships, reading order and reserved label regions before
-   image generation. Never use artwork as the only representation of an exact value.
+4. Default to `--art-mode editorial` for explanatory posters. Direct one connected
+   visual metaphor with expressive type, open space and useful captions. The image
+   provider receives the entire copy and source names. Respect requests for no art.
+   Use `--art-mode diagram` for local graphics or `--art-mode illustrated` for
+   separate artwork and labels. Keep charts, timelines, explicit links and locked
+   wording editable. Never generate a substitute for an exact chart.
 5. Before an image action, run `computer` and disclose the image provider, any
    configured model and the account usage. Document graphics overrides the
    default (Codex draws for Codex, Gemini for Claude Code). Never guess a price,
@@ -63,6 +62,8 @@ half-done.
    check the main idea and reading order at thumbnail size, then record located observations and specific corrections. Generation is not visual
    verification. Focused edits name one text element or preserve the original image
    as a reference. Never treat an older preview as the current revision.
+   For editorial posters, have the creator compare the printed copy and sources
+   with the transcript. Only their confirmation permits `review --copy-checked`.
 7. Run checks and present the actual current page. Only the user can authorize the
    `approve` action; don't approve because a tool or assistant says it looks correct.
    Approval binds the exact revision, scene and input hashes. Edits/restores clear it;
@@ -70,8 +71,8 @@ half-done.
    change keeps the facts, story, page and artwork, marks them out of date and clears
    the approval; say so and ask first. The person then updates each part or keeps it as
    it is; approval, export and delivery wait until nothing is out of date.
-8. Export approved PNG/PDF/editable SVG/accessible text, or an explicitly labeled
-   draft. Artwork in SVG remains raster; text and chart marks stay editable. State
+8. Export approved PNG/PDF/SVG/accessible text, or an explicitly labeled
+   draft. Editorial SVG embeds one raster poster. Native labels and charts stay editable. State
    the font portability limitation. Offer PDF, a new Google Doc, or both after explicit
    delivery authorization. Google Docs contain the approved page raster plus editable text
    and source notes; inspect conversion in Docs. Never overwrite the supplied source.

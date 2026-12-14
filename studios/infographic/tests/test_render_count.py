@@ -127,7 +127,7 @@ class RenderCountTests(Isolated):
 
     def test_artwork_that_did_not_arrive_still_shows_the_page(self):
         current = self.with_artwork(state='failed')
-        answer = self.engine.build(self.ident, expected_revision=current['revision'], request_id='count-failed')
+        answer = self.engine.build(self.ident, expected_revision=current['revision'], request_id='count-failed', art_mode='illustrated')
         self.assertEqual(answer['state'], 'failed')
         self.assertEqual(answer['preview']['revision'], self.store.read(self.ident)['revision'])
         self.assertEqual(self.launches.calls, ['--dump-dom', '--dump-dom', '--screenshot', '--print-to-pdf'])

@@ -72,6 +72,10 @@ def make(project: dict, direction: dict, *, edit=None) -> dict:
               'logos or identity artwork. Counts indicate illustrative composition, not measured '
               'product or customer evidence. Do not fetch references, search, or use outside sources. '
               'Use only the attached reference images identified below.\n' + canonical(artwork_info).decode())
+    editorial_page = scene.get('art_mode') == 'editorial'
+    if editorial_page:
+        from . import editorial
+        prompt = editorial.prompt(project, info)
     require(len(prompt) <= 60_000, 'Art direction is too large; reduce the requested image scope.')
     image = {'id': 'image_' + digest(info)[:20], 'story_id': story['id'], 'scene_id': scene['id'],
              'basis': basis(project), 'prompt': prompt, 'goal': story['takeaway'],
@@ -84,6 +88,9 @@ def make(project: dict, direction: dict, *, edit=None) -> dict:
     if placement:
         image['placement_region_id'] = placement
         image['id'] = 'image_' + digest(artwork_info)[:20]
+    if editorial_page:
+        image['id'] = 'image_' + digest([info, prompt])[:20]
+        image['exclusions'] = 'No extra text, claims, external content, logos or unsupported graphics.'
     candidate = deepcopy(project)
     candidate.update(image_briefs=[image], attempts=[], checks=[], approval=None)
     validate_project(candidate)

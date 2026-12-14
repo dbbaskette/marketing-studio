@@ -28,6 +28,11 @@ def evaluate(store, project, *, measurement=None, visual=None):
         results[kind]['findings'].append(message)
     story = next((s for s in project['stories'] if s['id'] == project['selected_story']), None)
     visible = '\n'.join(e['text'] for e in scene['elements'] if e['kind'] == 'text')
+    editorial_page = scene.get('art_mode') == 'editorial'
+    if editorial_page:
+        visible = scene['transcript']
+        if not ((visual or {}).get('copy_checked') is True and visual.get('by') == 'user'):
+            flag('visual', 'Confirm the printed copy, sources, contrast and brand against the original in Review page.', incomplete=True)
     covered = set(key for block in (story or {}).get('blocks', []) for key in block['required_ids'])
     required = {item['id'] for item in project['brief']['must_show']}
     if not story or story.get('omissions') or required - covered:
@@ -52,6 +57,8 @@ def evaluate(store, project, *, measurement=None, visual=None):
     supplied_numbers.update(Decimal(str(f['value'])) for f in project['facts'] if evidence.number(f.get('value')))
     supplied_numbers.update(Decimal(m.group()) for f in project['facts'] for key in evidence.CONTEXT
                             for m in evidence.NUMBERS.finditer(f.get(key, '')))
+    if editorial_page and any(Decimal(m.group()) not in supplied_numbers for m in evidence.NUMBERS.finditer(visible)):
+        flag('facts', 'A number in the poster copy is not backed by the saved evidence.')
     for element in scene['elements']:
         if element['kind'] == 'text':
             checked_text = element['text']

@@ -6,7 +6,8 @@ def _reviewed(project, review):
     """A passed review of exactly the current content, by the person or the assistant."""
     from .contracts import basis, digest
     return bool(review and review.get('status') == 'passed' and review.get('basis') == basis(project)
-                and review.get('scene_digest') == digest(project['scene']))
+                and review.get('scene_digest') == digest(project['scene'])
+                and ((project.get('scene') or {}).get('art_mode') != 'editorial' or review.get('copy_checked')))
 
 
 def approved_words(approval, page=lambda revision: revision):

@@ -4,6 +4,10 @@
 
 Decide who will read the page and what they should remember. Start with a headline and a takeaway that make sense together. Give the biggest visual the most important job. Use the rest of the page to answer the next question a reader would ask. The [CDC Clear Communication Index](https://www.cdc.gov/ccindex/widget.html) explains how position, type and graphics help readers find a message.
 
+## Compose the whole poster
+
+For an editorial explainer, choose a metaphor specific to the topic. Connect scenes across a single canvas and set type in open space around them. Let the headline, illustration and concise explanations establish a reading path. Keep decorative marks free of numbers and words. The image provider draws the whole poster in one request after art direction. The separate transcript records the intended copy. Inspect the pixels for omissions, additions and spelling changes.
+
 ## Match the picture to the evidence
 
 - **A sequence** needs visible order. In a portrait, a single short process or timeline can follow a continuous vertical path. Put one action and its detail beside each symbol. Explicit edge labels and branching relationships stay in the diagram layout.
@@ -16,6 +20,6 @@ Decide who will read the page and what they should remember. Start with a headli
 1. Look at the thumbnail. Can you name the subject and follow the reading order?
 2. View the page at the intended size. Check that the focal image explains the relationship, labels remain readable and the most important thing attracts attention first.
 3. Compare every claim with its source. Inspect arrows, counts and proportions for unintended implications. Check qualifications and the source line.
-4. Inspect the generated pixels for stray lettering, logos, clipping and false details. Exact wording, charts, and sources remain separate from raster artwork. Check the accessible text in reading order.
+4. Inspect the generated pixels for stray lettering, logos, clipping and false details. Use editable graphics when exact wording or chart geometry matters. Check the accessible text in reading order.
 
-The application measures type and geometry before requesting an image. A creator can choose local diagrams for the first build. A generated asset remains subject to the same review and approval as the rest of the page.
+The renderer measures native type and geometry. It cannot verify type inside an image. A creator can choose local diagrams for the first build. A generated asset remains subject to the same review and approval as the rest of the page.
