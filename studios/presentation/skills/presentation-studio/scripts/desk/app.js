@@ -741,7 +741,7 @@ function newButton(kind) {
 // The new-deck sheet, over Home or Decks, at a route when one is given. Elsewhere it opens
 // over Home. A draft is kept for the session: Cancel puts the sheet away and keeps it.
 let privateIntake = null;
-async function openNew(route, resume=false, control=null) {
+async function openNew(route, resume=false, control=null, title='') {
   await restoreIntake();
   if(!resume&&intakeStore().saved){if(!await askedBeside(control, (place) => intakeStore().startFresh(control, place)))return;view.draft=null;}
   if (!['home', 'decks'].includes(view.screen)) {
@@ -750,6 +750,7 @@ async function openNew(route, resume=false, control=null) {
     return;
   }
   if (!view.draft) view.draft = newDraft();
+  if (title && !view.draft.title) view.draft.title = title;
   if (route) chooseRoute(route);
   view.sheet = 'new';
   view.opener = 'new';
@@ -782,12 +783,20 @@ function chooseRoute(route) {
 }
 
 // Ways to start a deck, after the decks in hand: the three routes, each opening the form.
-function startCard() {
-  return add(card('Start a deck'),
-    make('p', '', 'From an idea, from a document, or from a deck you already have.'),
-    add(make('div', 'bar'), ...ROUTES.map(([route, title]) => capsule(title, '',
-      (event) => openNew(route, false, event?.currentTarget), 'start ' + route))));
+function deckStart(first) {
+  const go = submitButton(first ? 'New deck' : ROUTES[0][1], first ? 'new' : 'start scratch');
+  if (!first || view.sheet) go.classList.remove('button-filled');
+  return Drafting.studioStart({
+    studio: 'presentation', heading: first ? 'Start your first deck' : 'Start a deck',
+    hint: 'Start with an idea, a document or an existing deck. You approve new slide text before design begins.',
+    prompt: 'What is your presentation about?', placeholder: 'A working title', limit: 120,
+    button: go, begin: (title, control) => openNew(title || !first ? 'scratch' : undefined, false, control, title),
+    more: input => ROUTES.slice(1).map(([route, label]) => capsule(label, '',
+      event => openNew(route, false, event?.currentTarget, input.value.trim()), 'start ' + route)),
+  });
 }
+
+function startCard() { return deckStart(false); }
 
 // The contact sheet of a deck, small: one picture of all its slides.
 function sheetThumb(brief) {
@@ -845,17 +854,7 @@ function rows(title, found, kind, className) {
       'row ' + brief.path, [brief, kind], () => deckRow(brief, kind)]))];
 }
 
-function invitation() {
-  return add(make('section', 'card shine invite'),
-    make('h2', 'invite-title', 'Start your first deck'),
-    make('p', '', 'Start from an idea, from a document, or from a deck you already have. '
-      + 'Where new slide text is drafted, you approve it before anything is designed; then '
-      + 'the deck is built and opens on the desk when it is ready. The start lists what '
-      + 'happens, from your choices, before you begin.'),
-    add(make('div', 'bar'), newButton(view.sheet ? '' : 'filled')),
-    make('p', 'quiet', 'Starting takes three short steps, and this page tells you when it '
-      + 'needs you.'));
-}
+function invitation() { return deckStart(true); }
 
 function every() {
   const found = view.decks || {};
@@ -874,7 +873,7 @@ function drawHome(fresh) {
   // What needs the person, then work in hand, then ways to start, then setup, then what is
   // finished.
   const parts = [['greeting', [said], () => make('p', 'large-title', said)],
-    ['head', [], () => pageHead(HOME_LEDE)]];
+    ['head', [Boolean(every().length)], () => pageHead(every().length ? HOME_LEDE : '')]];
   if(privateIntake?.saved)parts.push(['intake',[privateIntake.revision],()=>intakeStore().resumeCard({resume:()=>openNew(undefined,true),fresh:(event)=>openNew(undefined,false,event?.currentTarget),discarded:()=>{view.draft=null;drawHome(true);}})]);
   if (!every().length) {
     parts.push(['invite', [Boolean(view.sheet)], invitation],

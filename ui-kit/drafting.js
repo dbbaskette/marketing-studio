@@ -53,6 +53,18 @@ const Drafting = (() => {
       path(group, 'M196 143L221 105L236 116L268 69L291 144Z', ink);
       path(group, 'M268 71V27L303 36L268 49Z', gold, gold, 4);
       path(group, 'M224 141L242 121L256 124L270 101', 'none', paper, 4);
+    } else if (studio === 'presentation') {
+      path(group, 'M49 68H289V197H49Z', ink, ink, 5);
+      path(group, 'M62 50H303V181H62Z', gold, ink, 4);
+      path(group, 'M75 33H316V165H75Z', paper, ink, 4);
+      line(group, 98, 65, 83, 10, ink);
+      line(group, 98, 85, 60, 5, ink);
+      for (const [x,y] of [[102,123],[127,112],[152,100]]) {
+        path(group, 'M'+x+' '+y+'V141', 'none', ink, 13);
+      }
+      dot(group, 250, 101, 43, ink);
+      path(group, 'M256 95V46A49 49 0 0 1 305 95Z', gold, paper, 4);
+      path(group, 'M250 101L276 138', 'none', paper, 4);
     }
     for (const [x,y] of [[33,58],[326,169]]) {
       path(svg,'M'+x+' '+y+'v18m-9 -9h18','none',ink,4);
@@ -73,7 +85,7 @@ const Drafting = (() => {
       event.preventDefault();
       if (!go.disabled) begin(input.value.trim(),go);
     });
-    add(form, add(make('div','field'), label, input), add(make('div','bar'),go,...more));
+    add(form, add(make('div','field'), label, input), add(make('div','bar'),go,...(typeof more === 'function' ? more(input) : more)));
     if (after) form.append(add(make('details'), make('summary','','What happens next'), make('p','quiet',after)));
     const intro = make('section','card studio-start');
     return add(intro, make('h2','card-title',heading), make('p','studio-start-hint',hint), form, sample(studio));

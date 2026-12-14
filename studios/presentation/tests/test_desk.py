@@ -666,10 +666,7 @@ class ScreenTests(ScriptedPage, PageCase):
     def test_home_says_new_slide_text_is_approved_before_anything_is_designed(self):
         result = self.run_page(self.answers(), [{'snapshot': 'home'}])
         text = result['snapshots']['home']['text']
-        self.assertIn('Where new slide text is drafted, you approve it before anything is '
-                      'designed; then the deck is built and opens on the desk when it is '
-                      'ready. The start lists what happens, from your choices, before you '
-                      'begin.', text)
+        self.assertIn('You approve new slide text before design begins.', text)
         for old in ('stops each time it needs your decision',
                     'It stops only if you chose to pick its look.',
                     'stops where its review level says',

@@ -5,6 +5,7 @@ const { once } = require('node:events');
 const assert = require('node:assert/strict');
 
 const fixtures = {
+  presentation: ['studios/presentation/tests/ui/intake_fixture.py'],
   training: ['studios/training/tests/ui/training_plan_fixture.py', '--new'],
 };
 
@@ -32,6 +33,9 @@ async function check(browser, studio, width, height, colorScheme) {
     await input.fill(text);
     if (width === 320) await input.press('Enter');
     else await page.locator('.studio-start button[type=submit]').click();
+    if (studio === 'presentation') {
+      await page.getByRole('button', {name: 'Next', exact: true}).click();
+    }
     const title = page.locator('#new-title');
     await title.waitFor();
     assert.equal(await title.inputValue(), text);
