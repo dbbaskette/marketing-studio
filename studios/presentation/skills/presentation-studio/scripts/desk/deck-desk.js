@@ -186,10 +186,16 @@
     const told = () => { drafted.textContent = 'Drafted by ' + h.words.AGENT_NAMES[draft.agent]
       + h.draftModelWords(draft) + '.'; };
     told();
-    const nextStep = make('p', 'quiet');
+    const nextStep = make('p', 'intake-outcome');
     const plan = make('details','new-plan'); plan.dataset.key = 'new-roadmap';
     const retell = () => {
-      nextStep.textContent = 'Next: ' + (roadmap(draft)?.steps[0]?.[0] || 'Choose what you start from.');
+      const story = draft.route && draft.route !== 'existing' && draft.research
+        && !(draft.route === 'document' && draft.readAs === 'spec');
+      nextStep.textContent = story && draft.route === 'document' && !draft.readAs
+        ? 'Scripts go straight to slide text. For notes, approve the story before research.'
+        : story ? 'Approve the story, then review the slide text before design.'
+          : outlined(draft) ? 'You approve the slide text before design starts.'
+          : 'Changes are made on a copy. Your original stays intact.';
       plan.replaceChildren(make('summary','','What happens after Start'),...roadmapParts(draft));
     };
     retell();
@@ -198,12 +204,10 @@
     const steps = [h.createStep(1,'What you start from',kindCards(draft),
       ...(draft.route ? sourceStep(draft) : [])),
       h.createStep(2,'Audience and goal',...goalStep(draft)),
-      h.createStep(3,'Review research and settings',...settingsStep(draft,told,retell),
-        nextStep,
+      h.createStep(3,'Review research and settings',nextStep,...settingsStep(draft,told,retell),
         plan,h.add(make('p','quiet'),drafted,' ',h.limitsSays(h.view.setup?.limits || {}) || 'No limits are set.'))];
     const validate = (index,final = false) => {
       if (!draft.route) {h.say(h.byId('new-problem'),'Choose what you start from first.');h.focusKey('kind scratch');return false;}
-      if(index === 0 && !final)return true;
       if(index === 2 && !final)return true;
       const name = index === 0 ? (draft.route === 'existing' ? 'Your deck and what changes' : 'Your document') : 'What it is about';
       const missing = index === 0 && draft.route === 'scratch' ? []
@@ -220,6 +224,7 @@
         + ' · ' + (draft.look === 'pick' ? 'pick the look' : 'brand’s look');
     };
     h.intakeStore().pages(form,{draft,steps,names:['Source','Audience','Review'],validate,summaries,
+      preview:{studio:'presentation',label:'Presentation',placeholder:'Your new deck'},
       start:go => h.startDeck(go,{ready,form:formFor}),close:h.closeSheet,
       discarded:() => {h.view.draft = null;}});
     return [h.add(make('div', 'sheet-heading'), h.sheetTitle('New deck')), h.copiedNote(draft),
@@ -227,11 +232,11 @@
   }
 
   function kindCards(draft) {
-    const node = make('div', 'pick-cards');
+    const node = make('div', 'pick-cards deck-routes');
     node.setAttribute('role', 'group');
     node.setAttribute('aria-label', 'What you start from');
     for (const [route, title, says] of KINDS_OF_DECK) {
-      h.add(node, h.pickCard(title, says, draft.route === route, () => {
+      h.add(node, h.pickCard(title, draft.route ? null : says, draft.route === route, () => {
         h.chooseRoute(route);
         h.paintNew(false);
         h.readAgents();
@@ -250,7 +255,7 @@
           + 'research and the outline.' })];
     }
     if (draft.route === 'document') {
-      return [make('p', '', 'The document: a script, notes, a write-up or a transcript.'),
+      return [make('p', '', 'Add a script, notes or a transcript. It is read first, to tell a finished script from material to build from.'),
         ...h.sourceFields(draft), readingField(draft)];
     }
     return [make('p', '', 'Your deck: the original is never changed. What you get is always '
@@ -264,7 +269,7 @@
     node.setAttribute('role', 'group');
     node.setAttribute('aria-label', 'How much changes');
     for (const [level, title, says] of h.words.LEVELS) {
-      h.add(node, h.pickCard(title, says, draft.level === level, () => {
+      h.add(node, h.pickCard(title, draft.route ? null : says, draft.level === level, () => {
         draft.level = level;
         h.paintNew(false);
       }, 'level ' + level));
@@ -365,12 +370,10 @@
   function goalStep(draft) {
     const words = h.words;
     return [
-      h.field('new-title', 'A short title', draft, 'title', { limit: 120,
-        hint: 'What it is called in every list, for example “Rolling restarts”.' }),
-      h.field('new-audience', 'Who is it for?', draft, 'audience', { long: true, limit: 2000,
-        hint: 'Their role, and what they already know.' }),
+      h.field('new-title', 'A short title', draft, 'title', { limit: 120 }),
+      h.field('new-audience', 'Who is it for?', draft, 'audience', { long: true, limit: 2000, rows: 2 }),
       h.field('new-goal', 'What should they take away?', draft, 'goal', { long: true,
-        limit: 2000, hint: 'A sentence or two is enough.' }),
+        limit: 2000, rows: 2 }),
       h.field('new-minutes', 'About how long, in minutes (optional)', draft, 'minutes',
         { short: true, mode: 'numeric' }),
       h.choice('Is this deck for a talk or a handout?', words.DELIVERIES.map((one) => one[1]),
@@ -436,7 +439,6 @@
         + ' A deck that reaches a limit stops and asks you. The limits are changed in '
         + 'Settings.'));
     const asked = researched && draft.research;
-    const text = outlined(draft);
     return [
       researched ? h.add(make('div', 'field'), research, make('p', 'quiet field-hint',
         (draft.route === 'document' ? 'Only where your document turns out to be material to '
@@ -450,8 +452,7 @@
         Math.max(0, LOOKS.findIndex((one) => one[0] === draft.look)), (index) => {
           draft.look = LOOKS[index][0];
           retell();
-        }, 'new-look', (text ? 'Once the slide text is approved, the' : 'The') + ' brand '
-          + 'draws a slide in each of its looks. Pick one then, or leave it to the brand.')
+        }, 'new-look', 'Choosing samples adds a review before the rest of the deck is drawn.')
         : null,
       // With no brand skill to choose from, what to do about it is said in the open.
       branded ? null : h.brandFields(draft, 'new'),

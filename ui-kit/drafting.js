@@ -20,6 +20,126 @@ const Drafting = (() => {
   function make(tag, cls, text) { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (cls) node.className = cls; return node; }
   function add(parent, ...children) { parent.append(...children.filter(child => child !== null && child !== undefined)); return parent; }
 
+  // A decorative preview of the output. No project content, image requests or layout shifts.
+  function sample(studio) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 360 230');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const ink = 'var(--studio-color)', paper = 'var(--paper)', gold = 'var(--yours-fill)';
+    function shape(parent, tag, attrs) {
+      const el = document.createElementNS(ns, tag);
+      for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
+      parent.append(el);
+      return el;
+    }
+    const path = (parent, d, fill, stroke = 'none', width = 0) =>
+      shape(parent, 'path', {d, fill, stroke, 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'});
+    const dot = (parent, cx, cy, r, fill) => shape(parent, 'circle', {cx, cy, r, fill});
+    const line = (parent, x, y, length, width, color) => path(parent, 'M'+x+' '+y+'h'+length, 'none', color, width);
+    if (studio === 'training') {
+      // A small field-guide print. The open edges let it sit on either the page or the cover.
+      svg.setAttribute('viewBox', '0 0 400 200');
+      svg.setAttribute('class', 'training-landscape');
+      const ridge = 'var(--training-vivid)', forest = 'var(--ink)', snow = 'var(--paper)';
+      const mist = 'var(--training-wash)';
+      dot(svg, 244, 79, 56, gold);
+      for (const [x,y,w] of [[137,45,60],[154,38,17],[296,66,65],[322,59,18],[56,79,30]]) {
+        line(svg,x,y,w,3,ink);
+      }
+      for (const [x,y] of [[72,44],[92,34],[111,49]]) {
+        path(svg,'M'+x+' '+y+'q6 -1 9 4q3 -5 10 -5','none',forest,2);
+      }
+      path(svg,'M15 143L76 89L114 113L172 61L212 105L255 87L278 101L319 76L386 145Z',mist);
+      path(svg,'M42 144L104 83L115 89L160 27L205 91L221 77L242 96L281 52L348 140Z',ridge);
+      path(svg,'M160 27L137 59L148 54L156 62L161 50L182 70Z M281 52L263 72L275 67L284 78L284 66L301 79Z',snow);
+      path(svg,'M160 27L205 91L221 77L201 130L180 92L166 98L183 74Z M281 52L346 135L289 124L300 105L280 91L295 88Z',forest);
+      path(svg,'M50 137Q119 81 181 116Q243 142 312 98L369 150L280 171L127 168Z',ink);
+      path(svg,'M23 152Q76 113 142 121T261 122Q307 103 366 148Q328 175 207 177T23 152',mist);
+      path(svg,'M106 183Q96 161 184 151C272 141 256 134 213 130Q164 124 187 114L206 108Q175 121 226 124C305 132 276 149 207 158Q147 166 163 189Z',gold);
+      for (const [x,y,h] of [[34,149,23],[49,153,37],[64,157,68],[84,159,45],[100,153,28],
+          [306,157,31],[322,161,54],[340,159,71],[359,155,40],[374,150,26]]) {
+        const tree=shape(svg,'g',{transform:'translate('+x+' '+y+') scale('+(h/60)+')'});
+        path(tree,'M0 -60L-10 -33H-6L-15 -17H-9L-18 -4H18L9 -17H15L6 -33H10Z M-2 -6H2V2H-2Z',forest);
+      }
+      path(svg,'M12 147Q56 139 112 162L92 171Q49 167 12 147 M255 175Q334 134 388 148Q353 168 255 175',forest);
+      path(svg,'M160 28V5','none',forest,2.5);
+      path(svg,'M161 5L187 11L161 18Z',gold);
+      // Walker and walking pole, on the near bend.
+      dot(svg,214,135,4,forest);
+      path(svg,'M216 141L212 149L207 157M212 149L218 154M215 142L222 145','none',forest,3.6);
+      path(svg,'M223 141L221 155','none',forest,1.7);
+      path(svg,'M211 140L208 146','none',ridge,5);
+      return svg;
+    }
+    dot(svg, 180, 112, 104, 'var(--studio-wash)');
+    path(svg, 'M24 173C-36 121 169 113 164 62C158 4 351 26 328 103S211 174 244 210', 'none', gold, 9);
+    const group = shape(svg, 'g', {transform:'rotate(-7 180 115)'});
+    if (studio === 'presentation') {
+      path(group, 'M49 68H289V197H49Z', ink, ink, 5);
+      path(group, 'M62 50H303V181H62Z', gold, ink, 4);
+      path(group, 'M75 33H316V165H75Z', paper, ink, 4);
+      line(group, 98, 65, 83, 10, ink);
+      line(group, 98, 85, 60, 5, ink);
+      for (const [x,y] of [[102,123],[127,112],[152,100]]) {
+        path(group, 'M'+x+' '+y+'V141', 'none', ink, 13);
+      }
+      dot(group, 250, 101, 43, ink);
+      path(group, 'M256 95V46A49 49 0 0 1 305 95Z', gold, paper, 4);
+      path(group, 'M250 101L276 138', 'none', paper, 4);
+    } else if (studio === 'blog') {
+      path(group, 'M85 30H242V209H85Z', ink);
+      path(group, 'M94 17H250V199H94Z', paper, ink, 4);
+      line(group, 116, 47, 108, 10, ink);
+      for (const y of [72,91,110,129]) line(group, 117, y, y===129 ? 56 : 96, 5, ink);
+      path(group, 'M120 166Q135 142 140 162T161 164T194 168', 'none', ink, 4);
+      path(group, 'M189 161L198 123L291 46Q303 42 315 69L219 148Z', gold, ink, 4);
+      path(group, 'M190 161L198 123L219 148ZM275 60L291 46Q303 42 315 69L299 82Z', ink);
+      path(group, 'M224 126L283 77', 'none', ink, 3);
+    }
+    for (const [x,y] of [[33,58],[326,169]]) {
+      path(svg,'M'+x+' '+y+'v18m-9 -9h18','none',ink,4);
+    }
+    return svg;
+  }
+
+  // A live cover mockup on larger screens. Only the person's own words go on it.
+  function cover(studio, label, placeholder) {
+    const title = make('p','proof-title'), audience = make('p','proof-audience');
+    const node = add(make('div','studio-proof'),make('p','proof-label', label),sample(studio),title,audience);
+    node.setAttribute('aria-hidden','true');
+    return {node, update(name, reader) {
+      title.textContent = name.trim() || placeholder;
+      audience.textContent = reader.trim();
+    }};
+  }
+
+  function optionGroup(label, children, open=false) {
+    const group = add(make('details','studio-option'),make('summary','',label),...children);
+    group.open = open;
+    return group;
+  }
+
+  // The existing intake still owns draft recovery, validation and every provider action.
+  function studioStart({studio, heading, prompt, hint, placeholder, limit, button: go, begin, more = [], after}) {
+    const id = studio+'-start-title';
+    const input = make('input','input');
+    input.disabled = go.disabled; input.type = 'text'; input.id = id; input.maxLength = limit; input.placeholder = placeholder;
+    const label = make('label','field-label',prompt);
+    label.htmlFor = id;
+    const form = make('form','studio-start-form');
+    go.type = 'submit';
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (!go.disabled) return begin(input.value.trim(),go);
+    });
+    add(form, add(make('div','field'), label, input), add(make('div','bar'),go,...(typeof more === 'function' ? more(input) : more)));
+    if (after) form.append(add(make('details'), make('summary','','What happens next'), make('p','quiet',after)));
+    const intro = make('section','card studio-start');
+    return add(intro, make('h2','card-title',heading), make('p','studio-start-hint',hint), form, sample(studio));
+  }
+
   // A page in a background tab asks nothing. `shown()` resolves at once while the page is
   // shown, else as soon as it is shown again, so a polling loop that awaits it before each
   // request pauses while hidden and resumes promptly, without a second timer.
@@ -196,7 +316,7 @@ const Drafting = (() => {
     }
     status() {
       for (const node of document.querySelectorAll('[data-intake-status]')) {
-        node.textContent = this.problem || (this.pending || this.writing ? 'Saving intake…' : 'Intake saved on this computer. No work has started.');
+        node.textContent = this.problem || (this.pending || this.writing ? 'Saving draft…' : 'Saved here · Nothing started yet');
         node.className = this.problem ? 'problem' : 'quiet field-hint';
       }
     }
@@ -303,7 +423,7 @@ const Drafting = (() => {
       });
     }
     // `validate` only marks local fields; only `start` can create a project or launch work.
-    pages(form, {draft, steps, names, validate, start, close, discarded, final = 'Start', summaries = null}) {
+    pages(form, {draft, steps, names, validate, start, close, discarded, final = 'Start', summaries = null, preview = null}) {
       const progress = make('ol','intake-progress'); progress.setAttribute('aria-label','Creation progress');
       if (summaries) progress.classList.add('intake-guided');
       const complete = new Set();
@@ -314,6 +434,14 @@ const Drafting = (() => {
       const keep = make('button','button button-quiet','Save and close'); keep.type = 'button'; keep.dataset.key = 'cancel';
       const discard = make('button','button button-quiet','Discard draft'); discard.type = 'button'; discard.dataset.key = 'intake-discard';
       const current = () => Math.min(steps.length - 1,Math.max(0,Number(draft.step) || 0));
+      if (preview) {
+        const proof = cover(preview.studio, preview.label, preview.placeholder);
+        const update = () => proof.update(draft.title, draft.audience);
+        form.classList.add('illustrated-intake');
+        form.addEventListener('input',update);
+        form.append(proof.node);
+        update();
+      }
       const show = (index, focus = true) => {
         draft.step = index;
         steps.forEach((node,i) => {node.hidden = i !== index; node.dataset.intakeStep = String(i);});
@@ -329,6 +457,7 @@ const Drafting = (() => {
           n.textContent = (i + 1) + '. ' + name; return n;
         })));
         back.hidden = index === 0; go.textContent = index === steps.length - 1 ? final : 'Next';
+        if (preview) steps[index].append(discard);
         body.scrollTop = 0;
         if (focus) {const heading = steps[index].querySelector('h3'); if(heading){heading.tabIndex=-1;heading.focus();}}
         this.keep(draft);
@@ -360,7 +489,11 @@ const Drafting = (() => {
         }
         if(!draft.starting)this.queue(draft);
       });
-      form.append(progress,body,status,add(make('div','bar create-foot'),back,go,keep,discard));
+      if (preview) {
+        // Discard stays away from the primary action. A single scroll owner keeps
+        // the source controls and their validation messages reachable at large zoom.
+        form.append(progress,body,status,add(make('div','bar create-foot'),keep,back,go));
+      } else form.append(progress,body,status,add(make('div','bar create-foot'),back,go,keep,discard));
       // A press that changes the form without an input or change event is saved at once.
       // Back saves through show(), and opening a summary changes nothing that is kept.
       for(const control of form.querySelectorAll('button'))control.addEventListener('click',() => {
@@ -496,8 +629,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
   function slideContent({slides, label, note = '', onNote = () => {}, onDecision, edits = null,
     onEdit = null, toolbar = false, persistence = null, separateDesign = false}) {
     const box = add(make('section', 'paper slide-text-review'),
-      make('h2', 'doc-title', label || 'Review slide text'),
-      make('p', 'quiet', separateDesign ? 'Approve the words and speaker notes. Design is a separate choice.' : 'Check the message, slide order, copy and speaker notes. Design and rendering start only after you approve this text.'));
+      make('h2', 'doc-title', label || 'Review slide text'));
+    if (separateDesign) box.append(make('p','quiet','Approve the words and speaker notes. Design is a separate choice.'));
     const editing = typeof onEdit === 'function';
     const given = JSON.stringify(slides || []);
     const work = editing ? JSON.parse(Array.isArray(edits) ? JSON.stringify(edits) : given) : null;
@@ -506,7 +639,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     const earlier=make('div','paper callout');earlier.hidden=true;
     let selected=0, notesOpen=false;
     const remember=()=>{if(persistence){Object.assign(persistence.state,{basis:persistence.basis,edits:edited()?work:null,note:text.value,selected,notes_open:notesOpen});persistence.queueReview();}};
-    if (editing) box.append(make('p', 'quiet', 'Correct a word here and approve: your edits go with your decision, and no assistant redrafts them.'));
+    if (editing) box.append(make('p', 'quiet', 'Edit the words directly or ask for changes.'));
     const items = make('ol', 'slide-text-list');
     // A box of one slide's words, named for its slide. Its words go into the edited slides.
     let boxes = 0;
@@ -527,7 +660,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     const before=make('button','button','Previous slide'),next=make('button','button','Next slide');before.type=next.type='button';
     before.dataset.key='slide-text-previous';next.dataset.key='slide-text-next';
     const position=make('p','quiet');position.setAttribute('role','status');
-    const navigation=add(make('div','bar'),picker,before,next);
+    const navigation=add(make('div','bar slide-navigation'),picker,before,next);
     function selectSlide(index,focus=false){
       selected=Math.max(0,Math.min(index,all().length-1));drawSlide();remember();
       if(focus){const heading=items.querySelector('h3');heading?.focus({preventScroll:true});}
@@ -538,7 +671,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       const list=all();picker.replaceChildren();
       list.forEach((slide,index)=>{const option=make('option','',(index+1)+'. '+(slide.title||'Untitled slide'));option.value=String(index);picker.append(option);});
       picker.value=String(selected);before.disabled=selected<=0;next.disabled=selected>=list.length-1;
-      position.textContent='Slide '+(selected+1)+' of '+list.length+'. Approval covers all '+list.length+' slides. Viewing a slide does not approve it.';
+      position.textContent='Slide '+(selected+1)+' of '+list.length+(list.length>1?' · Approval covers all slides.':'');
       items.replaceChildren();boxes=0;
       const slide=list[selected];if(!slide)return;
       const index=selected;
@@ -1295,6 +1428,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     return k;
   }
 
-  return { DIFF_LIMIT, SAVE_WAIT, POLL, DIFF_WAIT, SELECTION, make, add, hidden, shown, redraw, confirmInPlace, words, diffWords, age, kit, slideContent, ReviewDraft, Intake, trapSheet, cultTabs, cultExpandable };
+  return { DIFF_LIMIT, SAVE_WAIT, POLL, DIFF_WAIT, SELECTION, make, add, studioStart, cover, sample, optionGroup, hidden, shown, redraw, confirmInPlace, words, diffWords, age, kit, slideContent, ReviewDraft, Intake, trapSheet, cultTabs, cultExpandable };
 })();
 if (typeof module === 'object' && module.exports) module.exports = Drafting;

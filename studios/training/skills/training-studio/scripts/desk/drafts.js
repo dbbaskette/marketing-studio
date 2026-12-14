@@ -738,8 +738,7 @@ async function stopDeskChange(material, job, control) {
 
 function timeField(draft) {
   return field('new-time', 'How long it should take (optional)', draft, 'time',
-    { hint: 'The learner’s time, including examples and practice: “30 minutes” or “a '
-      + 'half-day workshop”.' });
+    { hint: 'Include time for practice, e.g. 30 minutes.' });
 }
 
 // The documents, added here before Start and listed with Remove. The page holds the files
@@ -791,7 +790,10 @@ function startSourcesSay(draft) {
   const held = list(draft.sourceEditor && draft.sourceEditor.value && draft.sourceEditor.value.sources);
   const ready = held.filter((source) => source.status === 'ready').length + startPicks(draft).length;
   const unread = held.filter((source) => source.status === 'needs-attention').length;
-  return count(ready, 'source', 'sources') + (unread ? ' · ' + unread + ' not read' : '');
+  const policy = draft.sourceEditor ? draft.sourceEditor.choice(startPicks(draft).length > 0) : researchChoice(draft);
+  const search = policy.web ? 'Web search' : list(policy.sites).length ? 'Approved sites' : '';
+  return [search, ready ? count(ready, 'source', 'sources') : '', unread ? unread + ' not read' : '']
+    .filter(Boolean).join(' · ') || 'Choose sources';
 }
 
 // Where research looks, in one line, said again whenever a document or a choice changes.
@@ -817,7 +819,10 @@ function sourcesStep(draft, brand, looks) {
     // Training Studio offers Keep in library for each file the editor captures.
     draft.sourceEditor = new StudioResearch.Editor({request: sent => send('research-sources', sent),
       resume: draft.sourceDraft, entry: draft.sourceEntry, keepChoice: true,
-      primarySummary: 'These sources support your learning goal. Use Upload an outline on Goal to set the lesson order.',
+      compactSources: true,
+      policyHint: state => state.external
+        ? 'Search starts after you approve the outline. You can also add your own material.'
+        : 'Add your material below or allow web search. You approve the outline before research.',
       // Add from library: documents kept on this computer, pinned when the training starts.
       library: (editor) => pickStartLibrary(draft, editor),
       libraryFull: () => startPicks(draft).length >= START_PICKS,
@@ -827,14 +832,16 @@ function sourcesStep(draft, brand, looks) {
         // The step's own count follows the editor, which changes without a form event.
         const said = draft.sourceEditor && draft.sourceEditor.node.closest('form')?.querySelectorAll('.intake-step-summary')[1];
         if (said) said.textContent = startSourcesSay(draft);
+        if (view.draft === draft && draft.step === 1 && !researchProblem(draft)
+            && !questionsProblem(draft.researchQuestions) && byId('new-problem')) say(byId('new-problem'), '');
         if(view.sheet === 'new' && view.draft === draft && !draft.starting)intakeStore().keep(draft); }});
   }
   return [draft.sourceEditor ? draft.sourceEditor.node : documentsPart(draft, retell, true),
-    ...(draft.sourceEditor ? [] : [researchFields(draft, retell, ['documents'])]), looks,
+    ...(draft.sourceEditor ? [] : [researchFields(draft, retell, ['documents']), looks]),
     questionsField(draft),
     add(make('div', 'field'),
       trainingTick('Decide flagged research myself', draft.flagsReview,
-        (on) => { draft.flagsReview = on; }, 'flags-review'),
+        (on) => { draft.flagsReview = on; retell(); }, 'flags-review'),
       make('p', 'quiet field-hint', 'Review uncertain passages before writing. Clear this to let the assistant decide and record its reasons.')),
     brand, copiesOption(draft),
     trainingOptions('Assistant and limits', 'training-assistant',
@@ -907,12 +914,12 @@ function startPickList(draft) {
 }
 
 // The ways a training can start, as the form names them, each with what it makes.
-const START_KINDS = [
-  ['A full training', 'Review the outline first. Choose materials in step 3.'],
-  ['Practice only, from my documents', 'Practice scenarios laid out for Yoodli, with the '
-    + 'reference brief they are built on, made only from the documents you add in step 2. '
-    + 'No learner guide, no slide deck and no web search. You can change any of this in '
-    + 'steps 2 and 3.']];
+function reviewLabel(draft) {
+  const count = draft.materials.length + Number(Boolean(DECKS[draft.deck][0])) + Number(draft.yoodli);
+  if (!count) return 'Choose materials';
+  if (count === 1 && draft.materials.includes('document')) return 'Learner guide';
+  return count + (count === 1 ? ' format' : ' formats');
+}
 
 // Set a draft up for one way of starting. Practice only: a brief, scenarios and Yoodli
 // layouts, no deck, and research that reads the person's documents and nothing else.
@@ -1097,7 +1104,7 @@ function outlineOnly(draft) {
       '## 3. Try a different case', 'Change one condition. What would count as success?'
     ].join('\n');
   });
-  return add(box, make('summary', '', 'Plan an outline without sources'),
+  return add(box, make('summary', '', 'Download an outline worksheet'),
     make('p', 'quiet', 'Edit and download this worksheet locally. Add sources or allow search when you want a checked guide.'),
     text, capsule('Download outline', 'quiet', () => exportTrainingText('outline.md', text.value), 'worksheet-download'));
 }
@@ -1110,7 +1117,7 @@ function deskStart() {
   status.id = 'new-status';
   status.setAttribute('role', 'status');
   status.hidden = true;
-  const form = make('form', 'create-flow');
+  const form = make('form', 'create-flow training-intake');
   form.noValidate = true;
   const [title, topic, audience, purpose] = topicStep(draft);
   // With the shared source editor, a long outline can be uploaded in place of typing it.
@@ -1121,32 +1128,30 @@ function deskStart() {
   }
   const brand = brandOption(draft);
   const looks = make('p', 'quiet research-line');
+  const scope = make('p','training-scope');
+  const summary = add(make('div','intake-outcome training-next'),
+    make('strong','','First, an editable outline'),
+    make('p','','One quick scan. You approve the outline before research or writing begins.'), scope);
   // A deck chosen or put away shows or hides its brand, a step on; a document or a source
   // changed says again where research looks.
   draft.retell = () => {
     if (brand) brand.hidden = DECKS[draft.deck][0] === null;
     researchLine(draft, looks);
+    scope.textContent = startSourcesSay(draft) + (draft.flagsReview ? ' · You review flags' : ' · Assistant reviews flags');
   };
   const sources = sourcesStep(draft,brand,looks), advanced = sources.splice(-3);
-  const summary = make('p','quiet');
-  const retell = draft.retell;
-  draft.retell = () => {
-    retell();
-    summary.textContent = 'Next: one Quick scan, then your outline approval before detailed research and writing. Outputs: '
-      + [...draft.materials.map(id => MATERIALS.find(one => one[0] === id)?.[1] || id),
-        ...(DECKS[draft.deck][0] ? ['Slide deck'] : [])].join(', ') + '.';
-  };
-  draft.retell();
   form.append(problem,status);
-  // What to make: the whole training, or only practice for Yoodli from the person's own
-  // documents. Practice only is a starting point, not a lock: every choice it sets can
-  // still be changed in the steps that follow.
-  const kinds = choice('What to make', START_KINDS.map((kind) => kind[0]), draft.practiceOnly ? 1 : 0,
-    (index) => { startKind(draft, index === 1); drawSheet(); focusKey('start-kind ' + index); },
-    'start-kind', START_KINDS[draft.practiceOnly ? 1 : 0][1]);
-  const steps = [createStep(1,'Goal and audience',kinds,title,topic,audience,timeField(draft),purpose),
-    createStep(2,'Sources and questions',outlineOnly(draft),...sources),
-    createStep(3,'Outputs and review',summary,...shapeStep(draft),trainingOptions('Advanced settings','training-advanced',...advanced))];
+  const kinds = choice('Starting point', ['Guide first', 'Yoodli practice'], draft.practiceOnly ? 1 : 0,
+    index => {
+      if (Boolean(draft.practiceOnly) !== Boolean(index)) {
+        startKind(draft, index === 1);
+        drawSheet();
+        focusKey('start-kind ' + index);
+      }
+    }, 'start-kind', draft.practiceOnly ? 'Uses your documents to prepare scenarios and a reference brief. Web search starts off.' : '');
+  const steps = [createStep(1,'Goal and audience',title,topic,audience,kinds,timeField(draft),purpose),
+    createStep(2,'Sources and questions',...sources,outlineOnly(draft)),
+    createStep(3,'Review your plan',summary,...shapeStep(draft),trainingOptions('Advanced settings','training-advanced',...advanced))];
   const validate = (index,final = false) => {
     if(index === 0){
       const missing = [['new-title',draft.title,'Give it a title first.'],['new-topic',startOutline(draft) ? draft.topic || 'outline' : draft.topic,'Say what it should teach, or upload your outline, first.'],['new-audience',draft.audience,'Say who it is for first.']]
@@ -1158,8 +1163,10 @@ function deskStart() {
       const why = researchProblem(draft) || questionsProblem(draft.researchQuestions);
       say(problem,why);
       if(why){
-        const target = draft.sourceEditor?.node || problem;
-        target.tabIndex = -1;
+        const target = researchProblem(draft)
+          ? draft.sourceEditor?.node.querySelector('[data-key="research-external"]') || problem
+          : byId('research-questions') || problem;
+        if (target === problem) target.tabIndex = -1;
         target.focus();
         return false;
       }
@@ -1168,12 +1175,11 @@ function deskStart() {
     return startReady(draft);
   };
   intakeStore().pages(form,{draft,steps,names:['Goal','Sources','Review'],validate,start:startTraining,
+    final:'Create outline', preview:{studio:'training',label:'Training',placeholder:'Your new training'},
     summaries:index => {
       if (index === 0) return draft.title.trim() || 'Title and audience';
       if (index === 1) return startSourcesSay(draft);
-      const outputs = draft.materials.length + (DECKS[draft.deck][0] ? 1 : 0);
-      return (draft.levels.length ? draft.levels.join(', ') : 'No levels') + ' · ' + outputs
-        + (outputs === 1 ? ' output' : ' outputs');
+      return reviewLabel(draft);
     },
     close:closeSheet,discarded:() => {view.draft = null;}});
   return [add(make('div', 'sheet-heading'), sheetTitle('New training')), copiedNote(draft),
@@ -1467,7 +1473,7 @@ function settingsReady(changing) {
   if (scenarioProblem) {
     say(byId('change-problem'), scenarioProblem);
     revealChangedSetting('change-scenario-options');
-    byId('change-scenario-options')?.querySelector('textarea')?.focus();
+    focusScenarioProblem('change');
     return false;
   }
   const missing = [['change-topic', draft.topic, 'Say what it should teach first.'],
@@ -1795,6 +1801,7 @@ async function startOnDesk(pressed) {
   const body = deskBody(draft);
   draft.starting = true;
   pressed.disabled = true;
+  pressed.textContent = 'Creating…';
   const form = byId('sheet').querySelector('form');
   if (form) form.inert = true;
   let started;
@@ -1824,8 +1831,8 @@ async function startOnDesk(pressed) {
     refresh();
     return;
   }
-  toast(added ? 'Started. It is working on its own now.'
-    : 'Started. It waits for your documents.');
+  if (!added) toast('Started. It waits for your documents.');
+  else if (!draft.sourceEditor) toast('Started. It is working on its own now.');
   show('run', { path: started.path }, true);
   refresh();
 }
@@ -3971,7 +3978,7 @@ function outlinePlanReview(plan, held) {
     held.outlineEdit=JSON.parse(JSON.stringify(plan.outline));held.outlineRaw={};
   }
   const value=held.outlineEdit;
-  const saved=make('p','quiet',held.outlineDirty?'Unsaved outline edits. Save outline or approve this version.':'Outline saved. No detailed research has started.');saved.setAttribute('role','status');
+  const saved=make('p','quiet',held.outlineDirty?'Unsaved outline edits. Save outline or approve this version.':'Outline saved.');saved.setAttribute('role','status');
   const box=add(make('section','paper slide-text-review'),
     make('h2','doc-title','Review the training outline'));
   const status=plan.inputs_changed ? 'The inputs changed since this scan. Revise this starting outline for the current goal and source choices; no extra scan ran automatically.' : plan.scan.fallback ? 'The quick scan ended before a complete outline was accepted. This starting outline is incomplete and ready for your edits.' : 'One Quick scan prepared this provisional outline.';
@@ -3984,6 +3991,9 @@ function outlinePlanReview(plan, held) {
     const brief = plan.brief || {};
     const goal = add(make('details', 'outline-notes'), make('summary', '', 'Check against your original goal'),
       make('p', '', brief.topic), make('p','quiet',brief.audience));
+    const heading = box.querySelector('h2');
+    const headingRow = add(make('div','lesson-heading'), heading, Drafting.sample('training'));
+    box.prepend(headingRow);
     box.append(make('p', 'lesson-purpose', value.overview), goal);
   }
   const consequence = make('p','quiet','Approval starts research from '+(scope || 'your selected sources')+'.');
@@ -4023,10 +4033,11 @@ function outlinePlanReview(plan, held) {
   picker.dataset.key='outline-picker';
   picker.setAttribute('aria-label','Lesson to edit');
   const duration=make('p','quiet');
+  const validTime = section => Number.isInteger(section.minutes) && section.minutes > 0 && section.minutes <= 1440;
   const tally=()=>{
-    const minutes=value.sections.reduce((sum,section)=>sum+(section.minutes||0),0);
+    const minutes = value.sections.reduce((sum, section) => sum + (validTime(section) ? section.minutes : 0), 0);
     const time=plan.brief?.['time limit'];
-    duration.textContent=value.sections.length+' lessons'+(minutes?' · '+minutes+' min planned':'')
+    duration.textContent=count(value.sections.length,'lesson','lessons')+(minutes?' · '+minutes+' min planned':'')
       +(time && time!=='None given'?' · Requested '+time:'');
   };
   const choose=id=>{
@@ -4044,13 +4055,14 @@ function outlinePlanReview(plan, held) {
   picker.addEventListener('change',()=>choose(picker.value));
   for(const [index,section] of value.sections.entries()){
     const key='outline-'+section.id;
-    const remove=capsule('Remove section '+(index+1),'quiet',()=>{
+    const unit = plan.guide_first ? 'Lesson ' : 'Section ';
+    const remove=capsule('Remove '+unit.toLowerCase()+(index+1),'quiet',()=>{
       value.sections.splice(index,1);for(const field of Object.keys(held.outlineRaw))if(field.startsWith(key+'-'))delete held.outlineRaw[field];held.outlineDirty=true;paintDesk(true);focusKey('outline-add');
     },key+'-remove');remove.disabled=value.sections.length<=1;
     const row=add(make('li','slide-text-item'),make('h3','sheet-part','Section '+(index+1)),
-      local('Section '+(index+1)+' title',section.title,key+'-title',text=>section.title=text,false),
-      local('Section '+(index+1)+' learning objectives',section.objectives.join('\n'),key+'-objectives',text=>section.objectives=array(text)),
-      local('Section '+(index+1)+' research questions',section.questions.join('\n'),key+'-questions',text=>section.questions=array(text)),
+      local(unit+(index+1)+' title',section.title,key+'-title',text=>section.title=text,false),
+      local(unit+(index+1)+' learning objectives',section.objectives.join('\n'),key+'-objectives',text=>section.objectives=array(text)),
+      local(unit+(index+1)+' research questions',section.questions.join('\n'),key+'-questions',text=>section.questions=array(text)),
       make('p','field-hint','One objective per line, up to six. One research question per line, up to three.'),remove);
     const option=make('option','',(index+1)+'. '+section.title);
     option.value=section.id;picker.append(option);
@@ -4076,9 +4088,10 @@ function outlinePlanReview(plan, held) {
       const practice = make('p','lesson-practice');
       const summary = () => {
         title.textContent = section.title || 'Untitled lesson';
-        time.textContent = Number.isInteger(section.minutes) && section.minutes > 0 ? section.minutes + ' min' : 'Set time';
+        time.textContent = validTime(section) ? section.minutes + ' min' : 'Set time';
         aim.textContent = section.objectives.join(' · ') || 'Add a learning goal.';
-        practice.textContent = section.exercise ? 'Practice · ' + section.exercise : 'Add a practice task and a success criterion.';
+        practice.textContent = section.exercise ? 'Practice · ' + section.exercise : '';
+        practice.hidden = !section.exercise;
       };
       summary();
       for (const field of Array.from(row.querySelectorAll('input,textarea'))) field.addEventListener('input', summary);
@@ -4094,23 +4107,24 @@ function outlinePlanReview(plan, held) {
   choose(value.sections.some(s=>s.id===held.lesson)?held.lesson:plan.guide_first?'':value.sections[0].id);
   if (plan.guide_first) {
     duration.className = 'guide-kicker';
-    box.append(duration);
+    box.append(add(make('div','lesson-tally'),duration, make('p','field-hint','Select a lesson to edit.')));
   } else box.append(duration,picker);
-  const addSection=capsule('Add section','quiet',()=>{
+  const addSection=capsule(plan.guide_first ? 'Add lesson' : 'Add section','quiet',()=>{
     let at=1;while(value.sections.some(one=>one.id==='section-new-'+at))at++;
     const id='section-new-'+at;
-    value.sections.push({id,title:'New section',objectives:['Describe the learning objective.'],questions:['What should research establish for this section?']});
+    value.sections.push({id,title:plan.guide_first ? 'New lesson' : 'New section',objectives:['Describe the learning objective.'],questions:['What should research establish for this section?']});
     held.lesson=id;held.outlineDirty=true;paintDesk(true);focusKey('outline-'+id+'-title');
   },'outline-add');addSection.disabled=value.sections.length>=8;
   const extra = local('Your additional research questions',value.personal_questions.join('\n'),'outline-personal',text=>value.personal_questions=array(text));
   const hint = make('p','field-hint','Research includes every question you keep. Up to eight, one per line.');
-  box.append(sections,addSection);
+  box.append(sections);
   if (plan.guide_first) {
     const questions = add(make('details','outline-notes'),make('summary','','Additional questions'), extra, hint);
     questions.dataset.key = 'outline-questions';
     questions.open = value.personal_questions.length > 0;
-    box.append(questions,overview,consequence,saved,actionBar);
-  } else box.append(extra,hint);
+    const statusRow = add(make('div','lesson-status'),saved,consequence);
+    box.append(statusRow,actionBar,addSection,questions,overview);
+  } else box.append(addSection,extra,hint);
   const problem=make('p','problem');problem.setAttribute('role','alert');
   if(held.outlineBasis!==plan.expected)problem.textContent='The inputs or saved outline changed while you edited. Your answers are kept here. Copy them before reloading the latest outline.';
   const save=capsule('Save outline','quiet',()=>decide('save'),'outline-save');
@@ -4122,8 +4136,8 @@ function outlinePlanReview(plan, held) {
       const more=node.closest('details');if(more)more.open=true;
       node.setAttribute('aria-invalid','true');node.focus();}return false;};
     for(const [index,section] of value.sections.entries()){
-      const key='outline-'+section.id,at='Section '+(index+1)+': ';
-      if(section.minutes!==undefined&&(!Number.isInteger(section.minutes)||section.minutes<1||section.minutes>1440))return fail(key+'-minutes',at+'use 1 to 1,440 whole minutes.');
+      const key='outline-'+section.id,at=(plan.guide_first?'Lesson ':'Section ')+(index+1)+': ';
+      if(section.minutes!==undefined&&!validTime(section))return fail(key+'-minutes',at+'use 1 to 1,440 whole minutes.');
       for(const field of ['exercise','exclude'])if(section[field]?.length>500)return fail(key+'-'+field,at+'use at most 500 characters.');
       if(!section.title.trim()||section.title.length>160)return fail(key+'-title',at+'give a title of 160 characters or fewer.');
       if(!section.objectives.length||section.objectives.length>6||section.objectives.some(s=>s.length>500))return fail(key+'-objectives',at+'keep one to six learning objectives, each at most 500 characters.');

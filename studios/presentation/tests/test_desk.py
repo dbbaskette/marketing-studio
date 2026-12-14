@@ -325,7 +325,7 @@ class ScreenTests(ScriptedPage, PageCase):
                                                     'body': {'error': 'There is no deck there.'}}]})
         result = self.run_page(answers, [
             {'click': 'New deck'}, {'snapshot': 'routes'},
-            {'click': 'An existing deck'}, {'fill': 'A short title', 'value': 'Old deck'}, {'click': 'Start'},
+            {'click': 'An existing deck'}, {'click': 'Next'},
             {'snapshot': 'missing'},
             {'attach': 'The deck, as a .pptx',
              'files': [{'name': 'old.pptx', 'bytes': DECK.decode('latin-1')}]},
@@ -581,7 +581,12 @@ class ScreenTests(ScriptedPage, PageCase):
                 'GET /api/run': [{'status': 404, 'body': {'error': 'There is no deck there.'}}]})
             result = self.run_page(answers, [
                 {'click': 'New deck'}, {'click': 'An existing deck'}, {'snapshot': 'unset'},
-                {'click': titles[form['level']]}, {'fill': 'A short title', 'value': 'Synthetic deck'}, {'intakePage': 2},
+                {'attach': 'The deck, as a .pptx',
+                 'files': [{'name': 'old.pptx', 'bytes': DECK.decode('latin-1')}]},
+                {'click': titles[form['level']]},
+                *([{'fill': 'Which slides, and what to fix', 'value': 'Slide 2: shorten it.'}]
+                  if form['level'] == 'selected' else []),
+                {'fill': 'A short title', 'value': 'Synthetic deck'}, {'intakePage': 2},
                 # The start uses the brand's default look unless the person chooses to pick.
                 *([{'click': 'Pick it when the samples are drawn'}, {'intakePage': 2}]
                   if 'gate:look' in route_stops.STOPS[form['stops']]['step_by_step'] else []),
@@ -666,10 +671,7 @@ class ScreenTests(ScriptedPage, PageCase):
     def test_home_says_new_slide_text_is_approved_before_anything_is_designed(self):
         result = self.run_page(self.answers(), [{'snapshot': 'home'}])
         text = result['snapshots']['home']['text']
-        self.assertIn('Where new slide text is drafted, you approve it before anything is '
-                      'designed; then the deck is built and opens on the desk when it is '
-                      'ready. The start lists what happens, from your choices, before you '
-                      'begin.', text)
+        self.assertIn('You approve new slide text before design begins.', text)
         for old in ('stops each time it needs your decision',
                     'It stops only if you chose to pick its look.',
                     'stops where its review level says',

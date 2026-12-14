@@ -88,6 +88,7 @@ provider job or reads this computer's studio settings:
 | Brands | `python3 tests/brands_fixture.py` |
 | Training Studio, a training being written | `python3 tests/training_progress_fixture.py` |
 | Training Studio, research progress in units of work: the check in parts with one working, the final brief being written, a part that failed, a stopped check, a correction round gathering again, a snapshot saved before units | `python3 tests/training_progress_fixture.py --research check`, `brief`, `failed`, `stopped`, `correction` or `legacy` |
+| Training Studio, an empty workspace and a synthetic outline scan with no web access | `python3 studios/training/tests/ui/training_plan_fixture.py --new` |
 | Training Studio, drafts to review | `python3 studios/training/tests/ui/training_plan_fixture.py --desk` |
 | Training Studio, drafts to review with Yoodli scenarios, whose layouts wait for the brief to be marked ready | `python3 studios/training/tests/ui/training_plan_fixture.py --desk --yoodli` |
 | Training Studio, a deck that stopped | `python3 studios/training/tests/ui/training_plan_fixture.py --desk --stopped-deck` |
@@ -257,3 +258,12 @@ its DOM harness models focus loss when a connected subtree is moved. See
 ## Training outcomes
 
 Use the [paired teaching benchmark](../studios/training/docs/teaching-benchmark.md) for a blinded comparison of technical workshops and CLI labs, followed by a separately scored learner transfer exercise.
+
+### Training Studio creation and review
+
+Run `bash scripts/ci/tart-macos.sh --guest scripts/ci/guest-training-ui.sh` from
+the repository root for the full Training Studio suite and shared UI checks.
+The repository mount keeps shared files available to the studio. With Playwright
+available, run `node tests/studio_start_browser.cjs` for the live forms, including
+level changes, validation inside collapsed Yoodli settings and saving an outline.
+The Training Studio fixture uses a synthetic scan and never starts a provider.

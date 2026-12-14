@@ -88,6 +88,13 @@ class DeskPageCase(test_desk.ScriptedPage, PageCase):
         if intake_title:
             steps = list(steps)
             at = next(i + 1 for i, step in enumerate(steps) if step.get("click") in ("An idea", "A document", "An existing deck"))
+            if steps[at-1]['click'] == 'A document':
+                steps[at:at] = [{'click': 'Paste the text'}, {'fill': 'The text', 'value': 'Synthetic notes.'}]
+                at += 2
+            elif steps[at-1]['click'] == 'An existing deck':
+                steps[at:at] = [{'attach': 'The deck, as a .pptx',
+                                 'files': [{'name': 'old.pptx', 'bytes': test_desk.DECK.decode('latin-1')}]}]
+                at += 2  # Select the requested change before leaving Source.
             steps[at:at] = [{"fill": "A short title", "value": "Synthetic deck"}, {"intakePage": 0}]
         return self.run_page(self.answers(**{**STARTED, **NOT_THERE, **more}),
                              [{'click': 'New deck'}, *steps], strictIntake=strictIntake)
@@ -227,10 +234,9 @@ class StartTests(DeskPageCase):
 
 
     def test_start_checks_every_step_and_focuses_the_first_gap(self):
-        result = self.new_deck([{'click': 'A document'}, {'click': 'Next'},
-            {'click': 'Next'}, {'snapshot': 'title'},
-            {'fill': 'A short title', 'value': 'Synthetic deck'}, {'click': 'Next'},
-            {'click': 'Start'}, {'snapshot': 'source'}], strictIntake=True)
+        result = self.new_deck([{'click': 'A document'}, {'click': 'Next'}, {'snapshot': 'source'},
+            {'click': 'Paste the text'}, {'fill': 'The text', 'value': 'Notes'},
+            {'click': 'Next'}, {'click': 'Next'}, {'snapshot': 'title'}], strictIntake=True)
         self.assertIn('Give it a title first.', result['snapshots']['title']['sheet'])
         missing = result['snapshots']['source']
         self.assertEqual(missing['posts'], 0)
@@ -285,7 +291,8 @@ class StartTests(DeskPageCase):
             {'click': 'An idea'}, {'intakePage': 2}, {'click': 'Pick it when the samples are drawn'},
             {'intakePage': 2}, {'snapshot': 'idea'},
             {'click': 'Use the brand’s default look'}, {'intakePage': 2}, {'snapshot': 'default'},
-            {'click': 'A document'}, {'tick': 'Research the approved story'}, {'intakePage': 2}, {'snapshot': 'unread'},
+            {'click': 'A document'}, {'click': 'Paste the text'}, {'fill': 'The text', 'value': 'Notes'},
+            {'tick': 'Research the approved story'}, {'intakePage': 2}, {'snapshot': 'unread'},
             {'click': 'It lays out the slides'}, {'intakePage': 2}, {'snapshot': 'script'},
             {'click': 'It is material to build from'}, {'intakePage': 2}, {'snapshot': 'material'}], intake_title=True)
         shots = result['snapshots']
@@ -406,7 +413,7 @@ class StartTests(DeskPageCase):
         for gone in ('Research the approved story', 'Pick it when the samples are drawn', 'Review level',
                      'Where it stops'):
             self.assertNotIn(gone, sheet)
-        self.assertIn('Give it a title first.', shots['missing']['sheet'])
+        self.assertIn('Choose the file first.', shots['missing']['sheet'])
         self.assertEqual(shots['missing']['posts'], 0)
         self.assertIn('Which slides, and what to fix', selected['fields'])
         first = selected['sheet']
@@ -2911,6 +2918,17 @@ class SlideTextStopTests(DeskPageCase):
         # The link is a button of its own, never text in the sentence.
         self.assertEqual(brief['sentence'], 'Delivered as revision 1 to Google Slides.')
         self.assertNotIn('http', delivered['sentence'])
+
+    def test_slide_text_editor_does_not_cover_itself_with_its_own_reminder(self):
+        path, view = self.text_deck()
+        listed = self.get('decks')
+        first = copy.deepcopy(listed)
+        first['needs'] = []
+        result = self.open_deck(path, view, [{'poll': True}, {'snapshot': 'editing'}],
+                                **{'GET /api/decks': [ok(first), ok(listed)]})
+        editing = result['snapshots']['editing']
+        self.assertIn('Review slide text', editing['text'])
+        self.assertEqual(editing['toasts'], [])
 
     def test_a_deck_has_one_waiting_toast_and_none_once_it_is_decided(self):
         path, view = self.text_deck()

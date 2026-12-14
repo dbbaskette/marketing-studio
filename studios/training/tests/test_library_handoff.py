@@ -41,7 +41,7 @@ class LibraryLinkTests(test_desk.ScriptedPage, test_desk.PageCase):
         return self.run_page(self.answers(**answers), steps, research=True,
                              hash=LINK + given)
 
-    def test_the_item_is_picked_and_said_and_goes_with_start(self):
+    def test_library_source_is_selected_before_outline_creation(self):
         result = self.opened('launch-post@2', [
             {'snapshot': 'sheet'},
             {'fill': 'A short title', 'value': 'Launch training'},
@@ -52,7 +52,7 @@ class LibraryLinkTests(test_desk.ScriptedPage, test_desk.PageCase):
         sheet = result['snapshots']['sheet']
         self.assertIn('New training', sheet['text'])
         self.assertIn('Starting from: Launch post, from the Document Library.', sheet['text'])
-        self.assertIn('Nothing is made until you choose Start.', sheet['text'])
+        self.assertIn('Nothing is made until you choose Create outline.', sheet['text'])
         sources = result['snapshots']['sources']
         self.assertIn('From the Document Library, revision 2', sources['text'])
         # Only the item was read; nothing was made.

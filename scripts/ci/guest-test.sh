@@ -51,6 +51,10 @@ if [[ "${1:-full}" == infographic ]]; then
   bundle="$(find dist -maxdepth 1 -name "$pattern" -print -quit)"
   [[ -n "$bundle" ]] || { echo 'A prepared Infographic Studio-only Apple Silicon package is required.' >&2; exit 1; }
   "$python" scripts/ci/infographic_bundle_acceptance.py "$bundle" 2>&1 | tee "$results_dir/infographic-bundle.log"
+elif [[ "${1:-full}" == training-ui ]]; then
+  # Mount the full repository so Training Studio sees its linked shared kit and core.
+  PYTHONPATH=core:tests "$python" -m unittest test_layout_pass test_ui_consistency test_shell_kit test_intake_page test_css_tokens -v 2>&1 | tee "$results_dir/shared-ui-tests.log"
+  (cd studios/training && bash scripts/ci/check.sh "$python") 2>&1 | tee "$results_dir/training-tests.log"
 elif [[ "${1:-full}" == cult-source-ui ]]; then
   PYTHONPATH=core:tests "$python" -m unittest test_intake_page test_ui_consistency -v > "$results_dir/shared-ui-tests.log" 2>&1
 elif [[ "${1:-full}" == blog-intake ]]; then

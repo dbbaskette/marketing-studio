@@ -507,10 +507,10 @@ async function phase4Starts(){
   const f=fixture(url=>url==='/api/run-options'?{settings:{defaults:{engine:'codex',seconds:600,research:'supplied-only',tone:'',author:''}},sources:[],profiles:[],styles:[],agents:{codex:true}}:{items:[]});
   f.loadRunner();f.run('sHome()');
   const nodes=()=>descendants(f.get('studio-page'));
-  for(const title of ['Write from a topic or my documents','Work from my outline or notes','Edit or polish a draft','Write a solution brief'])assert.ok(nodes().some(n=>n.textContent===title));
+  for(const title of ['Start writing','Use my outline','Edit a draft','Write a solution brief'])assert.ok(nodes().some(n=>n.textContent===title));
   for(const title of ['Outline only','Revise or review a draft','New blog from my files'])assert.ok(!nodes().some(n=>n.textContent===title),title+' is no longer a way to start');
   // A draft the person brings opens on the writing desk.
-  await nodes().find(n=>n.textContent==='Edit or polish a draft').listeners.click();
+  await nodes().find(n=>n.textContent==='Edit a draft').listeners.click();
   assert.equal(f.run('studio.screen'),'desk-start');assert.equal(f.run('studio.deskStart.have'),'draft');
   f.set('done',{id:'done',stages:[{stage:'draft'}],complete:true});
   f.run("sPage(sDoneCard(done))");
@@ -524,11 +524,11 @@ async function taskJourneys(){
     return {items:[],total:0};
   });f.loadRunner();f.run('sHome()');
   const nodes=()=>descendants(f.get('studio-page'));
-  for(const label of ['Write from a topic or my documents','Work from my outline or notes','Edit or polish a draft'])assert.ok(nodes().some(e=>e.textContent===label));
+  for(const label of ['Start writing','Use my outline','Edit a draft'])assert.ok(nodes().some(e=>e.textContent===label));
   // Setting up voices, styles and the library is on Home, without starting a blog.
   assert.ok(nodes().some(e=>e.textContent==='Set up before you write'),'Home offers setting up before writing');
   for(const label of ['Kinds of post','Team library'])assert.ok(nodes().some(e=>e.className==='pick-card'&&descendants(e).some(d=>d.textContent===label)||e.textContent===label),label);
-  await nodes().find(e=>e.textContent==='Edit or polish a draft').listeners.click();
+  await nodes().find(e=>e.textContent==='Edit a draft').listeners.click();
   assert.equal(f.run('studio.screen'),'desk-start');
 }
 const empty=(total=0)=>({items:[],total});
@@ -1415,8 +1415,8 @@ async function movedControls(){
   // Home: what needs you and what is under way come before starting something new.
   f.run("studio.listing=[{id:'w',title:'Working',status:'working',stages:[],complete:false}];studio.ordinary=[];studio.options={};sHome()");
   const titles=descendants(f.get('studio-page')).filter(e=>e.className==='card-title').map(e=>e.textContent);
-  assert.ok(titles.indexOf('In progress')<titles.indexOf('What would you like to do?'),titles.join('|'));
-  assert.ok(titles.indexOf('What would you like to do?')<titles.indexOf('Set up before you write'));
+  assert.ok(titles.indexOf('In progress')<titles.indexOf('What would you like to write?'),titles.join('|'));
+  assert.ok(titles.indexOf('What would you like to write?')<titles.indexOf('Set up before you write'));
 }
 
 // A name that might be someone's fuller name: the sheet suggests, the person decides. Same
@@ -2555,7 +2555,7 @@ async function deskLength(){
   assert.deepEqual(select.children.map(o=>o.textContent),['The usual length','Short (about half)','In depth (about twice)'],'Length names no style or capability that may not apply');
   assert.equal(chosen(),'The usual length');
   assert.equal(t.byId('desk-length-hint').textContent,'For the kind of post, or for a post like this one. In depth gives each main point a worked example or proof point from your material.');
-  assert.ok(t.nodes().some(n=>n.textContent==='Length and tone'));
+  assert.ok(t.nodes().some(n=>n.textContent==='Writing preferences')&&t.byId('desk-tone'));
   t.f.run("studio.deskStart.have='draft';sDeskStart()");
   assert.equal(t.byId('desk-length'),undefined,'a draft you bring keeps its own length');
   assert.ok(t.nodes().some(n=>n.textContent==='Tone')&&t.byId('desk-tone'),'and keeps the tone');
@@ -3402,7 +3402,7 @@ async function deskTopicStart(){
   });
   // Home's tasks open the new start with what the person brings already chosen.
   await t.f.run("sRoute('home')");
-  await t.click('Write from a topic or my documents');
+  await t.nodes().find(n=>n.className==='studio-start-form').listeners.submit({preventDefault(){}});
   assert.equal(t.f.run('studio.screen'),'desk-start');assert.equal(t.f.run('studio.deskStart.have'),'topic');
   assert.equal(t.f.get('title').textContent,'New blog');
   assert.equal(t.f.run('studio.deskStart.step'),0);
@@ -3768,10 +3768,10 @@ async function deskPolishStart(){
   const pressed=()=>first().children.filter(n=>n.tagName==='button'&&n.attributes['aria-pressed']==='true').map(n=>n.textContent);
   const fold=label=>t.nodes().find(n=>n.tagName==='details'&&n.children[0].tagName==='summary'&&n.children[0].children[0].textContent===label);
   const single=()=>{assert.ok(!t.nodes().some(n=>/intake-progress|workflow-steps/.test(n.className||'')),'no step tabs');assert.ok(!t.nodes().some(n=>n.className==='pick-card'),'no kind cards');assert.ok(!t.nodes().some(n=>n.textContent==='What are you writing?'));};
-  // Home says it plainly, and Edit or polish a draft lands on the one screen.
+  // Home says it plainly, and Edit a draft lands on the one screen.
   await t.f.run("sRoute('home')");
-  assert.ok(t.nodes().some(n=>n.className==='pick-says'&&n.textContent==='Paste, upload or bring a Google Doc. Check spelling and grammar, or get feedback. No kind of post needed.'));
-  await t.click('Edit or polish a draft');
+  assert.ok(t.nodes().some(n=>n.className==='studio-start-hint'&&n.textContent.includes('Google Docs, a file or pasted text')));
+  await t.click('Edit a draft');
   assert.equal(t.f.run('studio.screen'),'desk-start');assert.equal(t.f.get('title').textContent,'Polish a draft');
   single();
   assert.equal(t.byId('desk-kind'),undefined,'no kind of post unless reshaping');
@@ -5817,11 +5817,15 @@ async function deskStartOrder(){
   const steps=()=>t.nodes().find(n=>n.className==='intake-progress intake-guided').children.map(n=>n.children[0].attributes['aria-label']);
   assert.deepEqual(steps(),['Go to Idea and sources','Go to Writing preferences']);
   assert.ok(t.byId('files-input'));assert.equal(t.byId('desk-kind'),undefined);
+  assert.equal(t.byId('desk-point').required,true);
+  assert.ok(t.nodes().some(n=>n.textContent==='Next · Writing preferences'));
+  assert.ok(t.nodes().some(n=>n.tagName==='summary'&&n.textContent==='Add sources'));
   await t.submit();assert.equal(t.f.run('studio.deskStart.step'),0);
   assert.ok(t.nodes().some(n=>n.textContent==='Add a working title and the point to make, or pick an angle.'));
   t.type('desk-title','A synthetic topic');t.type('desk-point','Retries save work.');
   await t.submit();assert.equal(t.f.run('studio.deskStart.step'),1);
   assert.equal(t.byId('files-input'),undefined);assert.ok(t.byId('desk-length'));
+  assert.ok(t.nodes().some(n=>n.textContent==='Write draft'));
   assert.deepEqual(t.byId('desk-kind').children.map(n=>n.value),['','how-to'],'post type is optional and retired kinds are excluded');
   await t.submit();assert.equal(t.requests.find(r=>r.url==='/api/desk-create').data.style,'');
   await t.f.run('sDeskBegin()');await t.click('A draft');assert.equal(t.f.get('title').textContent,'Polish a draft');
