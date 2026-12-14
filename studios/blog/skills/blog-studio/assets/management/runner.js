@@ -432,10 +432,29 @@ function sSetupTasks(){
   for(const [title,description,action] of tasks)list.append(sPickCard(title,description,action));return sCard('Set up before you write',list);
 }
 function sStartTasks(){
-  const list=sNode('div','pick-cards');
-  // Every new blog starts on the writing desk's start.
-  const tasks=[['Write from a topic or my documents','Add files, links or Google Docs as sources, then give the point or get three angles. The outline and draft are written for you.',()=>sDeskBegin({have:'topic'})],['Work from my outline or notes','Write the draft from your outline, or shape an outline together first.',()=>sDeskBegin({have:'outline'})],['Edit or polish a draft','Paste, upload or bring a Google Doc. Check spelling and grammar, or get feedback. No kind of post needed.',()=>sDeskBegin({have:'draft'})],['Write a solution brief','Add your messaging, product documents or links. A branded brief is written for your brand’s template, with a sidebar on each page and icons from the brand’s library.',()=>sDeskBegin({have:'topic',brief:true})],['Get a GEO report for a published post','Give its link. A report of the changes that would make it clearer for AI search, to read, download or send to a new Google Doc. Nothing is brought onto the desk.',()=>sGeoBegin()]];
-  for(const [title,description,action] of tasks){const button=sPickCard(title,description,action);button.disabled=!access.actions.edit;list.append(button);}return sCard('What would you like to do?',list);
+  const go=sNode('button','button','Start writing');
+  go.disabled=!access.actions.edit;
+  return Drafting.studioStart({
+    studio:'blog',heading:'What would you like to write?',
+    hint:'Add sources and review an outline, or edit a draft from Google Docs, a file or pasted text.',
+    prompt:'What is your topic?',placeholder:'A working title',limit:500,button:go,
+    begin:title=>sDeskBegin({have:'topic',title}).catch(error=>notice(error.message,true)),
+    more:input=>{
+      // The jobs list can refresh while someone is writing on Home.
+      const current=$(input.id);
+      input.dataset.key=input.id;
+      if(current)input.value=current.value;
+      const start=preset=>()=>sDeskBegin({...preset,title:input.value.trim()});
+      const actions=[
+        sButton('Edit a draft',start({have:'draft'}),''),
+        sButton('Use my outline',start({have:'outline'}),''),
+        sButton('Write a solution brief',start({have:'topic',brief:true})),
+        sButton('Get a GEO report for a published post',()=>sGeoBegin()),
+      ];
+      for(const action of actions)action.disabled=go.disabled;
+      return actions;
+    },
+  });
 }
 
 // Editing follows the same path as the skill: polish, choose changes, finish.

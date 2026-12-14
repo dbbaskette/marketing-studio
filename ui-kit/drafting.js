@@ -65,6 +65,15 @@ const Drafting = (() => {
       dot(group, 250, 101, 43, ink);
       path(group, 'M256 95V46A49 49 0 0 1 305 95Z', gold, paper, 4);
       path(group, 'M250 101L276 138', 'none', paper, 4);
+    } else if (studio === 'blog') {
+      path(group, 'M85 30H242V209H85Z', ink);
+      path(group, 'M94 17H250V199H94Z', paper, ink, 4);
+      line(group, 116, 47, 108, 10, ink);
+      for (const y of [72,91,110,129]) line(group, 117, y, y===129 ? 56 : 96, 5, ink);
+      path(group, 'M120 166Q135 142 140 162T161 164T194 168', 'none', ink, 4);
+      path(group, 'M189 161L198 123L291 46Q303 42 315 69L219 148Z', gold, ink, 4);
+      path(group, 'M190 161L198 123L219 148ZM275 60L291 46Q303 42 315 69L299 82Z', ink);
+      path(group, 'M224 126L283 77', 'none', ink, 3);
     }
     for (const [x,y] of [[33,58],[326,169]]) {
       path(svg,'M'+x+' '+y+'v18m-9 -9h18','none',ink,4);
@@ -76,14 +85,14 @@ const Drafting = (() => {
   function studioStart({studio, heading, prompt, hint, placeholder, limit, button: go, begin, more = [], after}) {
     const id = studio+'-start-title';
     const input = make('input','input');
-    input.type = 'text'; input.id = id; input.maxLength = limit; input.placeholder = placeholder;
+    input.disabled = go.disabled; input.type = 'text'; input.id = id; input.maxLength = limit; input.placeholder = placeholder;
     const label = make('label','field-label',prompt);
     label.htmlFor = id;
     const form = make('form','studio-start-form');
     go.type = 'submit';
     form.addEventListener('submit', event => {
       event.preventDefault();
-      if (!go.disabled) begin(input.value.trim(),go);
+      if (!go.disabled) return begin(input.value.trim(),go);
     });
     add(form, add(make('div','field'), label, input), add(make('div','bar'),go,...(typeof more === 'function' ? more(input) : more)));
     if (after) form.append(add(make('details'), make('summary','','What happens next'), make('p','quiet',after)));
