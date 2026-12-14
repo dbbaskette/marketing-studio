@@ -84,7 +84,6 @@ function deskWithout(done,missing){return missing.length?done+' without '+missin
 const DESK_HAVE=[['topic','A topic'],['outline','An outline or notes'],['draft','A draft']];
 const DESK_OUTLINE_WAYS=[['outline','Write from my outline'],['shape','Shape an outline with me first']];
 const DESK_START_STEPS=['Idea and sources','Writing preferences'];
-const DESK_START_LEDES=['Bring your idea or outline and add any sources once.','Check the writing preferences, then start. Your choices and sources are kept.'];
 const DESK_INTAKE_FIELDS='libraryStart step kind style researchOn have brief title audience point angles angle angleOp outline outlineFrom outlineWay source article manuscript url link collection preview first_pass humanizeOn humanizeLevel geoReview voiceOn voiceGuide files role keep from searchSites searchWeb length tone operation upload uploaded docKeep sourceDraft sourceEntry fileData outlineFileData'.split(' ');
 class BlogIntake extends Drafting.Intake {
   snapshot(held,open=true){
@@ -234,7 +233,10 @@ async function sDeskStart(){
   const form=held.step===0?sDeskHave(held):sDeskSettings(held);
   const retell=()=>steps.querySelectorAll('.intake-step-summary').forEach((node,index)=>{node.textContent=says(index);});
   form.addEventListener('input',retell);form.addEventListener('change',retell);
-  sPage(sNode('p','lede',DESK_START_LEDES[held.step]),steps,form);
+  const proof=Drafting.cover('blog',held.brief?'Solution brief':'Blog post','Your working title');
+  const update=()=>proof.update(held.title,held.audience);
+  update();form.addEventListener('input',update);
+  sPage(steps,sAdd(sNode('div','writing-layout'),form,proof.node));
   sDeskIntakeControls(held);
 }
 function sDeskStartAgain(held){if(studio.screen==='desk-start'&&studio.deskStart===held)sDeskStart();}
@@ -244,28 +246,68 @@ function sDeskWriting(held){return held.have!=='draft';}
 function sDeskHave(held){
   const form=sNode('form','narrow desk-start'),problem=sNode('p','problem',held.problem||'');problem.setAttribute('role','alert');delete held.problem;
   // A solution brief is always written from its sources: there is nothing else to bring.
-  const parts=held.brief?[]:[sCard('What do you have?',sChoice('What you bring',DESK_HAVE,held,'have',()=>sDeskStart()))];
+  const parts=held.brief?[]:[sChoice('Start with',DESK_HAVE,held,'have',()=>sDeskStart())];
   const content=held.have==='topic'?sDeskTopic(held):[sDeskOutlineIn(held)],research=sDeskResearchOptions(held);
   const start=sDeskLibraryStartCard(held);if(start)parts.unshift(start);
   const problemFirst=sDeskLibraryProblem();if(problemFirst)parts.unshift(problemFirst);
-  parts.push(content[0],sFilesCard(held,problem,()=>sDeskStartAgain(held),()=>{}),...content.slice(1),research);
-  const go=sNode('button','button button-filled','Next');go.type='submit';go.disabled=!access.actions.edit;
+  const files=sFilesCard(held,problem,()=>sDeskStartAgain(held),()=>{});
+  const count=held.files.length+(held.sourceEditor?.value?.sources||[]).length;
+  const extra=Drafting.optionGroup(count?'Sources · '+count:'Add sources', [files], !!count||held.brief||!!held.sourceText);
+  const policy=Drafting.optionGroup('Research', [research], !!held.sourceEditor?.problem);
+  const explain=()=>{
+    const mode=blogResearchMode(held);
+    policy.firstElementChild.textContent='Research · '+mode;
+  };
+  form.addEventListener('change',explain);
+  held._showResearch=explain;
+  explain();
+  parts.push(content[0],...content.slice(1),extra,policy);
+  const go=sNode('button','button button-filled','Next · Writing preferences');go.type='submit';go.disabled=!access.actions.edit;
   form.append(...parts,sAdd(sNode('div','form-foot'),problem,sAdd(sNode('div','bar'),go)),sGeoInstead());
-  form.addEventListener('submit',event=>{event.preventDefault();if(studio.busy)return;const said=sDeskHaveProblem(held);if(said){problem.textContent=said;return;}held.step=1;sTop();sDeskStart();});
+  form.addEventListener('submit',event=>{event.preventDefault();if(studio.busy)return;const said=sDeskHaveProblem(held);if(said){problem.textContent=said;
+    if(held.have==='topic'&&(!held.title.trim()||!held.point.trim()))$(held.title.trim()?'desk-point':'desk-title')?.focus();
+    return;}held.step=1;sTop();sDeskStart();});
   return form;
+}
+
+// Describe the same choices that desk-create will submit, including an inherited search.
+function blogResearchMode(held){
+  const editor=held.sourceEditor;
+  if(editor&&!editor.value)return 'Loading choices';
+  const choice=editor?.choice?.();
+  if(choice?choice.web:held.searchWeb)return 'Web search';
+  if(choice?choice.sites.length:held.searchSites)return 'Selected sites';
+  return held.researchOn?'Supplied sources':'Off';
 }
 
 // Then: optional post type, length and tone. Sources remain on the first step.
 function sDeskSettings(held){
   // A refused role change is said here after the card is drawn again.
   const form=sNode('form','narrow desk-start'),problem=sNode('p','problem',held.problem||'');problem.setAttribute('role','alert');delete held.problem;
-  const go=sNode('button','button button-filled','Start');go.type='submit';go.disabled=studio.busy||!access.actions.edit;
+  const shape=held.have==='outline'&&held.outlineWay==='shape';
+  const go=sNode('button','button button-filled',held.brief?'Write brief':shape?'Shape outline':'Write draft');go.type='submit';go.disabled=studio.busy||!access.actions.edit;
+  const plan=sNode('p','writing-plan');
+  const explain=()=>{
+    const outcome=held.brief?'Write a solution brief':shape?'Prepare an outline for your review':held.have==='topic'?'Outline and write the first draft':'Write from your outline';
+    plan.textContent=outcome+'. Research · '+blogResearchMode(held);
+  };
+  held._showResearch=explain;explain();
+  form.append(plan);
   const kinds=(studio.options?.styles||[]).filter(kind=>kind.status!=='retired');
   // A solution brief has its own shape, length and voice: the brand's template and messaging.
   if(held.brief)form.append(sCard('Brand template',sNode('p','','The brief is written in your brand’s voice and laid out in its solution brief template: a cover, a sidebar on each page and one row of four icons from the brand’s icon library.'),sNode('p','quiet','It uses the brand chosen in Settings. Once the draft is written, Make the brief on the desk produces the Word file and the PDF.')));
-  else form.append(sCard('Kind of post (optional)',sField('desk-kind','Kind of post',held,'kind',{options:[['','Follow my idea and sources'],...kinds.map(kind=>[kind.id,kind.name])],changed:()=>{held.style=held.kind;sStyleSamples(held);}}),sNode('p','quiet','A saved kind supplies a usual shape and length. Leave it open for this blog.')));
-  if(!held.brief)form.append(sCard(sDeskWriting(held)?'Length and tone':'Tone',sDeskWriting(held)?sLengthSelect(held,'desk-length'):null,sField('desk-tone','Tone',held,'tone',{max:2000,hint:'Such as clear and conversational.'})));
-  if(!held.brief)form.append(sDeskGeoStart(held));
+  else {
+    const kind=sField('desk-kind','Kind of post (optional)',held,'kind',{
+      options:[['','Follow my idea and sources'],...kinds.map(kind=>[kind.id,kind.name])],
+      changed:()=>{held.style=held.kind;sStyleSamples(held);}
+    });
+    form.append(sCard('Writing preferences',kind,sLengthSelect(held,'desk-length'),
+      sField('desk-tone','Tone',held,'tone',{max:2000})));
+    const review=Drafting.optionGroup('AI search review (GEO)',[sDeskGeoStart(held)],held.geoReview);
+    const describe=()=>{review.firstElementChild.textContent='AI search review (GEO) · '+(held.geoReview?'On':'Off');};
+    review.addEventListener('change',describe);describe();
+    form.append(review);
+  }
   const back=sButton('Back',()=>{held.step=0;sTop();sDeskStart();});
   form.append(sAdd(sNode('div','form-foot'),problem,sAdd(sNode('div','bar'),back,go)));
   form.addEventListener('submit',async event=>{
@@ -282,7 +324,7 @@ function sDeskResearchOptions(held){
   const saved=(held.sourceEditor?.value?.sources||[]).some(source=>source.status==='ready');if(saved)held.researchOn=true;
   const toggle=sCheck('desk-research-on','Research these sources before writing',held,'researchOn',saved?'Saved research is checked for this blog’s purpose. Remove it from Sources to write without that check.':'Research runs if either option is on. Leave both off to write directly from your sources.');if(saved)toggle.querySelector('input').disabled=true;box.append(toggle);
   if(typeof StudioResearch!=='undefined'){
-    if(!held.sourceEditor){held.sourceSignature='[]';held.sourceEditor=new StudioResearch.Editor({resume:held.sourceDraft,entry:held.sourceEntry,onChange:value=>{const signature=JSON.stringify(value?.sources||[]);if(signature!==held.sourceSignature){held.sourceSignature=signature;sDeskStartAgain(held);}},request:async sent=>{let value=await api('research-sources',sent);if(sent.action==='create'&&(held.searchSites||held.searchWeb))value=await api('research-sources',{action:'configure',id:value.id,expected:value.revision,external:true,restricted:!held.searchWeb});return value;},policyOnly:true});if(held.sourceEntry)Object.assign(held.sourceEditor,held.sourceEntry);}
+    if(!held.sourceEditor){held.sourceSignature='[]';held.sourceEditor=new StudioResearch.Editor({resume:held.sourceDraft,entry:held.sourceEntry,onChange:value=>{held._showResearch?.();const signature=JSON.stringify(value?.sources||[]);if(signature!==held.sourceSignature){held.sourceSignature=signature;sDeskStartAgain(held);}},request:async sent=>{let value=await api('research-sources',sent);if(sent.action==='create'&&(held.searchSites||held.searchWeb))value=await api('research-sources',{action:'configure',id:value.id,expected:value.revision,external:true,restricted:!held.searchWeb});return value;},policyOnly:true});if(held.sourceEntry)Object.assign(held.sourceEditor,held.sourceEntry);}
     box.append(held.sourceEditor.node);
   }else sAdd(box,sCheck('desk-sites','Search my sites',held,'searchSites',null,()=>sDeskStartAgain(held)),held.searchSites?sSitePicker(held.from,'desk-research',()=>{}):null,sCheck('desk-web','Search the web too',held,'searchWeb'));
   return box;
@@ -351,13 +393,13 @@ function sDeskBriefTopic(held){
 }
 function sDeskTopic(held){
   if(held.brief)return sDeskBriefTopic(held);
-  const card=sCard('Your topic',sField('desk-title','Working title',held,'title',{required:true,max:500}),sField('desk-audience','Who is it for?',held,'audience',{max:500}),sField('desk-point','The point to make',held,'point',{long:true,max:2000,hint:'What the reader should understand or do afterward.'}));
+  const card=sAdd(sNode('section','card'),sField('desk-title','Working title',held,'title',{required:true,max:500}),sField('desk-audience','Audience (optional)',held,'audience',{max:500}),sField('desk-point','What should readers take away?',held,'point',{long:true,required:true,max:2000}));
   const ready=held.files.filter(file=>file.state==='ready').length;
   const ask=sButton(held.angles.length?'Suggest three more':'Suggest three angles',button=>sDeskAskAngles(held,button));ask.disabled=!access.actions.edit||held.anglesBusy;
   const discovery=sCard('Need an angle?',sAdd(sNode('div','bar'),ask),sNode('p','quiet field-hint',ready?'Angles read your '+ready+(ready===1?' source.':' sources.'):'With no sources, angles work from the title and point.'));
   if(held.anglesBusy){const working=sNode('p','desk-working-note','Finding three angles…');working.setAttribute('role','status');discovery.append(working);const doing=sActivityNow(held.anglesActivity,{});if(doing)discovery.append(doing);}
   if(held.anglesProblem)discovery.append(sNode('p','problem',held.anglesProblem));
-  if(!held.angles.length)return [card,discovery];
+  if(!held.angles.length)return [card,Drafting.optionGroup('Help me find an angle',[discovery],!!held.anglesBusy||!!held.anglesProblem)];
   const cards=sNode('div','desk-angles');cards.setAttribute('aria-label','Three angles');
   held.angles.forEach((angle,index)=>{
     const picked=held.angle===index,box=sNode('section','card desk-angle'+(picked?' desk-angle-picked':''));

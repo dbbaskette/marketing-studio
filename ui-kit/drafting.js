@@ -81,6 +81,23 @@ const Drafting = (() => {
     return svg;
   }
 
+  // A live cover mockup on larger screens. Only the person's own words go on it.
+  function cover(studio, label, placeholder) {
+    const title = make('p','proof-title'), audience = make('p','proof-audience');
+    const node = add(make('div','studio-proof'),make('p','proof-label', label),sample(studio),title,audience);
+    node.setAttribute('aria-hidden','true');
+    return {node, update(name, reader) {
+      title.textContent = name.trim() || placeholder;
+      audience.textContent = reader.trim();
+    }};
+  }
+
+  function optionGroup(label, children, open=false) {
+    const group = add(make('details','studio-option'),make('summary','',label),...children);
+    group.open = open;
+    return group;
+  }
+
   // The existing intake still owns draft recovery, validation and every provider action.
   function studioStart({studio, heading, prompt, hint, placeholder, limit, button: go, begin, more = [], after}) {
     const id = studio+'-start-title';
@@ -1375,6 +1392,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     return k;
   }
 
-  return { DIFF_LIMIT, SAVE_WAIT, POLL, DIFF_WAIT, SELECTION, make, add, studioStart, hidden, shown, redraw, confirmInPlace, words, diffWords, age, kit, slideContent, ReviewDraft, Intake, trapSheet, cultTabs, cultExpandable };
+  return { DIFF_LIMIT, SAVE_WAIT, POLL, DIFF_WAIT, SELECTION, make, add, studioStart, cover, optionGroup, hidden, shown, redraw, confirmInPlace, words, diffWords, age, kit, slideContent, ReviewDraft, Intake, trapSheet, cultTabs, cultExpandable };
 })();
 if (typeof module === 'object' && module.exports) module.exports = Drafting;

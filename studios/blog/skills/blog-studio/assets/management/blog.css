@@ -305,3 +305,36 @@
   .review-launch > .button { flex:1; min-width:0; padding-inline:.6rem }
   .review-options > summary.button { padding-inline:.65rem }
 }
+
+/* Keep the question and the next action together, with room for a cover on desktop. */
+.page:has(.writing-layout) { padding-top:1rem; }
+.writing-layout { display:grid; grid-template-columns:minmax(0,2fr) minmax(16rem,1fr); gap:2rem; }
+.writing-layout .studio-proof { position:sticky; top:6rem; }
+.writing-layout .desk-start { min-width:0; max-width:none; }
+.writing-layout .desk-start > .field:first-child .field-label { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+.writing-layout .desk-start > .field:first-child .segmented { margin:0; }
+.writing-layout .desk-start > .card { padding:1.2rem; }
+.writing-layout .desk-start > .card > .field + .field { margin-top:.7rem; }
+.writing-layout .desk-start > .studio-option + .studio-option { margin-top:0; }
+.writing-layout .desk-start > .form-foot:has(button[type=submit]) { margin-top:.5rem; }
+.writing-layout .form-foot .bar { justify-content:flex-end; }
+.writing-layout .form-foot .problem:empty + .bar { margin:0; }
+.writing-layout .form-foot:last-child { border-top:1px solid var(--hair); padding-top:1rem; }
+.writing-plan { font-size:1.1rem; font-weight:600; text-wrap:pretty; }
+@media (max-width:70rem) { .writing-layout { grid-template-columns:minmax(0,46rem); } }
+@media (max-width:37.5rem) {
+  .writing-layout .desk-start > .card { padding:1rem; }
+  .writing-layout .desk-start > * + * { margin-top:.7rem; }
+  .writing-layout .form-foot button[type=submit] { flex:auto; }
+}
+
+.writing-layout :is(input,textarea,select,button,summary) { scroll-margin-block:6rem; }
+.writing-layout .form-foot:has(button[type=submit]) .bar {
+  position:relative; padding-block:.45rem;
+}
+@media (max-width:37.5rem) {
+  .writing-layout .desk-start > .card:first-of-type textarea#desk-point { min-height:4.6rem; height:4.6rem; }
+  .page:has(.writing-layout) { padding-top:0; }
+  .writing-layout .desk-start > .studio-option { margin-top:.25rem; }
+  .writing-layout .desk-start > .form-foot:has(button[type=submit]) { margin-top:0; }
+}

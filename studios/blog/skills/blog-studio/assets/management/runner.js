@@ -436,7 +436,7 @@ function sStartTasks(){
   go.disabled=!access.actions.edit;
   return Drafting.studioStart({
     studio:'blog',heading:'What would you like to write?',
-    hint:'Add sources and review an outline, or edit a draft from Google Docs, a file or pasted text.',
+    hint:'Turn a topic into a draft, or edit writing from Google Docs, a file or pasted text.',
     prompt:'What is your topic?',placeholder:'A working title',limit:500,button:go,
     begin:title=>sDeskBegin({have:'topic',title}).catch(error=>notice(error.message,true)),
     more:input=>{
