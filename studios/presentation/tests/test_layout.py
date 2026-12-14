@@ -311,7 +311,8 @@ class LayoutTests(test_desk.ScriptedPage, test_runner_page.PageCase):
     def test_new_deck_is_one_sheet_in_numbered_steps(self):
         result = self.run_page(self.answers(), [
             {'click': 'New deck'}, {'snapshot': 'routes'},
-            {'click': 'A document'}, {'snapshot': 'source'},
+            {'click': 'A document'}, {'click': 'Paste the text'},
+            {'fill': 'The text', 'value': 'Notes'}, {'snapshot': 'source'},
             {'click': 'Next'}, {'snapshot': 'audience'},
             {'fill': 'A short title', 'value': 'Synthetic deck'},
             {'click': 'Next'}, {'snapshot': 'review'}], strictIntake=True)
@@ -343,10 +344,9 @@ class LayoutTests(test_desk.ScriptedPage, test_runner_page.PageCase):
 
     def test_start_checks_every_step_and_focuses_the_first_gap(self):
         result = self.run_page(self.answers(), [
-            {'click': 'New deck'}, {'click': 'A document'}, {'click': 'Next'},
-            {'click': 'Next'}, {'snapshot': 'title'},
-            {'fill': 'A short title', 'value': 'Synthetic deck'}, {'click': 'Next'},
-            {'click': 'Start'}, {'snapshot': 'source'}], strictIntake=True)
+            {'click': 'New deck'}, {'click': 'A document'}, {'click': 'Next'}, {'snapshot': 'source'},
+            {'click': 'Paste the text'}, {'fill': 'The text', 'value': 'Notes'},
+            {'click': 'Next'}, {'click': 'Next'}, {'snapshot': 'title'}], strictIntake=True)
         title, source = result['snapshots']['title'], result['snapshots']['source']
         self.assertIn('Give it a title first.', title['sheet'])
         self.assertEqual(title['focus'], 'new-title')

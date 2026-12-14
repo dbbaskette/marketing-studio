@@ -311,7 +311,7 @@
 .writing-layout { display:grid; grid-template-columns:minmax(0,2fr) minmax(16rem,1fr); gap:2rem; }
 .writing-layout .studio-proof { position:sticky; top:6rem; }
 .writing-layout .desk-start { min-width:0; max-width:none; }
-.writing-layout .desk-start > .field:first-child .field-label { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+.writing-layout .desk-start > .field:first-child .field-label { display:none; }
 .writing-layout .desk-start > .field:first-child .segmented { margin:0; }
 .writing-layout .desk-start > .card { padding:1.2rem; }
 .writing-layout .desk-start > .card > .field + .field { margin-top:.7rem; }
@@ -328,7 +328,6 @@
   .writing-layout .form-foot button[type=submit] { flex:auto; }
 }
 
-.writing-layout :is(input,textarea,select,button,summary) { scroll-margin-block:6rem; }
 .writing-layout .form-foot:has(button[type=submit]) .bar {
   position:relative; padding-block:.45rem;
 }

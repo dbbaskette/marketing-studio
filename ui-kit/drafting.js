@@ -293,7 +293,7 @@ const Drafting = (() => {
     }
     status() {
       for (const node of document.querySelectorAll('[data-intake-status]')) {
-        node.textContent = this.problem || (this.pending || this.writing ? 'Saving intake…' : 'Intake saved on this computer. No work has started.');
+        node.textContent = this.problem || (this.pending || this.writing ? 'Saving draft…' : 'Saved here · Nothing started yet');
         node.className = this.problem ? 'problem' : 'quiet field-hint';
       }
     }
@@ -400,7 +400,7 @@ const Drafting = (() => {
       });
     }
     // `validate` only marks local fields; only `start` can create a project or launch work.
-    pages(form, {draft, steps, names, validate, start, close, discarded, final = 'Start', summaries = null}) {
+    pages(form, {draft, steps, names, validate, start, close, discarded, final = 'Start', summaries = null, preview = null}) {
       const progress = make('ol','intake-progress'); progress.setAttribute('aria-label','Creation progress');
       if (summaries) progress.classList.add('intake-guided');
       const complete = new Set();
@@ -411,6 +411,14 @@ const Drafting = (() => {
       const keep = make('button','button button-quiet','Save and close'); keep.type = 'button'; keep.dataset.key = 'cancel';
       const discard = make('button','button button-quiet','Discard draft'); discard.type = 'button'; discard.dataset.key = 'intake-discard';
       const current = () => Math.min(steps.length - 1,Math.max(0,Number(draft.step) || 0));
+      if (preview) {
+        const proof = cover(preview.studio, preview.label, preview.placeholder);
+        const update = () => proof.update(draft.title, draft.audience);
+        form.classList.add('illustrated-intake');
+        form.addEventListener('input',update);
+        form.append(proof.node);
+        update();
+      }
       const show = (index, focus = true) => {
         draft.step = index;
         steps.forEach((node,i) => {node.hidden = i !== index; node.dataset.intakeStep = String(i);});
@@ -426,6 +434,7 @@ const Drafting = (() => {
           n.textContent = (i + 1) + '. ' + name; return n;
         })));
         back.hidden = index === 0; go.textContent = index === steps.length - 1 ? final : 'Next';
+        if (preview) steps[index].append(discard);
         body.scrollTop = 0;
         if (focus) {const heading = steps[index].querySelector('h3'); if(heading){heading.tabIndex=-1;heading.focus();}}
         this.keep(draft);
@@ -457,7 +466,11 @@ const Drafting = (() => {
         }
         if(!draft.starting)this.queue(draft);
       });
-      form.append(progress,body,status,add(make('div','bar create-foot'),back,go,keep,discard));
+      if (preview) {
+        // Discard stays away from the primary action. A single scroll owner keeps
+        // the source controls and their validation messages reachable at large zoom.
+        form.append(progress,body,status,add(make('div','bar create-foot'),keep,back,go));
+      } else form.append(progress,body,status,add(make('div','bar create-foot'),back,go,keep,discard));
       // A press that changes the form without an input or change event is saved at once.
       // Back saves through show(), and opening a summary changes nothing that is kept.
       for(const control of form.querySelectorAll('button'))control.addEventListener('click',() => {
@@ -593,8 +606,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
   function slideContent({slides, label, note = '', onNote = () => {}, onDecision, edits = null,
     onEdit = null, toolbar = false, persistence = null, separateDesign = false}) {
     const box = add(make('section', 'paper slide-text-review'),
-      make('h2', 'doc-title', label || 'Review slide text'),
-      make('p', 'quiet', separateDesign ? 'Approve the words and speaker notes. Design is a separate choice.' : 'Check the message, slide order, copy and speaker notes. Design and rendering start only after you approve this text.'));
+      make('h2', 'doc-title', label || 'Review slide text'));
+    if (separateDesign) box.append(make('p','quiet','Approve the words and speaker notes. Design is a separate choice.'));
     const editing = typeof onEdit === 'function';
     const given = JSON.stringify(slides || []);
     const work = editing ? JSON.parse(Array.isArray(edits) ? JSON.stringify(edits) : given) : null;
@@ -603,7 +616,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     const earlier=make('div','paper callout');earlier.hidden=true;
     let selected=0, notesOpen=false;
     const remember=()=>{if(persistence){Object.assign(persistence.state,{basis:persistence.basis,edits:edited()?work:null,note:text.value,selected,notes_open:notesOpen});persistence.queueReview();}};
-    if (editing) box.append(make('p', 'quiet', 'Correct a word here and approve: your edits go with your decision, and no assistant redrafts them.'));
+    if (editing) box.append(make('p', 'quiet', 'Edit the words directly or ask for changes.'));
     const items = make('ol', 'slide-text-list');
     // A box of one slide's words, named for its slide. Its words go into the edited slides.
     let boxes = 0;
@@ -624,7 +637,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     const before=make('button','button','Previous slide'),next=make('button','button','Next slide');before.type=next.type='button';
     before.dataset.key='slide-text-previous';next.dataset.key='slide-text-next';
     const position=make('p','quiet');position.setAttribute('role','status');
-    const navigation=add(make('div','bar'),picker,before,next);
+    const navigation=add(make('div','bar slide-navigation'),picker,before,next);
     function selectSlide(index,focus=false){
       selected=Math.max(0,Math.min(index,all().length-1));drawSlide();remember();
       if(focus){const heading=items.querySelector('h3');heading?.focus({preventScroll:true});}
@@ -635,7 +648,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       const list=all();picker.replaceChildren();
       list.forEach((slide,index)=>{const option=make('option','',(index+1)+'. '+(slide.title||'Untitled slide'));option.value=String(index);picker.append(option);});
       picker.value=String(selected);before.disabled=selected<=0;next.disabled=selected>=list.length-1;
-      position.textContent='Slide '+(selected+1)+' of '+list.length+'. Approval covers all '+list.length+' slides. Viewing a slide does not approve it.';
+      position.textContent='Slide '+(selected+1)+' of '+list.length+(list.length>1?' · Approval covers all slides.':'');
       items.replaceChildren();boxes=0;
       const slide=list[selected];if(!slide)return;
       const index=selected;
