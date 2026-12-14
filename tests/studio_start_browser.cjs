@@ -93,12 +93,25 @@ async function check(browser, studio, width, height, colorScheme) {
       await scenario.waitFor();
       assert.ok(await scenario.evaluate(el => el === document.activeElement));
       await scenario.fill('A short task');
+      await button('Add scenario').click();
+      await materials.click();
+      await button('Create outline').click();
+      const second = page.locator('#new-scenario-options textarea').nth(1);
+      assert.ok(await second.evaluate(el => el === document.activeElement));
+      await second.fill('A second task');
       await yoodli.uncheck();
       assert.equal(await page.locator('#new-material-scenario').isChecked(), false);
       assert.equal(await page.locator('#new-material-brief').isChecked(), false);
       await materials.click();
       await button('Create outline').click();
       await page.locator('.lesson-outline').waitFor({timeout: 15000});
+      const save = button('Save outline');
+      const approve = button('Approve outline & research');
+      if (width <= 390) {
+        const boxes = await Promise.all([save.boundingBox(), approve.boundingBox()]);
+        assert.ok(boxes.every(box => box.height >= 44 && box.x >= 0 && box.x + box.width <= width));
+        assert.ok(Math.abs(boxes[0].y - boxes[1].y) < 10);
+      }
       await page.locator('.lesson-expand').first().click();
       const lesson = page.locator('.lesson-fields:visible [data-key$="-title"]').first();
       await lesson.waitFor();

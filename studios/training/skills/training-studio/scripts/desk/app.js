@@ -3315,10 +3315,21 @@ function scenarioPlanBody(draft) {
     ({id: row.id, description: row.description.trim()}))} : {mode: 'ai', scenarios: []};
 }
 
+function invalidScenario(text) {
+  return !text.trim() || text.trim().length > 300;
+}
+
+function focusScenarioProblem(prefix) {
+  const box = byId(prefix + '-scenario-options');
+  if (!box) return;
+  const invalid = Array.from(box.querySelectorAll('textarea')).find(field => invalidScenario(field.value));
+  (invalid || byId(prefix + '-scenario-add'))?.focus();
+}
+
 function scenarioPlanProblem(draft) {
   const plan = draft.scenarioPlan;
   if (!plan || plan.mode !== 'custom') return '';
-  return !plan.scenarios.length || plan.scenarios.some(row => !row.description.trim() || row.description.trim().length > 300)
+  return !plan.scenarios.length || plan.scenarios.some(row => invalidScenario(row.description))
     ? 'Add a short description for each scenario (up to 300 characters), or let AI choose.' : '';
 }
 
@@ -3345,6 +3356,7 @@ function scenarioPlanFields(draft, changed = () => {}, prefix = 'new') {
     plan.scenarios.push(newRow()); drawRows(); changed();
     rows.querySelectorAll('textarea')[plan.scenarios.length - 1].focus();
   }, prefix + '-scenario-add');
+  addRow.id = prefix + '-scenario-add';
   const custom = add(make('div', 'stack'), make('p', 'quiet field-hint',
     'Keep it short. AI adds personas, dialogue, goals and evaluation criteria, adapted to each selected level.'), rows, addRow);
   custom.hidden = plan.mode !== 'custom';
@@ -3364,7 +3376,7 @@ function trainingRow(id, label, value, ...fields) {
   const row = trainingOptions(label, id, ...fields);
   row.id = id;
   row.classList.add('training-row');
-  row.querySelector('summary').append(make('span', 'offscreen', ' '), value);
+  row.querySelector('summary').append(value);
   return row;
 }
 
@@ -3414,7 +3426,7 @@ function shapeStep(draft) {
   yoodliNote.id = 'new-yoodli-note'; yoodliNote.setAttribute('role', 'status');
   yoodliNote.hidden = !draft.yoodliNote;
   const scenarios = scenarioPlanFields(draft, () => {
-    if (!scenarioPlanProblem(draft)) say(byId('new-problem'), '');
+    if (!scenarioPlanProblem(draft) && byId('new-problem')) say(byId('new-problem'), '');
     retell(); if (view.draft === draft) intakeStore().queue(draft);
   });
   scenarios.hidden = !draft.materials.includes('scenario');
@@ -3426,6 +3438,7 @@ function shapeStep(draft) {
       retell();
     }, 'level', 'Each level gets separate materials and adds cost. Clear all for one unnumbered training.');
   choices.classList.add('training-levels');
+  choices.querySelector('legend').classList.add('offscreen');
   choices.querySelectorAll('label').forEach((label, index) => {
     label.append(make('span', 'level-description', ' ' + TRAINING_DEPTHS[index]));
   });
@@ -3469,7 +3482,7 @@ function shapeStep(draft) {
     const review = materials.closest('form')?.querySelectorAll('.intake-step-summary')[2];
     if (review) review.textContent = reviewLabel(draft);
   };
-  // Practice-only authors often want to supply their own short scenario descriptions.
+  // Expose scenario details for practice-only work and the choices for a deck-only plan.
   if (draft.practiceOnly || !draft.materials.length) materials.open = true;
   draft.retell();
   return [levels, materials];
@@ -3549,7 +3562,7 @@ function startReady(draft) {
   if (scenarioProblem) {
     byId('training-materials').open = true;
     say(byId('new-problem'), scenarioProblem);
-    byId('new-scenario-options')?.querySelector('textarea')?.focus();
+    focusScenarioProblem('new');
     return false;
   }
   const missing = [['new-title', draft.title, 'Give it a title first.'],

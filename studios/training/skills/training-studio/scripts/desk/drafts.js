@@ -1473,7 +1473,7 @@ function settingsReady(changing) {
   if (scenarioProblem) {
     say(byId('change-problem'), scenarioProblem);
     revealChangedSetting('change-scenario-options');
-    byId('change-scenario-options')?.querySelector('textarea')?.focus();
+    focusScenarioProblem('change');
     return false;
   }
   const missing = [['change-topic', draft.topic, 'Say what it should teach first.'],
@@ -4033,9 +4033,9 @@ function outlinePlanReview(plan, held) {
   picker.dataset.key='outline-picker';
   picker.setAttribute('aria-label','Lesson to edit');
   const duration=make('p','quiet');
+  const validTime = section => Number.isInteger(section.minutes) && section.minutes > 0 && section.minutes <= 1440;
   const tally=()=>{
-    const minutes=value.sections.reduce((sum,section)=>sum+
-      (Number.isInteger(section.minutes) && section.minutes > 0 && section.minutes <= 1440 ? section.minutes : 0),0);
+    const minutes = value.sections.reduce((sum, section) => sum + (validTime(section) ? section.minutes : 0), 0);
     const time=plan.brief?.['time limit'];
     duration.textContent=count(value.sections.length,'lesson','lessons')+(minutes?' · '+minutes+' min planned':'')
       +(time && time!=='None given'?' · Requested '+time:'');
@@ -4055,13 +4055,14 @@ function outlinePlanReview(plan, held) {
   picker.addEventListener('change',()=>choose(picker.value));
   for(const [index,section] of value.sections.entries()){
     const key='outline-'+section.id;
-    const remove=capsule('Remove section '+(index+1),'quiet',()=>{
+    const unit = plan.guide_first ? 'Lesson ' : 'Section ';
+    const remove=capsule('Remove '+unit.toLowerCase()+(index+1),'quiet',()=>{
       value.sections.splice(index,1);for(const field of Object.keys(held.outlineRaw))if(field.startsWith(key+'-'))delete held.outlineRaw[field];held.outlineDirty=true;paintDesk(true);focusKey('outline-add');
     },key+'-remove');remove.disabled=value.sections.length<=1;
     const row=add(make('li','slide-text-item'),make('h3','sheet-part','Section '+(index+1)),
-      local('Section '+(index+1)+' title',section.title,key+'-title',text=>section.title=text,false),
-      local('Section '+(index+1)+' learning objectives',section.objectives.join('\n'),key+'-objectives',text=>section.objectives=array(text)),
-      local('Section '+(index+1)+' research questions',section.questions.join('\n'),key+'-questions',text=>section.questions=array(text)),
+      local(unit+(index+1)+' title',section.title,key+'-title',text=>section.title=text,false),
+      local(unit+(index+1)+' learning objectives',section.objectives.join('\n'),key+'-objectives',text=>section.objectives=array(text)),
+      local(unit+(index+1)+' research questions',section.questions.join('\n'),key+'-questions',text=>section.questions=array(text)),
       make('p','field-hint','One objective per line, up to six. One research question per line, up to three.'),remove);
     const option=make('option','',(index+1)+'. '+section.title);
     option.value=section.id;picker.append(option);
@@ -4087,7 +4088,7 @@ function outlinePlanReview(plan, held) {
       const practice = make('p','lesson-practice');
       const summary = () => {
         title.textContent = section.title || 'Untitled lesson';
-        time.textContent = Number.isInteger(section.minutes) && section.minutes > 0 ? section.minutes + ' min' : 'Set time';
+        time.textContent = validTime(section) ? section.minutes + ' min' : 'Set time';
         aim.textContent = section.objectives.join(' · ') || 'Add a learning goal.';
         practice.textContent = section.exercise ? 'Practice · ' + section.exercise : '';
         practice.hidden = !section.exercise;
@@ -4117,14 +4118,13 @@ function outlinePlanReview(plan, held) {
   const extra = local('Your additional research questions',value.personal_questions.join('\n'),'outline-personal',text=>value.personal_questions=array(text));
   const hint = make('p','field-hint','Research includes every question you keep. Up to eight, one per line.');
   box.append(sections);
-  if (!plan.guide_first) box.append(addSection);
   if (plan.guide_first) {
     const questions = add(make('details','outline-notes'),make('summary','','Additional questions'), extra, hint);
     questions.dataset.key = 'outline-questions';
     questions.open = value.personal_questions.length > 0;
     const statusRow = add(make('div','lesson-status'),saved,consequence);
     box.append(statusRow,actionBar,addSection,questions,overview);
-  } else box.append(extra,hint);
+  } else box.append(addSection,extra,hint);
   const problem=make('p','problem');problem.setAttribute('role','alert');
   if(held.outlineBasis!==plan.expected)problem.textContent='The inputs or saved outline changed while you edited. Your answers are kept here. Copy them before reloading the latest outline.';
   const save=capsule('Save outline','quiet',()=>decide('save'),'outline-save');
@@ -4136,8 +4136,8 @@ function outlinePlanReview(plan, held) {
       const more=node.closest('details');if(more)more.open=true;
       node.setAttribute('aria-invalid','true');node.focus();}return false;};
     for(const [index,section] of value.sections.entries()){
-      const key='outline-'+section.id,at='Section '+(index+1)+': ';
-      if(section.minutes!==undefined&&(!Number.isInteger(section.minutes)||section.minutes<1||section.minutes>1440))return fail(key+'-minutes',at+'use 1 to 1,440 whole minutes.');
+      const key='outline-'+section.id,at=(plan.guide_first?'Lesson ':'Section ')+(index+1)+': ';
+      if(section.minutes!==undefined&&!validTime(section))return fail(key+'-minutes',at+'use 1 to 1,440 whole minutes.');
       for(const field of ['exercise','exclude'])if(section[field]?.length>500)return fail(key+'-'+field,at+'use at most 500 characters.');
       if(!section.title.trim()||section.title.length>160)return fail(key+'-title',at+'give a title of 160 characters or fewer.');
       if(!section.objectives.length||section.objectives.length>6||section.objectives.some(s=>s.length>500))return fail(key+'-objectives',at+'keep one to six learning objectives, each at most 500 characters.');

@@ -5084,9 +5084,14 @@ body[data-product="Training Studio"] .training-intake .training-options > summar
 .lesson-outline .lesson-status { font-size:.93rem; }
 .lesson-outline .lesson-actions { margin-block:.6rem; padding-top:.65rem; }
 .lesson-outline .outline-lessons { margin-bottom:.5rem; }
-.training-intake .training-levels legend { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 @media (max-width:37.5rem) {
-  .training-intake .intake-step { font-size:.8rem; }
+  .lesson-outline .lesson-actions {
+    display:grid; grid-template-columns:minmax(0,1.9fr) minmax(0,1fr); gap:.4rem;
+  }
+  .lesson-outline .lesson-actions .button { font-size:.89rem; padding-inline:.35rem; white-space:normal; }
+  .lesson-outline .lesson-actions .problem { grid-column:1/-1; }
+  .training-intake .intake-step { font-size:.8rem; padding-inline:.25rem; }
   .training-intake .intake-step-mark:not(:empty) { margin-right:.08rem; }
+  .training-intake .intake-progress { gap:.22rem; }
   .training-intake .intake-step-summary { font-size:.76rem; }
 }
