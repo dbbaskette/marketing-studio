@@ -20,6 +20,7 @@ class Element {
   place(nodes,offset){const parent=this.parent;if(!parent)return;for(const node of nodes)if(node.parent)node.remove();parent.children.splice(parent.children.indexOf(this)+offset,0,...nodes);for(const node of nodes)node.parent=parent;}
   replaceWith(node){if(!this.parent)return;const at=this.parent.children.indexOf(this);this.parent.children[at]=node;node.parent=this.parent;this.parent=null;}
   contains(node){return node===this||descendants(this).includes(node);}
+  insertBefore(child,before){if(before)before.before(child);else this.append(child);}
   replaceChildren(...children){this.children=[];this.append(...children);}
   setAttribute(key,value){this.attributes[key]=value;}
   getAttribute(key){return Object.hasOwn(this.attributes,key)?this.attributes[key]:null;}
@@ -50,7 +51,7 @@ function fixture(responder=()=>({items:[],total:0}),hash='#fixture'){
   const source=fs.readFileSync('skills/blog-studio/assets/management/app.js','utf8').split("for(const b of document.querySelectorAll('[data-view]'))")[0];
   vm.runInContext(source,context);
   vm.runInContext("access={status:'local-only',message:'Local only',actions:{edit:true,memory:false,refresh:false}}",context);
-  return {get,nodes,run:code=>vm.runInContext(code,context),set:(name,value)=>{context[name]=value;},loadRunner:()=>{vm.runInContext(fs.readFileSync('skills/blog-studio/assets/management/markdown.js','utf8'),context);vm.runInContext(fs.readFileSync('skills/blog-studio/assets/management/runner.js','utf8').split('// Keep initialization below this marker')[0],context);vm.runInContext(fs.readFileSync('skills/blog-studio/assets/management/drafting.js','utf8'),context);vm.runInContext(fs.readFileSync('skills/blog-studio/assets/management/desk.js','utf8'),context);}};
+  return {enableBand:()=>{for(const key of ['arc','pulse','move'])context.StudioShell[key]=kit.StudioShell[key];},get,nodes,run:code=>vm.runInContext(code,context),set:(name,value)=>{context[name]=value;},loadRunner:()=>{vm.runInContext(fs.readFileSync('skills/blog-studio/assets/management/markdown.js','utf8'),context);vm.runInContext(fs.readFileSync('skills/blog-studio/assets/management/runner.js','utf8').split('// Keep initialization below this marker')[0],context);vm.runInContext(fs.readFileSync('skills/blog-studio/assets/management/drafting.js','utf8'),context);vm.runInContext(fs.readFileSync('skills/blog-studio/assets/management/desk.js','utf8'),context);}};
 }
 async function check(){
   const lan=fixture();
@@ -163,6 +164,8 @@ async function check(){
   await deskResearchSites();
   await deskResearchDefault();
   await deskProgress();
+  await deskProofreadingReadiness();
+  await deskCurrentStatus();
   await deskOutlineTab();
   await deskPartsList();
   await deskAddSource();
@@ -3071,7 +3074,7 @@ async function deskJourneys(){
   assert.deepEqual(requests.find(r=>r.url==='/api/desk-revise').data,{id:'desk-blog',seen:view.revision,note:'Tighten throughout.'});
   // Section by section: the one being revised works, and the toolbar says which of how many.
   assert.match(card('aaaaaaaa').className,/desk-working/);assert.doesNotMatch(card('bbbbbbbb').className,/desk-working/);
-  assert.equal(f.get('above').textContent,'Revising section 1 of 3…');
+  assert.equal(f.get('above').textContent,'Revision queued for section 1 of 3');
   // A section that failed is named once the note is done; the others were revised.
   view={...view,working:null,jobs:[{id:'j3',kind:'desk-revise-all',status:'failed',chain:'c1',index:0,total:3,error:'The assistant stopped.'},{id:'j4',kind:'desk-revise-all',status:'ready',chain:'c1',index:1,total:3,applied:true,error:''}],chain:{total:3,revised:2,working:false,problems:[{part:'aaaaaaaa',heading:'First part',error:'The assistant stopped.'}]}};
   f.set('next',view);await f.run('studio.desk.view=next;sDeskRender(studio.desk)');
@@ -3964,6 +3967,97 @@ async function deskResearchDefault(){
   research='none';await begin();
   assert.deepEqual(ticks(),[false,false]);
 }
+async function deskCurrentStatus(){
+  const review={humanize:null,problem:''},geo_review={status:'waiting',waiting:'draft'};
+  let view=startView({review,geo_review});
+  const t=deskStartFixture(url=>url.startsWith('/api/desk?')?view:null);
+  t.f.enableBand();
+  const status=()=>t.nodes().find(n=>n.classList.contains('move-card'));
+  const message=()=>descendants(status()).map(n=>n.textContent).join(' ');
+  const check=(title,words,state)=>{
+    assert.equal(status().attributes.role,'status');
+    assert.equal(status().querySelector('.move-title').textContent,title);
+    assert.match(message(),words);
+    assert.equal(t.nodes().find(n=>n.className==='workbench-pulse').dataset.state,state);
+  };
+  await t.f.run("sRoute('desk','started','review')");
+  check('Researching',/Outlining starts automatically/,'working');
+  view={...view,start:{...view.start,status:'queued',step:'outline',doing:'Outlining'},working:{...view.working,kind:'desk-outline',status:'queued'}};
+  await t.tick();
+  check('Outline queued',/start automatically/,'still');
+  assert.ok(!t.nodes().some(n=>n.textContent==='Reading your sources'));
+  view=startView({review,geo_review});
+  view={...view,start:{...view.start,problem:'Research stopped.',busy:false},working:null};
+  await t.tick();t.f.run('sDeskResized()');
+  check('Research stopped',/Nothing is running/,'yours');
+  assert.ok(!t.nodes().some(n=>n.className==='geo-pointer-says'));
+  const open=async found=>{view=found;t.f.run('studio.desk=null');await t.f.run("sRoute('desk','started','review')");};
+  await open(deskView({id:'started',review,opening:'',sections:[{id:'aaaaaaaa',heading:'One',text:''}]}));
+  check('Outline ready',/Write the draft/,'yours');
+  const draft=deskView({id:'started',review}),job={id:'f1',kind:'finish-facts',part:'finishing',busy:true};
+  await open({...draft,working:{...job,status:'queued'}});
+  check('Fact check queued',/start automatically/,'still');
+  assert.doesNotMatch(message(),/Working/);
+  view={...draft,working:{...job,status:'working'}};await t.tick();
+  check('Checking facts against your sources',/You can edit now/,'working');
+  view=draft;await t.tick();
+  check('Draft ready',/check spelling and grammar/,'yours');
+  await open({...draft,jobs:[{id:'c1',kind:'finish-copyedit',error:'Stopped.',busy:false,status:'failed'}]});
+  check('Check stopped',/Check again/,'yours');
+  await open({...draft,publication:'https://example.org/post'});
+  check('Published',/Published/,'still');
+}
+async function deskProofreadingReadiness(){
+  // Even an untouched blog has review preferences in a real desk response.
+  const review={humanize:null,problem:''},check='Check spelling and grammar';
+  let view=startView({review});
+  const t=deskStartFixture((url,data)=>{
+    if(url.startsWith('/api/desk?'))return view;
+    if(url==='/api/desk-save')return view={...view,opening:data.text,revision:view.revision+1};
+  });
+  const offers=label=>[...t.nodes(),...descendants(t.f.get('actions'))].some(n=>n.textContent===label&&n.listeners.click);
+  const reopen=async()=>{t.f.run('studio.desk=null');await t.f.run("sRoute('desk','started','review')");};
+  await reopen();
+  t.f.run('sDeskResized()');
+  assert.ok(t.nodes().some(n=>n.textContent==='Researching')&&!offers(check));
+  view={...view,working:null,start:{...view.start,busy:false,problem:'Research stopped.'}};
+  await t.tick();t.f.run('sDeskResized()');
+  assert.ok(offers('Draft, then check')&&!offers(check),'resizing keeps recovery actions');
+  const section={id:'aaaaaaaa',heading:'First',brief:'Discuss the example.',text:'  '};
+  view=deskView({id:'started',review,opening:'  ',sections:[section],start:{...view.start,ended_at:new Date().toISOString(),step:null,problem:'',open:'outline'}});
+  await reopen();
+  assert.ok(offers('Write the draft')&&!offers(check)&&!offers('Review fixes'));
+  await t.click('Finishing');
+  assert.ok(t.nodes().some(n=>n.textContent==='Headline and opening'));
+  assert.ok(!t.nodes().some(n=>['Copy edit','Finish this post'].includes(n.textContent)));
+  view=deskView({id:'started',review,opening:'',sections:[]});
+  await reopen();
+  assert.equal(t.f.run('studio.desk.reading'),'edit');
+  assert.ok(!offers(check));
+  const editor=t.f.run('studio.desk.cards.opening.deskInput');
+  assert.ok(editor);
+  t.f.run("DESK_KIT.typed(studio.desk,'opening','First words.')");await t.tick();
+  assert.ok(offers('Review fixes'),'saving the first words enables review without a reload');
+  assert.equal(t.f.run('studio.desk.cards.opening.deskInput'),editor,'typing keeps the same editor');
+  t.f.run("DESK_KIT.typed(studio.desk,'opening','')");await t.tick();
+  assert.ok(!offers('Review fixes'));
+  view={...view,sections:[{...section,text:'First sentence.'}],working:{id:'f1',kind:'finish-facts',part:'finishing',busy:true,status:'working'}};
+  await reopen();
+  assert.ok(!offers(check),'no competing check during a background job');
+  const refresh=next=>{
+    t.f.set('nextView',next);
+    t.f.run('{const held=studio.desk,before=held.view;held.view=nextView;sDeskRefresh(held,before);}');
+  };
+  refresh({...view,working:null});
+  assert.ok(offers(check),'section text alone is enough after the job ends');
+  const previous=t.nodes().find(n=>n.textContent===check);
+  refresh({...view,working:null,sections:[section]});
+  assert.ok(!offers(check),'deleting the last words removes the action');
+  await previous.listeners.click();
+  assert.ok(!t.requests.some(r=>r.url==='/api/desk-review'),'a stale click cannot submit an empty draft');
+  refresh({...view,working:null,opening:'Opening only.',sections:[section]});
+  assert.ok(offers(check),'opening text alone is enough');
+}
 async function deskProgress(){
   let view=startView();
   const t=deskStartFixture((url,data)=>{
@@ -4530,6 +4624,8 @@ async function deskReviewMode(){
   await t.replacing("sDeskBegin({have:'draft'})");t.type('desk-manuscript','# A synthetic agentic post\n\n### **Building synthetic workflows**\n\nA workflow coordinate agents.');await t.submit();
   assert.equal(last('/api/desk-create').first_pass,'copyedit');assert.equal(last('/api/desk-create').humanize,null,'no human-sounding wording unless ticked');
   assert.equal(f.run('studio.desk.mode'),'review');
+  assert.equal(f.get('above').textContent,'Spelling and grammar check queued');
+  view={...view,working:{...view.working,status:'working'}};await t.tick();
   const checking=nodes().find(n=>n.textContent==='Checking spelling and grammar…');
   assert.ok(checking,'a calm line while it checks');assert.equal(checking.attributes.role,'status');
   assert.ok(descendants(head()).some(n=>n.textContent==='Stop'&&n.listeners.click),'with Stop');
@@ -4622,7 +4718,7 @@ async function deskReviewMode(){
   // 7. Check again reruns Copy edit on the current text.
   await descendants(f.get('actions')).find(n=>n.textContent==='Check again').listeners.click();
   assert.deepEqual(last('/api/desk-review'),{id:'review-blog',seen:view.revision},'Check again sends no strength: the pinned one is reused');
-  assert.ok(nodes().some(n=>n.textContent==='Checking spelling and grammar…'));
+  assert.ok(nodes().some(n=>n.textContent==='Spelling and grammar check queued'));
   await press(head(),'Stop');assert.equal(last('/api/desk-stop').job,'c2');
   // 8. A blog not from a Google Doc offers Copy and Download once nothing is left.
   f.set('next',{...view,google_suggestions:false,google:null,working:null});await f.run('studio.desk.view=next;sDeskRender(studio.desk)');
@@ -4845,13 +4941,13 @@ async function deskReviewHumanize(){
   assert.equal(last('/api/desk-create').first_pass,'copyedit');assert.equal(last('/api/desk-create').humanize,'medium','the strength travels with the start');
   // 2. Copy edit checks first, with Stop.
   assert.equal(f.run('studio.desk.mode'),'review');
-  assert.ok(nodes().some(n=>n.textContent==='Checking spelling and grammar…'));assert.ok(descendants(head()).some(n=>n.textContent==='Stop'));
+  assert.ok(nodes().some(n=>n.textContent==='Spelling and grammar check queued'));assert.ok(descendants(head()).some(n=>n.textContent==='Stop'));
   // 3. Its fixes land while Humanize looks: shown and acted on meanwhile, with Stop for the
   // chain and the line saying what it does now.
   view=fit({...view,working:{id:'h1',kind:'finish-humanize',status:'queued',busy:true,part:'finishing'},jobs:[{id:'c1',kind:'finish-copyedit',status:'ready',applied:true,error:''},{id:'h1',kind:'finish-humanize',status:'queued',busy:true}],finishing:{copyedit:finishSet('copyedit',HUMAN_COPY)}});
   await tick();
-  assert.ok(nodes().some(n=>String(n.className||'').split(' ').includes('desk-working-note')&&n.textContent==='Looking for machine-like wording…'),'the second step said');
-  assert.equal(f.get('above').textContent,'Looking for machine-like wording…');
+  assert.ok(nodes().some(n=>String(n.className||'').split(' ').includes('desk-working-note')&&n.textContent==='Wording check queued'),'the second step said');
+  assert.equal(f.get('above').textContent,'Wording check queued');
   await press(head(),'Stop');assert.equal(last('/api/desk-stop').job,'h1','Stop stops the chain');
   view={...view,working:{id:'h1',kind:'finish-humanize',status:'queued',busy:true,part:'finishing'}};f.set('next',view);await f.run('studio.desk.view=next;sDeskReview(studio.desk)');
   assert.ok(mark('copyedit','p1'),'the fixes are marked while Humanize works');
@@ -4924,7 +5020,7 @@ async function deskReviewHumanize(){
   // 9. Check again reruns both: the server keeps the strength.
   await descendants(f.get('actions')).find(n=>n.textContent==='Check again').listeners.click();
   assert.deepEqual(last('/api/desk-review'),{id:'review-blog',seen:view.revision});
-  assert.ok(nodes().some(n=>n.textContent==='Checking spelling and grammar…'));
+  assert.ok(nodes().some(n=>n.textContent==='Spelling and grammar check queued'));
   assert.ok(!nodes().some(n=>/(^| )review-fix( |$)/.test(n.className)&&n.dataset.tool),'nothing from the check before while it checks');
   // 10. Before any check, Review mode's own Check spelling and grammar offers the choice too.
   f.set('next',{...view,working:null,finishing:{},review:{humanize:'strong',problem:''}});await f.run('studio.desk.view=next;studio.desk.review.ask=null;sDeskReview(studio.desk)');

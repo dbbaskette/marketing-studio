@@ -838,7 +838,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
   //   parts     title(view, part), textOf(view, part), nameOf(view, part), single(part),
   //             noted(view, part)
   //   words()   {thing, sources, doing, steps, named, withOpening, chain, ready(tab)}
-  //   tools()   the Finishing tools, in panel order (see the Finishing parts below)
+  //   tools(held)  visible Finishing tools in panel order. tools() returns the full catalog.
   //   progress  stopped(held), show(held)
   // `held` is the studio's screen state for one item, with the field names Blog Studio's desk
   // uses: view, pending, status, stale, saving, saved, session, bar, selection, asking, notes,
@@ -1117,7 +1117,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       const steps = make('ol', 'rows desk-steps'), at = start.steps.indexOf(start.step), names = a.words().steps || {}; steps.setAttribute('aria-label', 'Steps of this start');
       start.steps.forEach((step, index) => {
         const state = index < at ? 'done' : index === at ? (problem ? 'late' : 'current') : 'none';
-        const now = index === at && !problem ? (start.phase || (start.status === 'queued' ? 'Reading your sources' : 'Under way')) : '';
+        const now = index === at && !problem ? (start.phase || (start.status === 'queued' ? 'Queued' : 'Under way')) : '';
         steps.append(add(make('li', 'row step'), a.ui.bead(state), add(make('div', 'row-text'), make('h3', 'row-title', names[step] || step), now ? make('p', 'row-says', now) : null)));
       });
       return { stop, above: problem ? 'Stopped' : 'Writing on its own', lede, stopped: problem ? a.progress.stopped(held) : null, card: a.ui.card('Progress', steps, make('p', 'quiet desk-clock', k.clock(start))) };
@@ -1203,7 +1203,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     k.toolList = held => {
       const list = make('div', 'pick-cards desk-finish-tools');
       const groups=new Map();
-      for(const tool of a.tools() || []){const group=tool.group||'';if(!groups.has(group))groups.set(group,[]);groups.get(group).push(tool);}
+      for(const tool of a.tools(held) || []){const group=tool.group||'';if(!groups.has(group))groups.set(group,[]);groups.get(group).push(tool);}
       for(const [group,tools] of groups){
         if(group)list.append(make('h3','desk-tool-group',group));
         for(const tool of tools)list.append(a.ui.pickCard(tool.name, k.toolSays(held, tool.key) || tool.says, () => k.finishTool(held, tool.key)));

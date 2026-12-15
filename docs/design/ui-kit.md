@@ -240,7 +240,10 @@ keep the active editor, selection and scroll position. A dialog owns focus until
 - Presentation pairs the preview with the editor at 42rem of available width. Otherwise
   use Preview and Edit text. Group related fixes by slide and review job. Selecting them
   is free. Only Apply requests a redraw.
-- Blog keeps the manuscript visible while checking. Review suggestions in the side
+- Blog Studio keeps a short status next to the stage bar or directly below it at
+  narrower widths. Show which step is queued, running or stopped and what happens
+  next. When work stops, show the recovery controls before any future checks.
+  Keep the manuscript visible while checking. Review suggestions in the side
   panel from 72rem or expand the list above the manuscript on a smaller screen.
 - Infographic puts Add sources beside the brief. The word editor shares the canvas row
   from 42rem of available width. Between 90rem and 112rem, opening it moves status below.

@@ -261,12 +261,19 @@
 .workbench-head{display:flex;flex-wrap:wrap;align-items:center;gap:1rem 2rem}
 .workbench-head>.track-arc{flex:1 1 28rem;min-width:0}
 .workbench-head>.move-card{flex:0 1 24rem;min-width:min(100%,15rem)}
-/* A draft to read and no pressing move: the band is one quiet row, so the writing starts higher. */
-.workbench-quiet .workbench-head{gap:.4rem 1.2rem}
-.workbench-quiet .workbench-head>.move-card{flex:0 1 auto;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .8rem;padding:.4rem .8rem}
-.workbench-quiet .move-card>p:not(.move-label){display:none}
-.workbench-quiet .move-card .move-title{font-size:1rem;margin:0}
-.workbench-quiet .move-card .bar{margin:0}
+/* Always show who goes next, including at phone widths where the shared compact
+   layout hides optional context. The message wraps below the stage bar. */
+.blog-progress .workbench-head{gap:.5rem 1rem}
+.blog-progress .workbench-head>.move-card{
+  display:flex;flex:1 1 24rem;align-items:baseline;gap:.15rem .65rem;
+  padding:.55rem .85rem;min-width:0;box-shadow:none
+}
+.blog-progress .workbench-head>.move-card>p{display:block;margin:0;font-size:.875rem}
+.blog-progress .workbench-head>.move-card>.move-label{display:flex;align-items:center;font-size:.8rem}
+.blog-progress .workbench-head>.move-card>.move-title{font-size:1rem;margin:0;color:inherit}
+.blog-progress .move-card .bar{margin-inline-start:auto}
+.blog-progress .move-card-calm>p{color:var(--quiet)}
+.blog-progress .workbench-head>.move-card:has(.bar){align-items:center}
 
 /* While a check runs, one status box says what you are waiting on. The page's lede and its
    own activity lines give way to it, so nothing is said twice. */
@@ -274,7 +281,6 @@
 .review-status>.move-label{margin:0;color:var(--studio-color,var(--accent));font-weight:650}
 .review-status>.desk-working-note{margin:0}
 .review-status-title{font-size:1.25rem;color:inherit}
-.review-status-step{margin:0;font-weight:600}
 .review-status>.bar{margin-top:.2rem}
 .stack:has(>.review-head .review-status)>.lede,.stack:has(>.review-head .review-status)>.activity-holder{display:none}
 .review-status .activity-job-head>.row-title{display:none}
