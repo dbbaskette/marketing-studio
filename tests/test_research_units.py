@@ -352,6 +352,58 @@ class UnitCheckTests(unittest.TestCase):
         self.assertIn('Set reviewer to', corrected[0]['validation_error'])
         self.assertEqual(len(sent), 9)
 
+    def test_retry_saved_web_captures_after_a_reviewer_expected_separate_originals(self):
+        """Three areas, five public captures each. A retry keeps the first ten checks."""
+        self.task['planning_questions'] = self.task['planning_questions'][:3]
+        affected = area_of('question-1')
+        checked = []
+        retrying = False
+
+        def worker(phase, data, instruction):
+            unit = data['_execution']['unit']
+            checked.append(unit)
+            result = review(data['review_template'])
+            if retrying:
+                self.assertIn('the capture itself is the source', instruction)
+                for source in data['sources']:
+                    self.assertIn('No separate original', source['original_view'])
+                    self.assertNotIn('original_text', source)
+                    self.assertIn('More than one instance keeps capacity.', source['text'])
+            elif data['assignment']['unit']['areas'] == [affected]:
+                for item in result['originals']:
+                    item.update(read_original=False, access_error='Reviewer expected original_text.')
+            elif unit == units.FINAL:
+                result['assessment'].update(coverage='needs-revision', note='Five unread sources.')
+            return result
+
+        transport = research_text.Transport(RUNTIME, worker)
+        def invoke(phase, guidance, payload, offered, fetch):
+            if phase == 'review':
+                return transport(phase, guidance, payload, offered, fetch)
+            self.assertFalse(retrying, 'a retry must reuse the evidence and written sections')
+            if phase == 'investigate':
+                area = payload['_execution']['stream']
+                sources = [{'file': f'sources/page-{n}.txt', 'origin': f'https://example.invalid/{area}/{n}',
+                            'permission': 'public', 'path': self.capture} for n in range(5)]
+                return section_cases.cases.SessionTests.cite_every(self, payload, sources)
+            return section_cases.SectionWorkflowTests.invoke(self, phase, guidance, payload, offered, fetch)
+
+        def run():
+            return self.workflow.run(self.root, self.task, invoke, section_policy=sections.pin(),
+                                     review_units=self.units, progress=self.states.append)
+
+        with self.assertRaises(research_quality.IncompleteCheck) as stopped:
+            run()
+        self.assertEqual(stopped.exception.coverage, {'read': 10, 'total': 15, 'unread': 5})
+        self.assertEqual(len(checked), 4)
+        retrying = True
+        checked.clear()
+        facts, _ = run()
+        self.assertEqual(len(checked), 2)
+        self.assertEqual(checked[-1], units.FINAL)
+        self.assertTrue(facts['review']['accepted'])
+        self.assertEqual(research_quality.coverage(facts['review'])['read'], 15)
+
     def test_an_unread_original_in_one_unit_retries_only_that_unit_and_the_final(self):
         self.task['source_mode'] = 'selected'
         unread = area_of('question-0')

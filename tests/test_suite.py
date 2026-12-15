@@ -71,7 +71,7 @@ class SuiteTests(unittest.TestCase):
                     'CLAUDE_CONFIG_DIR': str(self.home / '.claude'),
                     'STUDIOS_CONFIG': str(self.home / 'shared.json'), 'GIT_CONFIG_GLOBAL': os.devnull}
         for name in list(self.env):
-            if name.startswith(('ANTHROPIC_', 'OPENAI_', 'CLAUDECODE')):
+            if name.startswith(('ANTHROPIC_', 'OPENAI_', 'CLAUDECODE')) or name.endswith('_STUDIO_DATA'):
                 self.env.pop(name)
 
     def run_setup(self, source, *args, success=True):
@@ -148,6 +148,33 @@ class SuiteTests(unittest.TestCase):
                 done = subprocess.run([sys.executable, str(native), '--help'], env=self.env,
                                       capture_output=True, text=True, timeout=20)
                 self.assertEqual(done.returncode, 0, done.stderr)
+                # Loading the correct page is insufficient. Check which package a fresh
+                # bridge actually imported, even when both copies share a version number.
+                bridge = self.home / '.local/share/marketing-studio/current/marketing_studio/bridge.py'
+                probe = """
+import runpy, sys
+from pathlib import Path
+sys.argv = sys.argv[1:]
+try:
+    runpy.run_path(sys.argv[0], run_name='__main__')
+except SystemExit as stopped:
+    if stopped.code:
+        raise
+from studio_core import runtime, workspace_setup, research_text
+for module in (runtime, workspace_setup, research_text):
+    print(Path(module.__file__).resolve().parent)
+"""
+                shared = {'local': {'root': str(self.case / 'work')}, 'assistant': {'agent': 'codex'}}
+                handoff = json.dumps({'token': 'a' * 40, 'shared': shared})
+                done = subprocess.run([sys.executable, '-I', '-c', probe, str(bridge), identifier,
+                                       str(current.resolve()), '--prepare'], cwd=current,
+                                      env={**self.env, 'MARKETING_STUDIO_HANDOFF': handoff,
+                                           'GIT_AUTHOR_NAME': 'Fixture', 'GIT_COMMITTER_NAME': 'Fixture',
+                                           'GIT_AUTHOR_EMAIL': 'test@example.invalid',
+                                           'GIT_COMMITTER_EMAIL': 'test@example.invalid'},
+                                      capture_output=True, text=True, timeout=30)
+                self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+                self.assertEqual(done.stdout.splitlines()[-3:], [str((current / scripts / 'studio_core').resolve())] * 3)
         command = self.home / '.local/bin/marketing-studio'
         done = subprocess.run([str(command), 'status', '--json'], env=self.env,
                               capture_output=True, text=True, timeout=20)

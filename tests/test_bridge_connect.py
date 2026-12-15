@@ -184,6 +184,7 @@ finally:
             'STUDIOS_CONFIG': str(self.base / 'studios-config.json'),
             'MARKETING_STUDIO_DATA': str(self.base / 'marketing-data'),
             'BLOG_STUDIO_DATA': str(self.base / 'blog-data'),
+            'INFOGRAPHIC_STUDIO_DATA': str(self.base / 'infographic-data'),
             'TRAINING_STUDIO_DATA': str(self.base / 'training-data'),
             'PRESENTATION_STUDIO_DATA': str(self.base / 'presentation-data'),
             'GIT_CONFIG_GLOBAL': str(self.base / 'gitconfig'), 'GIT_CONFIG_NOSYSTEM': '1'})

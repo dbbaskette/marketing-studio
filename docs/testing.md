@@ -217,6 +217,12 @@ implementations are unchanged.
 
 ## Synthesis research integration
 
+For a launcher update, run the installed subset test in `test_suite.py`. It
+checks which Python files each studio bridge loads after the download is removed.
+The saved web capture retry in `test_research_units.py` starts with 10 of 15
+sources checked and verifies that the remaining review and final assessment
+can finish without collecting evidence or writing sections again.
+
 `test_research_contract.py` runs against Harness Research's `main`, checked as an install checks it, with
 synthetic dossiers and independent scripted invocations. Native integration suites
 cover research handoff, new versus legacy selection, source hashes, revision
