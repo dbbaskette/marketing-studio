@@ -838,7 +838,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
   //   parts     title(view, part), textOf(view, part), nameOf(view, part), single(part),
   //             noted(view, part)
   //   words()   {thing, sources, doing, steps, named, withOpening, chain, ready(tab)}
-  //   tools()   the Finishing tools, in panel order (see the Finishing parts below)
+  //   tools(held)  visible Finishing tools in panel order. tools() returns the full catalog.
   //   progress  stopped(held), show(held)
   // `held` is the studio's screen state for one item, with the field names Blog Studio's desk
   // uses: view, pending, status, stale, saving, saved, session, bar, selection, asking, notes,
@@ -1203,7 +1203,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     k.toolList = held => {
       const list = make('div', 'pick-cards desk-finish-tools');
       const groups=new Map();
-      for(const tool of a.tools() || []){const group=tool.group||'';if(!groups.has(group))groups.set(group,[]);groups.get(group).push(tool);}
+      for(const tool of a.tools(held) || []){const group=tool.group||'';if(!groups.has(group))groups.set(group,[]);groups.get(group).push(tool);}
       for(const [group,tools] of groups){
         if(group)list.append(make('h3','desk-tool-group',group));
         for(const tool of tools)list.append(a.ui.pickCard(tool.name, k.toolSays(held, tool.key) || tool.says, () => k.finishTool(held, tool.key)));

@@ -163,6 +163,7 @@ async function check(){
   await deskResearchSites();
   await deskResearchDefault();
   await deskProgress();
+  await deskProofreadingReadiness();
   await deskOutlineTab();
   await deskPartsList();
   await deskAddSource();
@@ -3963,6 +3964,57 @@ async function deskResearchDefault(){
   assert.deepEqual(ticks(),[false,true]);
   research='none';await begin();
   assert.deepEqual(ticks(),[false,false]);
+}
+async function deskProofreadingReadiness(){
+  // Even an untouched blog has review preferences in a real desk response.
+  const review={humanize:null,problem:''},check='Check spelling and grammar';
+  let view=startView({review});
+  const t=deskStartFixture((url,data)=>{
+    if(url.startsWith('/api/desk?'))return view;
+    if(url==='/api/desk-save')return view={...view,opening:data.text,revision:view.revision+1};
+  });
+  const offers=label=>[...t.nodes(),...descendants(t.f.get('actions'))].some(n=>n.textContent===label&&n.listeners.click);
+  const reopen=async()=>{t.f.run('studio.desk=null');await t.f.run("sRoute('desk','started','review')");};
+  await reopen();
+  t.f.run('sDeskResized()');
+  assert.ok(t.nodes().some(n=>n.textContent==='Researching')&&!offers(check));
+  view={...view,working:null,start:{...view.start,busy:false,problem:'Research stopped.'}};
+  await t.tick();t.f.run('sDeskResized()');
+  assert.ok(offers('Draft, then check')&&!offers(check),'resizing keeps recovery actions');
+  const section={id:'aaaaaaaa',heading:'First',brief:'Discuss the example.',text:'  '};
+  view=deskView({id:'started',review,opening:'  ',sections:[section],start:{...view.start,ended_at:new Date().toISOString(),step:null,problem:'',open:'outline'}});
+  await reopen();
+  assert.ok(offers('Write the draft')&&!offers(check)&&!offers('Review fixes'));
+  await t.click('Finishing');
+  assert.ok(t.nodes().some(n=>n.textContent==='Headline and opening'));
+  assert.ok(!t.nodes().some(n=>['Copy edit','Finish this post'].includes(n.textContent)));
+  view=deskView({id:'started',review,opening:'',sections:[]});
+  await reopen();
+  assert.equal(t.f.run('studio.desk.reading'),'edit');
+  assert.ok(!offers(check));
+  const editor=t.f.run('studio.desk.cards.opening.deskInput');
+  assert.ok(editor);
+  t.f.run("DESK_KIT.typed(studio.desk,'opening','First words.')");await t.tick();
+  assert.ok(offers('Review fixes'),'saving the first words enables review without a reload');
+  assert.equal(t.f.run('studio.desk.cards.opening.deskInput'),editor,'typing keeps the same editor');
+  t.f.run("DESK_KIT.typed(studio.desk,'opening','')");await t.tick();
+  assert.ok(!offers('Review fixes'));
+  view={...view,sections:[{...section,text:'First sentence.'}],working:{id:'f1',kind:'finish-facts',part:'finishing',busy:true,status:'working'}};
+  await reopen();
+  assert.ok(!offers(check),'no competing check during a background job');
+  const refresh=next=>{
+    t.f.set('nextView',next);
+    t.f.run('{const held=studio.desk,before=held.view;held.view=nextView;sDeskRefresh(held,before);}');
+  };
+  refresh({...view,working:null});
+  assert.ok(offers(check),'section text alone is enough after the job ends');
+  const previous=t.nodes().find(n=>n.textContent===check);
+  refresh({...view,working:null,sections:[section]});
+  assert.ok(!offers(check),'deleting the last words removes the action');
+  await previous.listeners.click();
+  assert.ok(!t.requests.some(r=>r.url==='/api/desk-review'),'a stale click cannot submit an empty draft');
+  refresh({...view,working:null,opening:'Opening only.',sections:[section]});
+  assert.ok(offers(check),'opening text alone is enough');
 }
 async function deskProgress(){
   let view=startView();

@@ -748,7 +748,9 @@ async function sDesk(ident){
   sDeskWatch(held);
 }
 function sDeskStarting(view){return DESK_KIT.starting(view);}
-function sDeskHasText(view){return !!view.opening||(view.sections||[]).some(section=>section.text);}
+// Match desk_finishing.request. Titles, briefs and saved review preferences are not prose.
+function sDeskHasText(view){return !!view.opening?.trim()||(view.sections||[]).some(section=>section.text?.trim());}
+function sDeskCanCheck(view){return !sDeskStarting(view)&&!view.working&&sDeskHasText(view);}
 function sDeskHasReview(view){return !!(view.review||view.finishing?.copyedit||view.jobs?.some(job=>job.kind==='finish-copyedit'));}
 
 // A start under way: nothing is needed from the person; the draft opens on its own.
@@ -1053,7 +1055,8 @@ async function sDeskGoogleBring(held){
 function sDeskToolbar(held){
   const view=held.view;
   const finishing=sButton('Finishing',()=>held.finish?sDeskFinishClose(held):sDeskFinishOpen(held),held.tab==='outline'?'':'filled');finishing.setAttribute('aria-pressed',String(!!held.finish));
-  const review=held.review||sDeskHasReview(view)?sButton('Review fixes',async()=>{await sDeskFlush(held);await sDeskOutlineFlush(held);sReviewEnter(held);sDeskRender(held);sDeskWatch(held);}):null;
+  held.hasText=sDeskHasText(view);
+  const review=held.hasText&&(held.review||sDeskHasReview(view))?sButton('Review fixes',async()=>{await sDeskFlush(held);await sDeskOutlineFlush(held);sReviewEnter(held);sDeskRender(held);sDeskWatch(held);}):null;
   const stop=held.view.working?sButton('Stop',async button=>{await busy(button,'Stopping…',async()=>{const before=held.view;held.view=await api('desk-stop',{id:held.id,job:held.view.working.id});sDeskRefresh(held,before);});}):null;
   const team=sDeskTeam(view);
   sFrame(view.title,sFold([team,stop,review,...sDeskShareMenu(held),finishing]),held.view.working?sDeskStatusWords(held):sDeskDriverWords(view)||sDeskDocWords(view)||sDeskKeptWords(view)||'On the desk',()=>sRoute('blogs'));
@@ -1153,7 +1156,7 @@ function sDeskFactsPointer(held){
 }
 function sDeskBench(held){
   if(typeof StudioShell==='undefined'||typeof StudioShell.arc!=='function')return null;
-  const view=held.view,start=view.start&&!sDeskHasText(view)?view.start:null,working=!!(view.working||start&&!start.problem);
+  const view=held.view,start=sDeskStarting(view)?view.start:null,working=!!(view.working||start&&!start.problem);
   // finished is the receipt for accepting an edit. Only publication records a published post.
   const hasText=sDeskHasText(view),finished=!!view.publication&&!working;
   // Reading and polishing the draft is still Make; Ship is Finishing and what follows it.
@@ -1167,6 +1170,7 @@ function sDeskBench(held){
   const checking=view.working?.kind==='finish-facts';
   const move=held.finish?.tool==='facts'&&!working?{title:view.finishing?.facts?.stale?'Check the updated draft':'Check facts against sources'}:stopped?{title:'It stopped and needs you',text:'See what happened below, then choose how to go on.'}
     :working||finished?null
+    :!hasText&&!view.sections.length&&!view.kept_notes?{title:'Start your draft',text:'Write the opening or add sections to the outline. You can check spelling and grammar once you have text.'}
     :!hasText?{title:'Write the draft from your outline',text:view.kept_notes&&!view.sections.length?'Your saved outline notes are below. Shape the outline from them, then write the draft.':'Shape the outline, then write the draft or one section at a time.'}
     :fixes?{title:fixes===1?'1 fix to review in your text':fixes+' fixes to review in your text',text:'Accept or reject each one where it is marked. Nothing changes until you do.'}
     :unchecked?{title:'Check your draft',text:'Review each suggestion before accepting it.'}
@@ -1185,6 +1189,14 @@ function sDeskBench(held){
   return bench;
 }
 function sDeskRender(held){
+  if(sDeskStarting(held.view))return sDeskProgress(held);
+  // A saved Review link or a completed outline can arrive before there is a draft.
+  if(held.mode==='review'&&!sDeskHasText(held.view)){
+    held.mode=null;
+    if(held.view.sections.length||held.view.kept_notes||held.view.start?.open==='outline'||held.view.conversation_scope==='outline')held.tab='outline';
+    else{held.tab='draft';held.reading='edit';held.activePart='opening';}
+    sDeskModeUrl(held);
+  }
   if(held.mode==='review')return sDeskReview(held);
   const view=held.view;held.reading=held.reading||'read';sDeskParts(held);held.shownReading=held.reading;held.shownPart=held.activePart;sDeskToolbar(held);held.layout=sDeskLayout();
   const status=sNode('p','quiet desk-save-state');status.setAttribute('role','status');status.setAttribute('aria-live','polite');held.status=status;
@@ -1365,8 +1377,17 @@ function sDeskAside(held){
 }
 
 // Saving as you type: one second after the last keystroke, against the revision last seen.
-// After a save: an image pasted as data is kept beside the text, so its card shows the reference instead.
-async function sDeskSaved(held,part,text){if(/data:image\//i.test(text)&&!held.pending[part]&&held.cards?.[part]&&sDeskCurrent(held)){const card=sDeskPart(held,part);held.cards[part].replaceWith(card);held.cards[part]=card;await sDeskImagesLoad(held);}}
+async function sDeskSaved(held,part,text){
+  // Ordinary typing saves without redrawing the desk. Update the actions only
+  // when the first words are written or the last ones are removed.
+  if(sDeskCurrent(held)&&held.hasText!==sDeskHasText(held.view)){
+    sDeskToolbar(held);
+    if(held.bench?.parentNode)held.bench=sDeskSwap(held.bench,sDeskBench(held));
+    sDeskPanelSync(held);
+  }
+  // A pasted image is kept beside the text, so show the reference instead.
+  if(/data:image\//i.test(text)&&!held.pending[part]&&held.cards?.[part]&&sDeskCurrent(held)){const card=sDeskPart(held,part);held.cards[part].replaceWith(card);held.cards[part]=card;await sDeskImagesLoad(held);}
+}
 // Review mode's paragraph editor saves first, then every part typing left waiting.
 function sDeskFlush(held){return DESK_KIT.flush(held);}
 function sDeskStale(held){return DESK_KIT.stale(held);}
@@ -1518,6 +1539,7 @@ function sDeskFinishClose(held){return DESK_KIT.finishClose(held);}
 // land as one review in the text beside the Quick check; Check facts against sources runs
 // last, and its findings wait under Check claims. Each tool below still runs on its own.
 function sDeskFinishPass(held){
+  if(!sDeskHasText(held.view))return sNode('p','quiet','Add text to the opening or a section to unlock proofreading and other draft checks.');
   const view=held.view,level=view.review?.humanize||'medium',voice=view.review?.voice_guide?.id;
   const run=sButton('Finish this post',async button=>{await sDeskFlush(held);await sDeskOutlineFlush(held);if(held.stale)return;sReviewEnter(held);sDeskRender(held);await sReviewCheck(held,button,level,voice||undefined,true);},'filled');
   run.disabled=!sDeskCan(held)||!!view.working;
@@ -2052,15 +2074,15 @@ function sReviewState(held){
   }
   if(human&&!working&&view.review?.problem)failed.push(['humanize',view.review.problem]);
   const all=sets.flatMap(([,set])=>set.items);
-  return {sets,working,human,parts,pending,shown,filter,fits,gone,doc,ready:shown.filter(item=>!item.flag&&!item.docFlag),flagged:shown.filter(item=>item.flag),overlapping:shown.filter(item=>item.docFlag&&!item.flag),failed,any:sets.length>0,total:all.length,applied:all.filter(item=>item.state==='applied').length};
+  return {canCheck:sDeskCanCheck(view),sets,working,human,parts,pending,shown,filter,fits,gone,doc,ready:shown.filter(item=>!item.flag&&!item.docFlag),flagged:shown.filter(item=>item.flag),overlapping:shown.filter(item=>item.docFlag&&!item.flag),failed,any:sets.length>0,total:all.length,applied:all.filter(item=>item.state==='applied').length};
 }
 // Drawn again only when what it shows changes, so a poll never swaps a button being pressed.
 function sReviewToolbar(held,state,force=false){
-  const ran=state.any||!!state.working||state.failed.length>0,view=held.view;
+  const ran=state.canCheck&&(state.any||state.failed.length>0),view=held.view;
   const key=JSON.stringify([view.title,state.working?.kind||null,!!view.working,sDeskCan(held),sNarrow(),ran,view.google?.url||'',!!view.google_suggestions,sDeskDocWords(view),view.publication||'']);
   if(!force&&held.review?.toolbarKey===key&&studio.screen==='desk')return;if(held.review)held.review.toolbarKey=key;
   // Before any check there is one way to start it, in the page: no Check again.
-  const again=ran?sButton('Check again',button=>sReviewCheck(held,button)):null;if(again)again.disabled=!sDeskCan(held)||!!view.working;
+  const again=ran?sButton('Check again',button=>sReviewCheck(held,button)):null;if(again)again.disabled=!sDeskCan(held);
   const full=sButton('Edit everything',()=>sReviewLeave(held,'full'));
   sFrame(view.title,sFold([again,full,...sDeskShareActions(held)]),state.working?sReviewDoing(state):sDeskDocWords(view)||'Review draft',()=>sReviewLeave(held));
 }
@@ -2087,7 +2109,7 @@ function sDeskReview(held,keep=null){
 function sReviewHead(held,state){
   const head=sNode('div','review-head'),editable=sDeskCan(held)&&sReviewFree(held),noun=state.human?['suggestion','suggestions']:['fix','fixes'];
   const voice=held.view.review?.voice_guide;if(voice)head.append(sNode('p','quiet','Voice guide: '+voice.name+' · revision '+voice.revision+'. Wording changes are suggestions; nothing is applied automatically.'));
-  if(held.review?.pendingVoice){const selected=held.review.pendingVoice;head.append(sCard('Use your selected voice',sNode('p','quiet',selected.name+'. This Doc was already on the desk. Start a new check to use the voice you selected; the existing review is kept until then.'),sButton('Polish with the selected voice',button=>sReviewCheck(held,button,selected.humanize,selected.guide),'filled')));}
+  if(state.canCheck&&held.review?.pendingVoice){const selected=held.review.pendingVoice;head.append(sCard('Use your selected voice',sNode('p','quiet',selected.name+'. This Doc was already on the desk. Start a new check to use the voice you selected; the existing review is kept until then.'),sButton('Polish with the selected voice',button=>sReviewCheck(held,button,selected.humanize,selected.guide),'filled')));}
   if(state.working){
     // One status box for what the person is waiting on: what is being done, in which step,
     // what it is doing this moment, and Stop. The page's own lede and activity lines give
@@ -2100,10 +2122,11 @@ function sReviewHead(held,state){
   }else if(held.view.working){const line=sNode('p','desk-working-note',sDeskStatusWords(held));line.setAttribute('role','status');head.append(line);}  // A Quick check Fix, say.
   state.failed.forEach(([tool,error],index)=>{
     const said=sAdd(sNode('div','decision-notice desk-problem'),sNode('p','',(tool==='humanize'?'The check for machine-like wording did not finish: ':'The check did not finish: ')+error));
-    if(!state.working&&index===state.failed.length-1){const again=sButton('Check again',button=>sReviewCheck(held,button),'filled');again.disabled=!sDeskCan(held);said.append(sReviewMark(again,'check-again'));}
+    if(state.canCheck&&index===state.failed.length-1){const again=sButton('Check again',button=>sReviewCheck(held,button),'filled');again.disabled=!sDeskCan(held);said.append(sReviewMark(again,'check-again'));}
     head.append(said);
   });
-  if(!state.any&&!state.working&&!state.failed.length)return sAdd(head,state.doc.count?sDocPendingLine(state.doc.count):null,state.doc.count?sDocKey():null,sReviewStart(held));
+  if(!state.working&&!sDeskHasText(held.view))return sAdd(head,sNode('p','quiet','Add text to the opening or a section to check spelling and grammar.'),sButton('Edit draft',()=>sReviewLeave(held,'full')));
+  if(!state.any&&!state.working&&!state.failed.length)return sAdd(head,state.doc.count?sDocPendingLine(state.doc.count):null,state.doc.count?sDocKey():null,state.canCheck?sReviewStart(held):null);
   if(state.pending.length){
     const count=sNode('p','review-count',state.pending.length+' '+noun[state.pending.length===1?0:1]+' to review');count.setAttribute('role','status');count.tabIndex=-1;sReviewMark(count,'count');
     const all=sButton('Accept all ('+state.ready.length+')',button=>sReviewAcceptAll(held,state.ready.map(item=>item.key),button),'filled');all.disabled=!editable||!state.ready.length;sReviewMark(all,'accept-all');
@@ -2178,13 +2201,14 @@ function sReviewGoogle(held){
   return out;
 }
 function sReviewLede(state){
+  if(!state.canCheck&&!state.working)return '';
   if(!state.any&&!state.working&&!state.failed.length)return 'Check the draft to see fixes marked in the text. Nothing changes until you accept one.';
   if(state.working?.kind==='finish-humanize')return 'The fixes are marked in your text while the wording check looks for sentences that read as machine-written. Accept or reject them meanwhile.';
   if(state.working)return state.human?'Copy edit is reading your draft for spelling, grammar and wordy sentences, then the wording check looks for sentences that read as machine-written. Read or edit it meanwhile.':'Copy edit is reading your draft for spelling, grammar and wordy sentences. Read or edit it meanwhile.';
   if(state.any&&!state.pending.length&&!state.failed.length)return (state.human?'Every suggestion is reviewed.':'Every fix is reviewed.')+' Click any paragraph to keep editing, or Check again for the latest text.';
   return state.human?'Each suggestion is marked in your text, labelled as a fix or as more human-sounding wording: struck words go, highlighted words come in. Accept or reject each one, or click a paragraph to edit it yourself. Nothing changes until you accept.':'Each fix is marked in your text: struck words go, highlighted words come in. Accept or reject each one, or click a paragraph to edit it yourself. Nothing changes until you accept.';
 }
-function sReviewHeadKey(held,state){const g=held.review?.google,proof=sReviewFindings(held,state);return JSON.stringify([state.doc?.count||0,state.overlapping?.length||0,state.working?.id||null,state.working?.kind||null,state.failed,state.sets.map(([tool,set])=>[tool,set.job,set.items.length]),state.applied,state.pending.length,state.shown.map(item=>[item.key,item.number,item.flag,item.docFlag,item.after,item.carriedBy]),state.filter,state.human,sReviewFree(held),!!held.view.working,sDeskCan(held),!!held.view.google_suggestions,held.view.google?.url||'',g?[!!g.plan,!!g.sent,g.problem]:null,proof?[proof.findings.map(found=>found.key),proof.revision===held.view.revision]:null]);}
+function sReviewHeadKey(held,state){const g=held.review?.google,proof=sReviewFindings(held,state);return JSON.stringify([state.doc?.count||0,state.overlapping?.length||0,state.working?.id||null,state.working?.kind||null,state.failed,state.sets.map(([tool,set])=>[tool,set.job,set.items.length]),state.applied,state.pending.length,state.shown.map(item=>[item.key,item.number,item.flag,item.docFlag,item.after,item.carriedBy]),state.filter,state.human,state.canCheck,sReviewFree(held),held.view.working?.kind,sDeskCan(held),!!held.view.google_suggestions,held.view.google?.url||'',g?[!!g.plan,!!g.sent,g.problem]:null,proof?[proof.findings.map(found=>found.key),proof.revision===held.view.revision]:null]);}
 function sReviewHeadShow(held){if(!held.review?.head)return;sReviewHeadReplace(held,sReviewState(held));}
 // The head drawn again with focus where it was: each control that can hold it is marked with
 // data-focus, and the same control in the new head takes it back. A Quick check finding that
@@ -2406,6 +2430,8 @@ async function sReviewFlush(held){if(held.review?.editing)await sReviewClose(hel
 async function sReviewCheck(held,button,humanize,voiceGuide,claims=false){
   await busy(button,'Starting…',async()=>{try{
     await sReviewFlush(held);await sDeskFlush(held);if(held.stale)return;
+    // Saving the current paragraph may have removed the last words.
+    if(!sDeskCanCheck(held.view)||held.review?.editing?.dirty||Object.keys(held.pending||{}).length)return;
     // Check again sends no strength: the server reuses the one pinned for this blog.
     const before=held.view;held.view=await api('desk-review',{id:held.id,seen:held.view.revision,...(humanize===undefined?{}:{humanize}),...(voiceGuide===undefined?{}:{voice_guide:voiceGuide}),...(claims?{claims:true}:{})});
     if(held.review){held.review.google=null;held.review.picks={};held.review.ask=null;held.review.pendingVoice=null;}
@@ -2480,7 +2506,7 @@ async function sReviewRejectAll(held,open,button){
 // short pause after the last change, so autosaves while typing do not each read it again.
 function sReviewProof(held,now=false){
   const r=held.review,revision=held.view?.revision;
-  if(!r||!held.view.review?.humanize||r.proofing||r.proof?.revision===revision)return;
+  if(!r||!held.view.review?.humanize||!sDeskHasText(held.view)||r.proofing||r.proof?.revision===revision)return;
   if(!now&&r.proof){
     if(r.proofTimer&&r.proofWanted===revision)return;
     if(r.proofTimer&&typeof clearTimeout==='function')clearTimeout(r.proofTimer);
@@ -2538,7 +2564,18 @@ function sDeskSheetOpened(){const held=studio.desk;if(studio.screen!=='desk'||!h
 function sDeskSheetClosed(){const held=studio.desk;if(!held?.panelUnder)return;held.panelUnder=false;if(held.panel)held.panel.hidden=false;}
 // Turning a phone or resizing the window across a layout redraws the desk in the new one.
 function sDeskLayout(){return DESK_KIT.layout();}
-function sDeskResized(){const held=studio.desk;if(!held||!sDeskCurrent(held)||held.layout===sDeskLayout())return;if(held.mode==='review'){if(!held.review?.editing){held.layout=sDeskLayout();sDeskReview(held);}return;}if(!held.cards&&held.tab!=='outline')return;held.layout=sDeskLayout();held.panelUnder=!!studio.sheet&&!!held.finish&&sDeskFloating();sDeskRender(held);}  // A sheet open across the change stays on top.
+function sDeskResized(){
+  const held=studio.desk;
+  // Progress owns the page until the start ends, including when it needs a retry.
+  if(!held?.view||!sDeskCurrent(held)||sDeskStarting(held.view)||held.layout===sDeskLayout())return;
+  if(held.mode==='review'){
+    if(!held.review?.editing)sDeskRender(held);
+    return;
+  }
+  if(!held.cards&&held.tab!=='outline')return;
+  held.panelUnder=!!studio.sheet&&!!held.finish&&sDeskFloating();  // Keep an open sheet on top.
+  sDeskRender(held);
+}
 // The shared desk kit (ui-kit/drafting.js), bound to Blog Studio's controls, requests, words,
 // parts and Finishing tools. Each member names Blog's function when it is called, so the kit
 // can be built here, before anything runs, and a check that swaps a global still reaches it.
@@ -2574,7 +2611,7 @@ const DESK_KIT=Drafting.kit({
   },
   parts:{title:(view,part)=>part==='title'?'Title':part==='opening'?'Opening':deskHeading(((view.sections||[]).find(row=>row.id===part)||{}).heading),textOf:(view,part)=>deskTextOf(view,part),nameOf:(view,part)=>deskPartName(view,part),single:part=>part==='title',noted:(view,part)=>(view.sections||[]).some(row=>row.id===part)},
   words:()=>({thing:'draft',sources:DESK_SOURCES,doing:DESK_DOING,steps:DESK_STEPS,named:['desk-section','desk-selection'],withOpening:['desk-first-pass'],chain:['desk-revise-all'],ready:tab=>tab==='outline'?'The outline is ready. Shape it here, then write the draft.':'The draft is ready. Edit it here.'}),
-  tools:()=>DESK_TOOLS,
+  tools:held=>held&&!sDeskHasText(held.view)?DESK_TOOLS.filter(tool=>tool.key==='headline'):DESK_TOOLS,
   progress:{stopped:held=>sDeskStopped(held),show:held=>sDeskProgress(held)},
 });
 if(typeof window.addEventListener==='function')window.addEventListener('resize',()=>{if(typeof clearTimeout==='function')clearTimeout(window.deskResize);window.deskResize=setTimeout(sDeskResized,150);});
