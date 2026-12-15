@@ -294,9 +294,33 @@ class PinnedReviewTests(unittest.TestCase):
         text, _ = research_text.Transport(RUNTIME, call)('review', 'Guide', data, offered, False)
         self.assertFalse(self.helper_refuses(json.loads(text)))
         self.assertIn('review_outline', sent[0][1])
+        for payload, instruction in sent:
+            capture = payload['sources'][0]
+            self.assertEqual(capture['text'], TEXT)
+            self.assertNotIn('original_text', capture)
+            self.assertIn('No separate original', capture['original_view'])
+            self.assertIn('the capture itself is the source', instruction)
+            self.assertNotIn('Read original_text before attesting to read_original', instruction)
         error = sent[1][0]['validation_error']
         self.assertIn('- facts: set verdict', error)
         self.assertIn('- assessment.note must explain the assessment.', error)
+
+    def test_pinned_original_never_falls_back_to_the_capture(self):
+        source = {'file': 'sources/source.txt', 'origin': 'document', 'title': 'Test',
+                  'text': TEXT, 'original': 'originals/test.txt'}
+        def call(phase, payload, instruction):
+            self.assertIn('For a pinned original, also read original_text', instruction)
+            self.assertEqual(payload['sources'][0]['text'], TEXT)
+            self.assertEqual(payload['sources'][0]['original_text'], 'Full original')
+            return review(self.template)
+        transport = research_text.Transport(RUNTIME, call)
+        with self.assertRaisesRegex(ValueError, 'original is missing'):
+            transport('review', 'Guide', {'review_template': self.template}, [source], False)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'original.txt'
+            path.write_text('Full original')
+            transport('review', 'Guide', {'review_template': self.template},
+                      [dict(source, original_path=path)], False)
 
     def test_a_native_review_check_uses_its_template(self):
         spec = {'kind': 'research-json', 'captures': [], 'runtime': RUNTIME, 'review_template': self.template}

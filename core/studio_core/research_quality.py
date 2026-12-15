@@ -82,4 +82,4 @@ class IncompleteCheck(ValueError):
                          f'{coverage["total"]} required sources and could not finish. '
                          'Unread does not mean incorrect. Evidence, section drafts and the '
                          'review notes are kept; no new investigation or rewrite was started. '
-                         'Retry the independent check after resolving its time, allowance or source-access limit.')
+                         'Retry the independent check to review the saved evidence again.')

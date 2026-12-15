@@ -23,7 +23,7 @@ Suppose you have release notes and want to explain one change to customers. In *
 3. **Read the draft on the desk.** Edit the text yourself, select a passage to rephrase, or leave a note asking for a section rewrite. **History** lets you compare versions.
 4. **Finish and share.** In **Finishing**, choose **Finish this post** for copy edits, wording suggestions and a claim check when sources are available. Accept or reject changes in context. Open **Share** to copy or download the result, or review the changes to send to a Google Doc. **Mark as published** records where you published it.
 
-If research stops before writing, **Draft, then check** uses the saved brief and source settings. The unfinished report stays on this computer. **Retry** resumes the research-first path.
+If research stops before writing, **Draft, then check** uses the saved brief and source settings. The unfinished report stays on this computer. **Retry** resumes the research-first path. If the source check stops partway through, choose **Write draft now** to draft and check claims afterward or **Retry source check** to finish checking first. Expand **Saved research and check details** to see what was kept.
 
 ## Already have a draft or a live post?
 

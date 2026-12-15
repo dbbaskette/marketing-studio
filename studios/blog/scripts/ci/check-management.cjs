@@ -3970,8 +3970,10 @@ async function deskResearchDefault(){
 async function deskCurrentStatus(){
   const review={humanize:null,problem:''},geo_review={status:'waiting',waiting:'draft'};
   let view=startView({review,geo_review});
-  const t=deskStartFixture(url=>url.startsWith('/api/desk?')?view:null);
+  const t=deskStartFixture(url=>url.startsWith('/api/desk?')?view:
+    url==='/api/desk-retry'?startView({review,start:{...startView().start,research_progress:view.start.research_progress}}):null);
   t.f.enableBand();
+  t.f.run(fs.readFileSync('skills/blog-studio/assets/management/research.js','utf8'));
   const status=()=>t.nodes().find(n=>n.classList.contains('move-card'));
   const message=()=>descendants(status()).map(n=>n.textContent).join(' ');
   const check=(title,words,state)=>{
@@ -3992,6 +3994,16 @@ async function deskCurrentStatus(){
   check('Research stopped',/Nothing is running/,'yours');
   assert.ok(!t.nodes().some(n=>n.className==='geo-pointer-says'));
   const open=async found=>{view=found;t.f.run('studio.desk=null');await t.f.run("sRoute('desk','started','review')");};
+  const stopped={...view,start:{...view.start,research_progress:{phase:'check-incomplete',review_coverage:{read:10,total:15,unread:5}}}};
+  await open(stopped);
+  check('Source check stopped',/10 of 15 sources checked. Nothing is running/,'yours');
+  assert.ok(t.nodes().some(n=>n.textContent==='Saved research and check details'));
+  await t.click('Retry source check');
+  assert.deepEqual(t.requests.find(r=>r.url==='/api/desk-retry').data,{id:'started'});
+  assert.ok(!t.nodes().some(n=>n.textContent==='Independent check incomplete'));
+  await open(stopped);
+  await t.click('Write draft now');
+  assert.deepEqual(t.requests.filter(r=>r.url==='/api/desk-retry').at(-1).data,{id:'started',draft_first:true});
   await open(deskView({id:'started',review,opening:'',sections:[{id:'aaaaaaaa',heading:'One',text:''}]}));
   check('Outline ready',/Write the draft/,'yours');
   const draft=deskView({id:'started',review}),job={id:'f1',kind:'finish-facts',part:'finishing',busy:true};
