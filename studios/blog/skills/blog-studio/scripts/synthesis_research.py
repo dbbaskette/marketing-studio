@@ -220,7 +220,13 @@ def generate(
             purpose='review' if phase == 'review' else 'research',
         )
         number = (data.get('_execution') or {}).get('round', rounds[0])
-        tell({'round': number, 'phase': phase})
+        tell(
+            {
+                'round': number,
+                'phase': phase,
+                **({'round_limit': 1} if run.get('pause_after_review') else {}),
+            }
+        )
         began, outcome = time.monotonic(), 'failed'
         with (
             blog_worker.metered() as jobs,
@@ -495,6 +501,7 @@ def generate(
                 sources,
                 limit=run['research_execution']['workers'],
                 review_units=research_units.of(run['research_execution']),
+                pause_after_review=run.get('pause_after_review', False),
                 progress=tell,
                 cancelled=stop.is_set,
                 earlier=earlier,

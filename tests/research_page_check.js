@@ -200,15 +200,45 @@ const key=(editor,k)=>all(editor.node).find(n=>n.dataset.key===k);
  }
  const corrected=all(kit.progress({phase:'synthesize',round:2,round_limit:3,agents:{count:1},correction:{areas:[],notes:['Synthetic prose correction']}}));
  assert.ok(corrected.some(n=>n.textContent==='Correction round 2 of 3'));
- assert.ok(corrected.some(n=>n.textContent.includes('sources are not being researched again')));
+ assert.ok(corrected.some(n=>n.textContent.includes('Only the report needs edits.')));
  assert.ok(corrected.some(n=>n.textContent==='Synthetic prose correction'));
+ const longNote = 'A long reviewer note. '.repeat(50);
+ const revisionState={phase:'investigate',round:2,round_limit:3,first_finding_seconds:12730.5,timing:{elapsed_seconds:12740},
+   correction:{areas:['b','a'],notes:['A specific reason',longNote],verdicts:['narrow','assessment']},
+   streams:[{id:'a',title:'Which…',questions:['Which sources?',{question:'How current?'}],status:'working'},
+     {id:'b',title:'Context',questions:['Who?'],status:'working'},{id:'c',questions:['When?'],status:'kept'}]};
+ const revising=all(kit.progress(revisionState)), byKey=k=>revising.find(n=>n.dataset.key===k);
+ assert.deepEqual(revising.filter(n=>n.className==='research-area-number').map(n=>n.textContent),['Area 01','Area 02','Area 03']);
+ assert.equal(revising.filter(n=>n.textContent==='Which sources?').length,1);
+ assert.equal(byKey('research-area-a-toggle').textContent,'1 more question');
+ assert.equal(byKey('research-area-b-toggle').textContent,'1 question');
+ assert(!byKey('research-area-c-toggle'));
+ assert(revising.some(n=>n.textContent.includes('go beyond what the sources say')));
+ assert(revising.some(n=>n.textContent.includes('revisits areas 01 and 02')));
+ assert(revising.some(n=>n.textContent.includes('Evidence for area 03 is saved.')));
+ assert.equal(byKey('research-correction-toggle').textContent,'Read 2 reviewer notes');
+ assert(!byKey('research-correction').open && !byKey('research-note-2-1').open);
+ assert(all(byKey('research-note-2-1')).some(n=>n.textContent===longNote));
+ assert(revising.find(n=>n.className==='research-review-preview').textContent.length<=126);
+ assert(all(byKey('research-timing')).some(n=>n.textContent==='First finding saved after 3 hr 32 min'));
+ assert(!revising.some(n=>n.textContent.includes('terminal confirmation')));
+ assert(all(kit.progress({...revisionState,correction:{...revisionState.correction,verdicts:['unsupported']}})).some(n=>n.textContent==='Some claims need stronger evidence'));
+ const decision=all(kit.progress({...revisionState,phase:'revision-requested',round:1,round_limit:1}));
+ assert(decision.some(n=>n.textContent==='The reviewer flagged areas 01 and 02. Evidence for area 03 is saved.'));
+ assert(!decision.some(n=>n.className==='research-agent-count'));
+ assert(decision.some(n=>n.dataset.key==='research-record'));
+ assert(!decision.some(n=>/Working now|Correction round|are checking the research/.test(n.textContent)));
+ const legacy=all(kit.progress({...revisionState,correction:{areas:['unknown'],notes:[null,'  ','Saved note']}}));
+ assert(legacy.some(n=>n.textContent==='Read 1 reviewer note'));
+ assert(legacy.some(n=>n.textContent.includes('revisits 1 research area')));
+ assert(!legacy.some(n=>n.textContent.includes('go beyond what the sources say')));
  const previewState={phase:'review',first_readable_seconds:2,combining:[{id:'area1',questions:['Saved question'],status:'kept',preview:{basis:'revision1',sections:[{title:'Saved heading',text:'Saved prose is visible without another author.'}],sources:[{title:'Selected source',permission:'selected'}]}}]};
  const early={phase:'investigate',first_finding_seconds:1,streams:[{id:'fast',status:'kept',questions:['Fast area'],evidence:{basis:'current-basis',generation:2,attempt:3,facts:[{statement:'Accepted early statement',citations:[{source:'s1',quote:'Quoted evidence'}]}],sources:[{id:'s1',title:'Fixture source',origin:'Selected fixture',permission:'selected',context:'partial'}],limitations:['Remaining uncertainty']}},{id:'slow',status:'working'}]};
- const earlyNodes=all(kit.progress(early));assert(earlyNodes.some(n=>n.textContent==='Accepted early statement'));assert(earlyNodes.some(n=>n.textContent.includes('Unreviewed evidence draft')));assert(earlyNodes.some(n=>n.textContent.includes('1 research areas remain')));assert(earlyNodes.some(n=>n.textContent.includes('generation 2 · attempt 3')));assert(earlyNodes.some(n=>n.textContent==='Limitation: Remaining uncertainty'));
+ const earlyNodes=all(kit.progress(early));assert(earlyNodes.some(n=>n.textContent==='Accepted early statement'));assert(earlyNodes.some(n=>n.textContent.includes('Unreviewed evidence draft')));assert(earlyNodes.some(n=>n.textContent.includes('1 research area has no preview yet')));assert(earlyNodes.some(n=>n.textContent.includes('generation 2 · attempt 3')));assert(earlyNodes.some(n=>n.textContent==='Limitation: Remaining uncertainty'));
  for(const phase of ['stopped','stopping','paused','invalidated'])assert(!all(kit.progress({...early,phase})).some(n=>n.textContent==='Accepted early statement'));
  assert(!all(kit.progress({...early,streams:[{...early.streams[0],status:'waiting'}]})).some(n=>n.textContent==='Accepted early statement'));
  const draftNodes=all(kit.progress(previewState));assert.ok(draftNodes.some(n=>n.textContent==='Draft—independent check pending'));assert.ok(draftNodes.some(n=>n.textContent==='Saved prose is visible without another author.'));assert.ok(draftNodes.some(n=>n.textContent.includes('Not eligible for final delivery')));
- const completeNodes=all(kit.progress({...previewState,phase:'complete',checked_result_seconds:9}));assert.ok(completeNodes.some(n=>n.textContent==='Superseded by the checked research report.'));assert.ok(completeNodes.some(n=>n.textContent.includes('checked result at 9 seconds')));
+ const completeNodes=all(kit.progress({...previewState,phase:'complete',checked_result_seconds:9}));assert.ok(completeNodes.some(n=>n.textContent==='Superseded by the checked research report.'));assert.ok(completeNodes.some(n=>n.textContent.includes('Report checked after 9 seconds')));
  let savedNote={revision:0,draft:null},failure='',releaseSave=null;
  const notes=async(id,sent)=>{if(failure)throw Error(failure);if(sent.action==='save'){if(releaseSave)await new Promise(resolve=>releaseSave(resolve));savedNote={revision:savedNote.revision+1,draft:{...(savedNote.draft||{}),...JSON.parse(JSON.stringify(sent.patch))}};}return JSON.parse(JSON.stringify(savedNote));};
  const hooks={notesScope:'synthetic-notes',notes};

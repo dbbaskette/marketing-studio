@@ -4018,8 +4018,38 @@ input.desk-text {
 .research-agent-caption{display:flex;flex-direction:column;font-size:.8rem;line-height:1.4}
 .research-agent-caption small{font-size:.75rem}
 .research-agent-roles{max-width:26rem;margin:.6rem 0 0;padding-left:1.4rem;font-size:.85rem;overflow-wrap:anywhere}
-.research-correction{padding:.8rem 1rem;background:var(--selection);border-left:3px solid var(--accent);font-size:.9rem;overflow-wrap:anywhere}
-.research-correction-title{font-weight:650;margin:0 0 .35rem}
+.research-correction {
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--selection-line);
+  border-radius: 1rem;
+  background: linear-gradient(110deg, var(--selection), var(--paper));
+  overflow-wrap: anywhere;
+}
+.research-correction-title, .research-area-number, .research-review-label {
+  color: var(--accent);
+  font-size: .78rem;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.research-correction-reason { margin: .35rem 0 .2rem; font-size: 1.15rem; line-height: 1.35; text-wrap: pretty; }
+.research-correction .research-correction-details { margin: .35rem 0 -.55rem; }
+.research-correction summary { color: var(--accent); font-size: .9rem; font-weight: 600; }
+.research-review-notes { padding: 0 0 .5rem 1.6rem; margin: 0; font-size: .94rem; }
+.research-review-notes > li { padding: .65rem 0 0 .25rem; border-top: 1px solid var(--hair); }
+.research-review-notes > li::marker { font-weight: 650; color: var(--quiet); }
+.research-review-detail > summary { min-height: 2.75rem; padding-bottom: .5rem; cursor: pointer; }
+.research-review-text, .research-review-preview {
+  display: block;
+  max-width: 70ch;
+  margin-top: .25rem;
+  white-space: pre-wrap;
+  color: var(--ink);
+  font-weight: 400;
+  line-height: 1.55;
+}
+.research-review-detail[open] .research-review-preview { display: none; }
+.research-review-detail[open] .research-review-text { margin-top: 0; }
 .research-correction-details>summary{cursor:pointer;min-height:2.75rem;padding:.65rem 0}
 .research-correction-details li+li{margin-top:.6rem}
 .research-progress :is(summary,.button){scroll-margin-top:5rem;scroll-margin-bottom:calc(var(--tab-bar-room,0px) + 1rem)}
@@ -4040,14 +4070,73 @@ input.desk-text {
 .research-evidence-meter::-webkit-progress-bar{background:var(--hair)}
 .research-evidence-meter::-webkit-progress-value{background:var(--accent)}
 .research-evidence-meter::-moz-progress-bar{background:var(--accent)}
-.research-areas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));list-style:none;margin:0;padding:0;gap:1.2rem}
-.research-area{min-width:0;padding-top:1rem;border-top:1px solid var(--hair)}
-.research-area>*+*{margin-top:.6rem}
-.research-area-state{font-size:.85rem;font-weight:600}
-.research-area-question{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;font-size:.95rem;line-height:1.5}
-.research-area-details>summary{min-height:2.75rem;cursor:pointer;padding:.6rem 0;font-size:.85rem;color:var(--quiet)}
-.research-questions{padding-left:1.2rem;overflow-wrap:anywhere;font-size:.9rem}
-.research-questions>li+li{margin-top:.6rem}
+/* The tint identifies a column. The bead and its text carry the status. */
+.research-areas {
+  display: grid;
+  container: research-areas / inline-size;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr));
+  list-style: none;
+  margin: .9rem 0 0;
+  padding: 0;
+  gap: 1rem;
+}
+.research-area {
+  --area-color: var(--blog);
+  --area-wash: var(--blog-wash);
+  --curve: 90% 0%;
+  min-width: 0;
+  border: 1px solid var(--hair);
+  border-color: color-mix(in srgb, var(--area-color) 40%, var(--paper));
+  border-radius: 1rem;
+  background: linear-gradient(150deg, var(--area-wash) 5%, color-mix(in srgb, var(--area-wash) 42%, var(--paper)));
+  padding: 1rem 1.1rem;
+  overflow-wrap: anywhere;
+}
+.research-area:nth-child(4n+2) {
+  --area-color: var(--training);
+  --area-wash: var(--training-wash);
+  --curve: 70% 110%;
+}
+.research-area:nth-child(4n+3) {
+  --area-color: var(--infographic);
+  --area-wash: var(--infographic-wash);
+  --curve: 100% 100%;
+}
+.research-area:nth-child(4n) {
+  --area-color: var(--presentation);
+  --area-wash: var(--presentation-wash);
+  --curve: 60% -20%;
+}
+@container research-areas (35rem <= width < 53rem) {
+  .research-area:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+.research-area-number {
+  position: relative;
+  color: var(--area-color);
+  font-variant-numeric: tabular-nums;
+}
+.research-area-number::after {
+  content: "";
+  position: absolute;
+  top: -1rem;
+  right: -1.1rem;
+  width: min(10rem, 60%);
+  height: 2.8rem;
+  border-top-right-radius: 1rem;
+  background: repeating-radial-gradient(ellipse 55% 125% at var(--curve), currentColor 0 1.5px, transparent 2px 8px);
+  mask-image: linear-gradient(110deg, transparent, currentColor);
+  opacity: .45;
+  pointer-events: none;
+}
+.research-area-state { margin-top: .75rem; font-size: .85rem; font-weight: 550; }
+.research-area-state .bead { width: 1rem; height: 1rem; }
+.research-area-question { margin-top: .55rem; font-weight: 600; line-height: 1.45; text-wrap: pretty; max-width: 65ch; }
+.research-area-details { margin: .75rem 0 -.65rem; border-top: 1px solid color-mix(in srgb, var(--area-color) 24%, transparent); }
+.research-area-details > summary { min-height: 2.75rem; cursor: pointer; padding: .65rem 0; font-size: .9rem; color: var(--area-color); font-weight: 600; }
+.research-questions { margin: 0 0 .65rem; padding-left: 1.2rem; font-size: .94rem; max-width: 65ch; }
+.research-questions > li::marker { color: var(--area-color); }
+.research-questions > li + li { margin-top: .7rem; }
+.research-progress > .research-evidence-meter { margin-top: .5rem; height: .3rem; border-radius: 1rem; overflow: hidden; }
 .research-timing{font-size:.85rem}
 .research-preview-text{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
 .research-source-editor .check{min-height:2.75rem;align-items:center}

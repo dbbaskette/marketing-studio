@@ -484,6 +484,56 @@ class DeskResearchTests(Fixture):
         if research_units.capability(RUNTIME):
             self.assertTrue(any(mode == 'review-unit' for mode, _, _ in calls))
 
+    def test_desk_pauses_after_one_review_and_can_draft_without_publishing_the_report(self):
+        import desk_jobs
+        import management
+        import tool_jobs
+        from studio_core import research_sources
+
+        inputs = research_sources.Sources(self.root / '.research-sources')
+        saved = inputs.create()
+        saved = inputs.mutate(saved['id'], saved['revision'], 'capture', kind='text', text=TEXT)
+        made = management.dispatch(
+            self.root,
+            'desk-create',
+            {
+                'operation': 'b' * 32,
+                'way': 'topic',
+                'title': 'Synthetic explanation',
+                'point': 'Explain bounded examples',
+                'audience': 'New learners',
+                'research_inputs': {'id': saved['id'], 'expected': saved['revision']},
+            },
+        )
+        ident = made['id']
+        self.addCleanup(lambda: blog_runner.ENGINES.pop(str(self.root), None))
+        calls = []
+        answer = self.worker(calls)
+
+        def worker(engine, data, guidance, **options):
+            if 'worker' not in data:
+                return {'content': '- **instance-min**: Minimum?', 'notes': ''}
+            result = answer(engine, data, guidance, **options)
+            value = json.loads(result['content'])
+            if data['_execution']['mode'] == 'compose':
+                del value['schema']
+            if 'review_template' in data and value.get('prose'):
+                value['prose'][0].update(verdict='narrow', note='Synthetic wording needs revision.')
+            return {'content': json.dumps(value), 'notes': ''}
+
+        tool_jobs.once(blog_runner.Engine(self.root, worker=worker))
+        view = management.view(self.root, 'desk', {'id': [ident]})
+        progress = view['start']['research_progress']
+        self.assertEqual(progress['phase'], 'revision-requested', view['start']['problem'])
+        self.assertEqual([mode for mode, _, _ in calls].count('compose'), 1)
+        self.assertFalse(view['research'])
+        self.assertFalse(view['working'])
+        self.assertIn('Synthetic wording needs revision.', progress['correction']['notes'])
+        writing = management.dispatch(self.root, 'desk-retry', {'id': ident, 'draft_first': True})
+        self.assertEqual(writing['working']['kind'], 'desk-outline')
+        self.assertFalse(writing['research'])
+        self.assertTrue((desk_jobs.staging(self.root, ident) / research_contract.CASE).is_dir())
+
     def test_desk_research_checks_in_units_and_its_bundle_names_no_folder_of_this_computer(self):
         from studio_core import research_session, research_units
 

@@ -26,6 +26,26 @@ def listed(problems):
     return '\n'.join('- ' + problem for problem in problems)
 
 
+def compact_composition(sent):
+    """Keep every citation handle. Only the writer can share identical text across
+    capture records. The verifier and independent reviewers get the complete originals."""
+    spec = sent['_execution']
+    if spec.get('evidence_base') == sent.get('evidence'):
+        spec.pop('evidence_base', None)
+    seen = {}
+    for source in sent['sources']:
+        for field in ('text', 'original_text'):
+            if field not in source:
+                continue
+            text = source[field]
+            key = (field, text)
+            if key in seen:
+                source[field + '_same_as'] = seen[key]
+                del source[field]
+            else:
+                seen[key] = source['file']
+
+
 class Transport:
     """call(phase, payload, guidance) starts one fresh, bounded, tool-confined invocation."""
     def __init__(self, runtime, call):
@@ -68,6 +88,14 @@ class Transport:
                    if data.get('source_outline') else
                    'Sources have id,file,origin,title,publisher,permission,context (full or partial), and original_file when supplied. ')
                 + 'The host validates quotations and runs the helper; you cannot register permissions, captures or invocations.')
+        composing = phase == 'synthesize' and spec.get('mode') == 'compose'
+        if composing:
+            compact_composition(sent)
+            instruction += (
+                '\nReturn {"schema": 2, "findings": [...], "sections": [...], "brief": [...]} '
+                'with optional comparisons. Use the registered evidence as supplied. '
+                'text_same_as and original_text_same_as point to the file with identical text '
+                'in that field. Keep the distinct source IDs, permissions and citations.')
         if phase == 'review':
             instruction += (
                 '\nMatch sources by file. Read each required source in sources[].text, the saved capture. '
@@ -81,6 +109,11 @@ class Transport:
             text = answer['content'] if isinstance(answer, dict) and 'content' in answer else json.dumps(answer)
             try:
                 value = json.loads(text)
+                # The host owns this envelope. Never override an explicit version
+                # or skip validation of the prose, references or frozen evidence.
+                if (composing and isinstance(value, dict) and 'schema' not in value
+                        and (spec.get('evidence_base') or {}).get('schema') == 2):
+                    text = json.dumps({'schema': 2, **value})
                 if phase == 'review':
                     # Checked against its template now, as the helper will check it (#303):
                     # a review unit's answer against its unit's template (#378).

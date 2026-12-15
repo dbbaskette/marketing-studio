@@ -1081,6 +1081,13 @@ def _round_words(event):
         return None
     if not event['round']:
         return 'Finding public sources'
+    if event.get('round_limit') == 1:
+        return {
+            'investigate': 'Gathering evidence',
+            'synthesize': 'Combining findings',
+            'review': 'Checking sources',
+            'revision-requested': 'Review needs a decision',
+        }.get(event.get('phase'))
     phase = {'author': 'writing the report', 'review': 'the independent check'}
     return (
         'Round '
@@ -1160,6 +1167,7 @@ def research_run(engine, job):
             'engine': job['engine'],
             'brief': payload['brief'],
             'research_contract': contract,
+            'pause_after_review': True,
             'model_profiles': job.get('model_profiles'),
             'research_execution': job['metadata']['desk'].get('research_execution'),
         }

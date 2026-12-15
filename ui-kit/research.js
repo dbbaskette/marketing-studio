@@ -562,7 +562,13 @@ const StudioResearch = (() => {
 
   // The units doing the work (#379): one line each, a name, its state in words, its tries and
   // its time. Drawn with the kit's lists and disclosures only; status is words, never colour.
-  const duration = value => { const seconds = Math.max(0, Math.round(value)); if (seconds < 60) return seconds + (seconds === 1 ? ' second' : ' seconds'); const minutes = Math.round(seconds / 60); return minutes + (minutes === 1 ? ' minute' : ' minutes'); };
+  function duration(value) {
+    const seconds = Math.max(0, Math.round(value));
+    if (seconds < 60) return plural(seconds, 'second');
+    const minutes = Math.round(seconds / 60);
+    if (minutes < 60) return plural(minutes, 'minute');
+    return Math.floor(minutes / 60) + ' hr' + (minutes % 60 ? ' ' + minutes % 60 + ' min' : '');
+  }
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
   const UNIT_WORDS = {
     combine: {waiting: 'Waiting', working: 'Combining', kept: 'Draft kept', failed: 'Retry needed', stopped: 'Stopped'},
@@ -686,19 +692,120 @@ const StudioResearch = (() => {
     if (typeof state.phase !== 'string') delete state.phase;
     return state;
   }
+  const areaNumber = index => String(index + 1).padStart(2, '0');
+
+  function correctionSummary(state, areas) {
+    const panel = make('section', 'research-correction');
+    const requested = state.phase === 'revision-requested';
+    const round = Number.isInteger(state.round) ? state.round : 1;
+    const affected = array(state.correction.areas);
+    const numbers = areas.flatMap((area, i) => affected.includes(area.id) ? [areaNumber(i)] : []);
+    const notes = array(state.correction.notes).map((text, index) => ({text, index}))
+      .filter(note => typeof note.text === 'string' && note.text.trim());
+    const verdicts = array(state.correction.verdicts);
+    const narrow = notes.some(note => verdicts[note.index] === 'narrow');
+    const unsupported = notes.some(note => verdicts[note.index] === 'unsupported');
+    const reason = narrow && unsupported ? 'Some claims need clearer limits and stronger evidence'
+      : narrow ? 'Some claims go beyond what the sources say'
+      : unsupported ? 'Some claims need stronger evidence'
+      : affected.length ? 'The reviewer asked for another look at the evidence' : 'The reviewer requested changes';
+    const scope = numbers.length === affected.length && numbers.length <= 3
+      ? (numbers.length === 1 ? 'area ' : 'areas ') + new Intl.ListFormat('en').format(numbers)
+      : plural(affected.length, 'research area');
+    const saved = areas.flatMap((area, i) => !affected.includes(area.id) && ['kept','accepted'].includes(area.status) ? [areaNumber(i)] : []);
+    const kept = saved.length === 1 ? ' Evidence for area ' + saved[0] + ' is saved.'
+      : saved.length ? ' The other findings are saved.' : '';
+    add(panel, make('p', 'research-correction-title', requested ? 'Review complete' : 'Correction round ' + round + (state.round_limit ? ' of ' + state.round_limit : '')),
+      make('h4', 'research-correction-reason', reason),
+      make('p', 'research-progress-note', affected.length
+        ? (requested ? 'The reviewer flagged ' : 'This round revisits ') + scope + '.' + kept
+        : 'Only the report needs edits. The evidence is saved.'));
+    if (!notes.length) return panel;
+    const why = make('details', 'research-correction-details'); why.dataset.key = 'research-correction';
+    const toggle = make('summary', '', 'Read ' + plural(notes.length, 'reviewer note'));
+    toggle.dataset.key = 'research-correction-toggle';
+    const list = make('ol', 'research-review-notes');
+    // Older saved rounds contain only notes. Never infer a verdict from the wording.
+    for (const {text: note, index: i} of notes) {
+      const label = verdicts[i] === 'assessment' ? 'Overall review' : verdicts[i] === 'narrow' ? 'Wording'
+        : verdicts[i] === 'unsupported' ? 'Evidence' : 'Reviewer note';
+      const row = make('li');
+      const title = make('span', 'research-review-label', label);
+      if (note.length > 160) {
+        const detail = make('details', 'research-review-detail');
+        detail.dataset.key = 'research-note-' + round + '-' + i;
+        const preview = note.slice(0, 125).replace(/\s+\S*$/, '') + '…';
+        const summary = add(make('summary'), title, make('span', 'research-review-preview', preview));
+        summary.dataset.key = detail.dataset.key + '-toggle';
+        row.append(add(detail, summary, make('p', 'research-review-text', note)));
+      } else add(row, title, make('p', 'research-review-text', note));
+      list.append(row);
+    }
+    return add(panel, add(why, toggle, list));
+  }
+
+  function showAreas(box, areas, stage, state) {
+    const kept = areas.filter(a => ['kept', 'accepted'].includes(a.status)).length;
+    const working = areas.filter(a => ['running', 'working'].includes(a.status)).length;
+    const failed = areas.filter(a => ['failed', 'refused'].includes(a.status)).length;
+    const waiting = stage === 0 && state.counts?.gather?.waiting;
+    const status = make('p', 'research-progress-summary', [
+      kept + ' of ' + plural(areas.length, 'area') + ' collected',
+      working && working + ' working',
+      failed && failed + (failed === 1 ? ' needs a retry' : ' need a retry'),
+      waiting && waiting + ' waiting'
+    ].filter(Boolean).join(' · '));
+    status.setAttribute('role', 'status'); box.append(status);
+    if (stage === 0) {
+      const meter = make('progress', 'research-evidence-meter'); meter.max = areas.length; meter.value = kept;
+      meter.setAttribute('aria-label', 'Research areas with collected evidence'); box.append(meter);
+    }
+    const list = make('ul', 'research-areas');
+    const words = {kept: 'Evidence kept', accepted: 'Evidence kept', waiting: 'Waiting', pending: 'Waiting', running: 'Working', working: 'Working', failed: 'Needs retry', refused: 'Needs retry', cancelled: 'Stopped', stopped: 'Stopped', 'termination-unconfirmed': 'Waiting for termination confirmation'};
+    for (const [index, area] of areas.entries()) {
+      const questions = array(area.questions).map(asked).filter(Boolean);
+      const item = make('li', 'research-area');
+      item.dataset.state = ['kept','accepted'].includes(area.status) ? 'done' : ['failed','refused','termination-unconfirmed'].includes(area.status) ? 'review' : ['running','working'].includes(area.status) ? 'current' : 'none';
+      const mark = make('span', 'bead'); mark.dataset.state = item.dataset.state; mark.setAttribute('aria-hidden', 'true');
+      const heading = typeof area.title === 'string' ? area.title.trim() : '';
+      const prefix = heading.replace(/(…|\.\.\.)$/, '');
+      const shortened = prefix !== heading && questions[0]?.startsWith(prefix);
+      const lead = !heading || shortened ? questions[0] : heading;
+      const remaining = questions.filter(question => question !== lead);
+      item.append(make('p', 'research-area-number', 'Area ' + areaNumber(index)));
+      // Its tries and time sit in the same words as its state, never apart from them.
+      add(item, add(make('p', 'state research-area-state'), mark, add(make('span'), make('span', '', words[area.status] || 'Status unavailable'),
+          Number.isInteger(area.attempts) && area.attempts > 1 ? make('span', '', ' · try ' + area.attempts) : null, unitTime(area))),
+        make('p', 'research-area-question', lead || 'Preparing this investigation'));
+      if (remaining.length) {
+        const detail = make('details', 'research-area-details'); detail.dataset.key = 'research-area-' + (area.id || index);
+        const toggle = make('summary', '', plural(remaining.length, remaining.length < questions.length ? 'more question' : 'question')); toggle.dataset.key = detail.dataset.key + '-toggle';
+        const full = make('ul', 'research-questions'); for (const question of remaining) full.append(make('li', '', question));
+        item.append(add(detail, toggle, full));
+      }
+      list.append(item);
+    }
+    if (stage === 1 || stage === 2) {
+      const collected = make('details', 'research-collected'); collected.dataset.key = 'research-collected';
+      const toggle = make('summary', '', 'View collected evidence'); toggle.dataset.key = 'research-collected-toggle';
+      add(collected, toggle, list); box.append(collected);
+    } else box.append(list);
+  }
+
   function progress(given, hooks = {}) {
     if (!record(given)) return null;
     const state = tidy(given);
     const phase = state.phase || 'investigate';
-    const incomplete = ['check-incomplete', 'creator-review'].includes(phase);
+    const requested = phase === 'revision-requested';
+    const incomplete = requested || ['check-incomplete', 'creator-review'].includes(phase);
     const assembling = state.final_brief?.status === 'working' || array(state.agents?.active).some(agent => agent.section === 'final' || agent.stream === 'final');
     const reviewUnits = array(state.review_units), unitNames = Object.fromEntries(reviewUnits.map(unit => [unit.id, unit.label]));
     const ended = state.ended_in && !['complete', 'ready-for-review'].includes(phase) ? state.ended_in : null;
     const halted = !!ended && !['stopped', 'paused'].includes(ended.how);
-    const titles = {discovery: 'Finding public references', fetch: 'Reading public references', failed: 'Research needs attention', 'creator-review': 'Research needs your decision', 'creator-approved': 'Research choices saved', read: 'Reading your documents', investigate: 'Collecting evidence', 'investigating': 'Collecting evidence', synthesize: 'Combining findings', 'combining-findings': 'Combining findings', review: 'Independent check', 'independent-check': 'Independent check', complete: 'Research is ready', 'ready-for-review': 'Research is ready', 'needs-attention': 'Research needs attention', 'needs-revision': 'Research needs correction', 'stopping': 'Stopping research', 'pausing': 'Finishing active research before pausing', paused: 'Research paused', stopped: 'Research stopped'};
+    const titles = {'revision-requested':'Changes requested', discovery: 'Finding public references', fetch: 'Reading public references', failed: 'Research needs attention', 'creator-review': 'Research needs your decision', 'creator-approved': 'Research choices saved', read: 'Reading your documents', investigate: 'Collecting evidence', 'investigating': 'Collecting evidence', synthesize: 'Combining findings', 'combining-findings': 'Combining findings', review: 'Independent check', 'independent-check': 'Independent check', complete: 'Research is ready', 'ready-for-review': 'Research is ready', 'needs-attention': 'Research needs attention', 'needs-revision': 'Research needs correction', 'stopping': 'Stopping research', 'pausing': 'Finishing active research before pausing', paused: 'Research paused', stopped: 'Research stopped'};
     const box = make('section', 'research-progress paper'); box.setAttribute('aria-label', 'Research progress');
     const held = ended && ['stopped', 'stopping', 'paused', 'pausing'].includes(phase) ? heldStage(state, ended) : undefined;
-    const stage = held !== undefined ? held : {discovery:0, fetch:0, read:0, investigate:0, investigating:0, synthesize:1, 'combining-findings':1, review:2, 'independent-check':2, 'check-incomplete':2, 'creator-review':2, complete:3, 'ready-for-review':3}[phase];
+    const stage = held !== undefined ? held : {discovery:0, fetch:0, read:0, investigate:0, investigating:0, synthesize:1, 'combining-findings':1, review:2, 'independent-check':2, 'check-incomplete':2, 'revision-requested':2, 'creator-review':2, complete:3, 'ready-for-review':3}[phase];
     const heldWord = held === undefined ? null : ['paused', 'pausing'].includes(phase) ? 'Paused' : 'Stopped';
     // A correction is under way only while the run says so; a stop that gathers the evidence
     // again ends it.
@@ -748,7 +855,7 @@ const StudioResearch = (() => {
     const reviewing = agent => agent.phase === 'review' && agent.section === 'final-check' ? ' · the whole research' : agent.phase === 'review' && unitNames[agent.unit] ? ' · ' + unitNames[agent.unit] : '';
     for (const agent of array(agents?.active)) roles.append(make('li', '', (agent.section === 'final' || agent.stream === 'final' ? 'Final brief author' : roleNames[agent.phase] || 'Research agent') + (agent.stream ? ' · ' + agent.stream : '') + reviewing(agent) + (agent.status === 'termination-unconfirmed' ? ' · termination unconfirmed' : '')));
     if (!roles.childNodes.length) roles.append(make('li', '', count === null ? 'Live agent activity is not available for this saved run.' : 'No agents are currently working.'));
-    team.append(roles); if (!hooks.compactProgress || count > 0 || agents?.unconfirmed) header.append(team);
+    team.append(roles); if ((!requested && !hooks.compactProgress) || count > 0 || agents?.unconfirmed) header.append(team);
     const actions = hooks.controls || make('div', 'bar');
     for (const [key, label] of [['pause', 'Pause research'], ['resume', 'Resume research'], ['stop', 'Stop research'], ['retry', 'Retry affected area'], ['report', 'Open report'], ['brief', 'Open brief'], ['use', 'Use research']]) if (hooks[key]) actions.append(button(label, hooks[key], 'research-' + key));
     if (actions.childNodes.length) header.append(actions);
@@ -778,7 +885,7 @@ const StudioResearch = (() => {
     const steps = make('ol', 'research-stages'); steps.setAttribute('aria-label', 'Research stages');
     for (const [index, label] of ['Gather evidence', 'Combine findings', 'Check sources'].entries()) {
       const item = add(make('li'), make('span', 'research-stage-name', label), make('span', 'offscreen', ': '),
-        make('small', 'research-stage-state', stage > index ? 'Complete' : stage === index ? (incomplete || halted ? 'Incomplete' : heldWord || 'Working now') : 'Still to do'));
+        make('small', 'research-stage-state', stage > index ? 'Complete' : stage === index ? (requested ? 'Changes requested' : incomplete || halted ? 'Incomplete' : heldWord || 'Working now') : 'Still to do'));
       item.dataset.state = stage > index ? 'done' : stage === index ? 'current' : 'waiting';
       if (stage === index) item.setAttribute('aria-current', 'step');
       steps.append(item);
@@ -791,28 +898,27 @@ const StudioResearch = (() => {
     if (where) { where.dataset.key = 'research-ended'; box.append(where); }
     else if (hooks.activityNote) box.append(make('p', 'research-progress-note', hooks.activityNote));
     // Keep the result and its decision visible. The audit trail stays available on demand.
-    const fold = hooks.compactProgress && (stage === 3 || ended);
+    const fold = requested || (hooks.compactProgress && (stage === 3 || ended));
+    const areas = array(state.streams || state.workstreams);
+    const gathering = !where && ['investigate', 'investigating'].includes(phase) && areas.length > 0;
+    if (correcting && stage !== 3) box.append(correctionSummary(state, areas));
     const summarySize = box.childNodes.length;
-    if (correcting && !['complete','ready-for-review'].includes(phase)) {
-      const correction = make('section', 'research-correction');
-      const round = Number.isInteger(state.round) ? state.round : 1;
-      add(correction, make('p', 'research-correction-title', 'Correction round ' + round + (state.round_limit ? ' of ' + state.round_limit : '')),
-        make('p', '', array(state.correction.areas).length ? 'The independent check requested changes in ' + state.correction.areas.length + ' research areas. Other collected evidence is kept.' : 'The independent check requested changes to the report. Collected evidence is kept; sources are not being researched again.'));
-      const notes = array(state.correction.notes);
-      if (notes.length) {
-        const why = make('details', 'research-correction-details'); why.dataset.key = 'research-correction';
-        const whyToggle = make('summary', '', 'Why another round?'); whyToggle.dataset.key = 'research-correction-toggle';
-        const list = make('ul'); for (const note of notes) list.append(make('li', '', note));
-        add(why, whyToggle, list); correction.append(why);
+    // Put live questions before logs, draft previews and future checks.
+    if (gathering) {
+      if (!hooks.compactProgress) {
+        const blocked = areas.some(area => ['failed', 'refused', 'termination-unconfirmed'].includes(area.status));
+        box.append(make('p', 'quiet research-next', blocked ? 'The report needs evidence from each area before it can be written.'
+          : 'The assistant will combine the findings, then check the report against its sources.'));
       }
-      box.append(correction);
+      showAreas(box, areas, stage, state);
     }
     const evidenceRows=array(state.streams).filter(row=>row.status==='kept'&&row.evidence);
     if(evidenceRows.length&&!['stopped','stopping','paused','pausing','invalidated'].includes(phase)){
       const evidence=make('details','research-correction-details');evidence.dataset.key='research-evidence';
-      const toggle=make('summary','',phase==='complete'?'Earlier investigator evidence':'Read accepted findings — unreviewed');toggle.dataset.key='research-evidence-toggle';evidence.append(toggle);
-      evidence.append(make('p','field-label',phase==='complete'?'Superseded by the checked research report.':'Unreviewed evidence draft — incomplete; synthesis and independent check pending.'));
-      evidence.append(make('p','quiet','Read-only accepted packets. '+(array(state.streams).length-evidenceRows.length)+' research areas remain without a readable accepted packet. These findings cannot be approved or delivered as a final report.'));
+      const toggle=make('summary','',phase==='complete'?'Earlier investigator evidence':'Preview unreviewed findings');toggle.dataset.key='research-evidence-toggle';evidence.append(toggle);
+      evidence.append(make('p','field-label',phase==='complete'?'Superseded by the checked research report.':'Unreviewed evidence draft. Wait for the checked report before sharing.'));
+      const missing = areas.length - evidenceRows.length;
+      if (missing) evidence.append(make('p','quiet',plural(missing, 'research area') + (missing === 1 ? ' has' : ' have') + ' no preview yet.'));
       for(const row of evidenceRows){
         const value=row.evidence,part=make('section','paper research-section-preview');
         part.append(make('h4','row-title',array(row.questions).map(q=>typeof q==='string'?q:q.question||q.text||q.id).join('; ')));
@@ -827,7 +933,6 @@ const StudioResearch = (() => {
         evidence.append(part);
       }
       box.append(evidence);
-      if(Number.isFinite(state.first_finding_seconds))box.append(make('p','quiet','First accepted finding readable at '+state.first_finding_seconds+' seconds.'));
     }
     const combining = array(state.combining);
     const brief = state.final_brief && typeof state.final_brief === 'object' ? state.final_brief : null;
@@ -871,10 +976,9 @@ const StudioResearch = (() => {
       // The final brief is its own line, after the section drafts it is written from.
       if (brief && phase !== 'complete') { const line = unitLine('Final brief', brief, 'brief'); line.dataset.key = 'research-final-brief'; list.append(line); }
       details.append(list); box.append(details);
-      if(Number.isFinite(state.first_readable_seconds))box.append(make('p','quiet','First saved section readable at '+state.first_readable_seconds+' seconds'+(Number.isFinite(state.checked_result_seconds)?'; checked result at '+state.checked_result_seconds+' seconds.':'; final independent check still pending.')));
-      if (phase !== 'complete') box.append(make('p', 'quiet', !(redone || brief?.again === true)
+      if (phase !== 'complete') details.append(make('p', 'quiet', !(redone || brief?.again === true)
         ? 'Section drafts are kept for retry. The assembled research still needs its independent check.'
-        : correcting ? 'The correction rewrites the drafts marked to be written again, from the corrected evidence; only the drafts marked kept stay as they are. The assembled research still needs its independent check.'
+        : correcting ? 'Only the affected sections need rewriting. The full report will be checked again.'
         : 'The drafts marked to be written again are written again when research goes on.'));
     }
     // The independent check in parts: each part's line, and the whole-research check last.
@@ -888,65 +992,35 @@ const StudioResearch = (() => {
         : !keptParts && reviewUnits.some(unit => unit.again === true) ? plural(reviewUnits.length, 'part') + ' of the independent check to be done again'
         : keptParts + ' of ' + plural(reviewUnits.length, 'part') + ' of the independent check kept', lines, stage === 2 || phase === 'check-incomplete' || !!ended));
     }
-    const areas = array(state.streams || state.workstreams);
-    const kept = areas.filter(a => ['kept', 'accepted'].includes(a.status)).length;
-    const working = areas.filter(a => ['running', 'working'].includes(a.status)).length;
-    const failed = areas.filter(a => ['failed', 'refused'].includes(a.status)).length;
     const checkingParts = reviewUnits.length > 0, wholeWorking = reviewUnits.some(unit => unit.kind === 'final' && unit.status === 'working');
     const activity = !incomplete && stage === 2 && checkingParts ? (wholeWorking
       ? 'Every part is checked and kept. One independent reviewer is checking the whole research: coverage, usefulness and consistency. Research is not finished until this check passes.'
       : 'Independent reviewers are checking the research in ' + plural(reviewUnits.filter(unit => unit.kind !== 'final').length, 'part') + ', each against its own sources; the whole research is checked once every part is kept. Research is not finished until this check passes.')
       : phase === 'creator-review' ? 'The draft and independent-check notes are saved. Choose what to include, include with a warning, or exclude; no correction loop is running.' : phase === 'creator-approved' ? 'The creator decided which flagged content to use. The saved report follows those choices.' : incomplete ? 'No reviewers are running. Your evidence and drafts are saved.' : stage === 0 ? (count > 0 ? count + (count === 1 ? ' investigator is' : ' investigators are') + ' reading sources and checking the research questions.' : 'Preparing the remaining investigations. Collected evidence is kept.') : stage === 1 ? (assembling ? 'Section drafts are saved. One author is assembling the final brief; no new research is needed for this step.' : 'Evidence collection is complete. Section authors are writing the working draft; saved sections are readable now.') : stage === 2 ? 'The independent reviewer is checking the report and brief against the captured sources. Research is not finished until this check passes.' : stage === 3 ? 'The report and reference brief have passed the independent source check.' : phase === 'needs-revision' ? 'The independent check requested corrections. Collected evidence is kept while the affected work is revised.' : 'Collected evidence is kept. Continue when you are ready.';
     const next = phase === 'creator-review' ? 'Next: choose flagged content, or explicitly request one correction attempt.' : phase === 'creator-approved' ? 'Next: continue when ready to review the report and create materials.' : incomplete ? 'Retry the independent check to finish reviewing the sources.' : stage === 0 ? 'Still to do: combine the findings, then run an independent source check.' : stage === 1 ? 'Still to do: independently check the finished report and brief.' : stage === 2 ? 'Next: hand the checked research back to the studio. Any required corrections will be explained here.' : stage === 3 ? 'The studio can now use the checked research.' : 'Next: resume the remaining work from the saved evidence.';
-    if (!where && !hooks.compactProgress) box.append(add(make('div', 'research-current-activity'), make('p', 'research-progress-note', activity), make('p', 'quiet research-next', next)));
+    if (!where && !gathering && !requested && !hooks.compactProgress) box.append(add(make('div', 'research-current-activity'), make('p', 'research-progress-note', activity), make('p', 'quiet research-next', next)));
     // What each assistant working now is doing: its latest line and Show activity (activity.js),
     // whose lines `hooks.lines(id, since)` reads while it is open.
     const doing = typeof StudioActivity !== 'undefined' ? StudioActivity.live(hooks.workers, {title: 'What the assistant is doing', load: hooks.lines}) : null;
-    if (doing && hooks.compactProgress) {
+    if (doing && (hooks.compactProgress || gathering)) {
       const details = make('details', 'research-options'); details.dataset.key = 'research-live-work';
       const toggle = make('summary', '', 'View agent activity'); toggle.dataset.key = 'research-live-toggle';
       box.append(add(details, toggle, doing));
     } else if (doing) box.append(doing);
-    if (areas.length) {
-      const status = make('p', 'research-progress-summary', kept + ' of ' + areas.length + ' areas collected' + (working ? ' · ' + working + ' working' : '') + (failed ? ' · ' + failed + ' need retry' : '') + (state.counts?.gather?.waiting && stage === 0 ? ' · ' + state.counts.gather.waiting + ' waiting' : ''));
-      status.setAttribute('role', 'status'); box.append(status);
-      if (stage === 0) {
-        const meter = make('progress', 'research-evidence-meter'); meter.max = areas.length; meter.value = kept;
-        meter.setAttribute('aria-label', 'Research areas with collected evidence'); box.append(meter);
-      }
-      const list = make('ul', 'research-areas');
-      const words = {kept: 'Evidence kept', accepted: 'Evidence kept', waiting: 'Waiting', pending: 'Waiting', running: 'Working', working: 'Working', failed: 'Needs retry', refused: 'Needs retry', cancelled: 'Stopped', stopped: 'Stopped', 'termination-unconfirmed': 'Waiting for termination confirmation'};
-      for (const [index, area] of areas.entries()) {
-        const questions = array(area.questions).map(asked).filter(Boolean);
-        const item = make('li', 'research-area');
-        item.dataset.state = ['kept','accepted'].includes(area.status) ? 'done' : ['failed','refused','termination-unconfirmed'].includes(area.status) ? 'review' : ['running','working'].includes(area.status) ? 'current' : 'none';
-        const mark = make('span', 'bead'); mark.dataset.state = item.dataset.state; mark.setAttribute('aria-hidden', 'true');
-        // Its tries and time sit in the same words as its state, never apart from them.
-        add(item, add(make('p', 'state research-area-state'), mark, add(make('span'), make('span', '', words[area.status] || 'Status unavailable'),
-            Number.isInteger(area.attempts) && area.attempts > 1 ? make('span', '', ' · try ' + area.attempts) : null, unitTime(area))),
-          make('p', 'research-area-question', area.title || questions[0] || 'Preparing this investigation'));
-        if (questions.length) {
-          const detail = make('details', 'research-area-details'); detail.dataset.key = 'research-area-' + (area.id || index);
-          const toggle = make('summary', '', questions.length === 1 ? 'View question' : 'View ' + questions.length + ' questions'); toggle.dataset.key = detail.dataset.key + '-toggle';
-          const full = make('ul', 'research-questions'); for (const question of questions) full.append(make('li', '', question));
-          item.append(add(detail, toggle, full));
-        }
-        list.append(item);
-      }
-      if (stage === 1 || stage === 2) {
-        const collected = make('details', 'research-collected'); collected.dataset.key = 'research-collected';
-        const toggle = make('summary', '', 'View collected evidence'); toggle.dataset.key = 'research-collected-toggle';
-        add(collected, toggle, list); box.append(collected);
-      } else box.append(list);
-    }
-    const timing = hooks.timing || state.timing;
-    if (timing) {
+    if (!gathering && areas.length) showAreas(box, areas, stage, state);
+    const timing = hooks.timing || state.timing || {};
+    const milestones = [['First finding saved', state.first_finding_seconds], ['First section saved', state.first_readable_seconds],
+      ['Report checked', state.checked_result_seconds]].filter(([, seconds]) => Number.isFinite(seconds));
+    if (hooks.timing || state.timing || milestones.length) {
       const elapsed = timing.elapsed_seconds, active = timing.active_wall_seconds ?? timing.active_seconds;
-      add(box, make('p', 'quiet research-timing', [elapsed != null ? duration(elapsed) + ' elapsed' : '', active != null ? duration(active) + ' actively working' : hooks.compactProgress && !timing.incomplete ? '' : 'Active time awaiting terminal confirmation'].filter(Boolean).join(' · ')));
+      const times = [elapsed != null ? duration(elapsed) + ' elapsed' : '', active != null ? duration(active) + ' actively working' : ''];
+      if (times.some(Boolean)) box.append(make('p', 'quiet research-timing', times.filter(Boolean).join(' · ')));
       const details = make('details', 'research-options'); details.dataset.key = 'research-timing';
       const toggle = make('summary', '', 'Timing details'); toggle.dataset.key = 'research-timing-toggle'; details.append(toggle);
+      for (const [label, seconds] of milestones) details.append(make('p', 'quiet', label + ' after ' + duration(seconds)));
+      if (timing.incomplete && active == null) details.append(make('p', 'quiet', 'Active time is still being calculated.'));
       if (timing.assistant_seconds != null) details.append(make('p', 'quiet', duration(timing.assistant_seconds) + ' total assistant time'));
-      details.append(make('p', 'field-hint', 'Elapsed includes waiting; assistant time adds overlapping jobs. Dollar cost is shown only when reported.'));
+      details.append(make('p', 'field-hint', 'Elapsed time includes waiting. Total assistant time counts simultaneous jobs separately.'));
       box.append(details);
     }
     if (fold) {

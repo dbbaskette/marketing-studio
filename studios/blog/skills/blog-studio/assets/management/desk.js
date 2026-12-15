@@ -292,7 +292,7 @@ function sDeskSettings(held){
   const explain=()=>{
     const mode=blogResearchMode(held);
     order.hidden=held.brief||shape||mode==='Off'||mode==='Loading choices';
-    describe.textContent=held.researchOrder==='first'?'Wait for a full report and independent review before writing. Best when the evidence determines the argument.':'Open the draft first. Review claims and source passages as you edit. Suggestions never change your words automatically.';
+    describe.textContent=held.researchOrder==='first'?'Wait for a report and independent review. If changes are needed, you decide whether to revise or start writing.':'Open the draft first. Review claims and source passages as you edit. Suggestions never change your words automatically.';
     const outcome=held.brief?'Write a solution brief':shape?'Prepare an outline for your review':held.have==='topic'?'Outline and write the first draft':'Write from your outline';
     plan.textContent=outcome+'. Research · '+blogResearchMode(held);
   };
@@ -762,13 +762,15 @@ function sDeskProgress(held){
   // Driven on another computer, or by nobody: the start says so, and offers to take it.
   sFrame(view.title,[sDeskTeam(view),p.stop],sDeskDriverWords(view)||p.above,()=>sRoute('blogs'));
   // What the assistant is doing: in the research panel while research runs, else on its own.
-  const of={id:held.id},progress=start.research_progress;
+  // Older versions saved the last failed round as if another correction would start.
+  const of={id:held.id},progress=sDeskRevision(start)?{...start.research_progress,phase:'revision-requested'}:start.research_progress;
   // A retry can still carry the previous check until its first progress event.
-  const stale=progress?.phase==='check-incomplete'&&!start.problem;
+  const stale=['check-incomplete','revision-requested'].includes(progress?.phase)&&!start.problem;
   const research=progress&&!stale&&typeof StudioResearch!=='undefined'
     ?StudioResearch.progress(progress,{workers:view.activity||[],lines:sActivityLoad(of)})
     :null;
-  const details=research&&sDeskIncomplete(start)?disclosure('Saved research and check details',sNode('p','',start.problem),research):research;
+  const details=research&&sDeskIncomplete(start)?disclosure('Saved research and check details',sNode('p','',start.problem),research)
+    :research&&sDeskRevision(start)?sAdd(sNode('div','stack'),research,disclosure('Full review message',sNode('p','',start.problem))):research;
   sPage(sDeskBench(held),start.problem?null:p.lede,sDeskElsewhere(view),p.stopped,details||sActivityNow(view.activity,of),p.card,sActivityLog(of));
   if(!start.problem)sDeskFollowStart(held);
 }
@@ -776,6 +778,11 @@ function sDeskProgress(held){
 // a research step that stopped, Status and what the assistant said for one that failed,
 // Retry always, and Delete this start.
 function sDeskCanDraftNow(start){return start.step==='research'&&['topic','outline'].includes(start.way)&&start.steps.includes('draft');}
+function sDeskRevision(start){
+  const progress=start.research_progress;
+  return !!start.problem&&start.step==='research'&&(progress?.phase==='revision-requested'||
+    (progress?.phase==='needs-revision'&&!!progress.correction&&start.reason==='research'&&progress.round===progress.round_limit));
+}
 function sDeskIncomplete(start){
   if(!start.problem||start.step!=='research'||start.research_progress?.phase!=='check-incomplete')return null;
   const coverage=start.research_progress.review_coverage;
@@ -785,16 +792,16 @@ function sDeskStopped(held){
   const view=held.view,start=view.start,can=sDeskCan(held);
   const again=extra=>async button=>{await busy(button,'Starting…',async()=>{try{held.view=await api('desk-retry',{id:held.id,...extra});sDeskProgress(held);}catch(error){notice(error.message,true);}});};
   const more=start.reason==='time-limit'&&start.more?sButton('Try again with more time',again({seconds:start.more}),'filled'):null;
-  const incomplete=sDeskIncomplete(start);
-  const draft=sDeskCanDraftNow(start)?sButton(incomplete?'Write draft now':'Draft, then check',again({draft_first:true}),'filled'):null;
-  const retry=sButton(incomplete?'Retry source check':'Retry',again({}),more||draft?'':'filled');
+  const incomplete=sDeskIncomplete(start),revision=sDeskRevision(start);
+  const draft=sDeskCanDraftNow(start)?sButton(incomplete||revision?'Write draft now':'Draft, then check',again({draft_first:true}),'filled'):null;
+  const retry=sButton(revision?'Revise research once':incomplete?'Retry source check':'Retry',again({}),more||draft?'':'filled');
   const skip=start.step==='research'?sButton('Continue without research',()=>sDeskSkipResearch(held)):null;
   const remove=sButton('Delete this start',()=>sDeleteSheet({id:held.id,title:view.title,expected:view.expected,team:view.team,status:start.status}));
   for(const button of [draft,more,retry,skip,remove])if(button)button.disabled=!can;
-  if(incomplete&&!more){
+  if((incomplete||revision)&&!more){
     return sAdd(sNode('div','decision-notice desk-problem'),
       draft?sNode('p','','Write from your brief and supplied material now. You can edit while claims are checked.'):null,
-      sNode('p',draft?'quiet':'','Retry the source check to finish research first. Your evidence and completed checks are saved.'),
+      sNode('p',draft?'quiet':'',revision?'The report and notes are saved. Revising runs one more round of research and review.':'Retry the source check to finish research first. Your evidence and completed checks are saved.'),
       sAdd(sNode('div','bar'),draft,retry),
       disclosure('Other options',sAdd(sNode('div','bar'),skip,remove)));
   }
@@ -1190,6 +1197,7 @@ function sDeskNext(held,start,finished,review){
   const view=held.view,job=view.working,can=sDeskCan(held);
   const step={research:'Research',outline:'Outline',draft:'Draft'}[start?.step]||'Writing';
   if(start?.problem){
+    if(sDeskRevision(start)&&can)return {title:'Research needs changes',text:sDeskCanDraftNow(start)?'Nothing is running. Write now or revise the research first.':'Nothing is running. Review the notes before revising.'};
     const coverage=sDeskIncomplete(start);
     if(coverage&&can)return {title:'Source check stopped',text:coverage.read+' of '+coverage.total+' sources checked. Nothing is running.'};
     const canDraft=sDeskCanDraftNow(start);
