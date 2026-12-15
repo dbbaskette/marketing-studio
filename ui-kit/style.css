@@ -4704,7 +4704,7 @@ body[data-focus="reading"] { --foot-lift: 3.6rem; }
 .work-first .workbench-head > .move-card {
   display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .75rem; padding: .35rem .65rem;
 }
-.work-first .move-card > p, .review-band .workbench-head > .move-card { display: none; }
+.work-first .move-card > p { display: none; }
 .work-first .move-title { font-size: .93rem; }
 .work-first .bar { margin: 0; }
 .work-first .workbench-head, .workbench-rail { container-type: inline-size; }

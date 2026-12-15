@@ -1117,7 +1117,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       const steps = make('ol', 'rows desk-steps'), at = start.steps.indexOf(start.step), names = a.words().steps || {}; steps.setAttribute('aria-label', 'Steps of this start');
       start.steps.forEach((step, index) => {
         const state = index < at ? 'done' : index === at ? (problem ? 'late' : 'current') : 'none';
-        const now = index === at && !problem ? (start.phase || (start.status === 'queued' ? 'Reading your sources' : 'Under way')) : '';
+        const now = index === at && !problem ? (start.phase || (start.status === 'queued' ? 'Queued' : 'Under way')) : '';
         steps.append(add(make('li', 'row step'), a.ui.bead(state), add(make('div', 'row-text'), make('h3', 'row-title', names[step] || step), now ? make('p', 'row-says', now) : null)));
       });
       return { stop, above: problem ? 'Stopped' : 'Writing on its own', lede, stopped: problem ? a.progress.stopped(held) : null, card: a.ui.card('Progress', steps, make('p', 'quiet desk-clock', k.clock(start))) };
