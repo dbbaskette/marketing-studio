@@ -84,7 +84,7 @@ function deskWithout(done,missing){return missing.length?done+' without '+missin
 const DESK_HAVE=[['topic','A topic'],['outline','An outline or notes'],['draft','A draft']];
 const DESK_OUTLINE_WAYS=[['outline','Write from my outline'],['shape','Shape an outline with me first']];
 const DESK_START_STEPS=['Idea and sources','Writing preferences'];
-const DESK_INTAKE_FIELDS='libraryStart step kind style researchOn have brief title audience point angles angle angleOp outline outlineFrom outlineWay source article manuscript url link collection preview first_pass humanizeOn humanizeLevel geoReview voiceOn voiceGuide files role keep from searchSites searchWeb length tone operation upload uploaded docKeep sourceDraft sourceEntry fileData outlineFileData'.split(' ');
+const DESK_INTAKE_FIELDS='libraryStart step kind style researchOn researchOrder factsWeb have brief title audience point angles angle angleOp outline outlineFrom outlineWay source article manuscript url link collection preview first_pass humanizeOn humanizeLevel geoReview voiceOn voiceGuide files role keep from searchSites searchWeb length tone operation upload uploaded docKeep sourceDraft sourceEntry fileData outlineFileData'.split(' ');
 class BlogIntake extends Drafting.Intake {
   snapshot(held,open=true){
     const value=Object.fromEntries(DESK_INTAKE_FIELDS.filter(key=>held[key]!==undefined).map(key=>[key,held[key]]));
@@ -149,7 +149,7 @@ function sDeskResearchDefault(value){const ticks=OLD_RESEARCH[value]||(value&&ty
 function sDeskHeld(){
   if(studio.deskStart)return studio.deskStart;
   const defaults=studio.options?.settings?.defaults||{},preset=studio.deskPreset||{};studio.deskPreset=null;
-  return studio.deskStart={step:0,kind:'',style:'',researchOn:false,have:'topic',brief:false,title:'',audience:'',point:'',angles:[],angle:null,angleOp:null,anglesBusy:false,anglesProblem:'',outline:'',outlineFrom:'paste',outlineFile:null,outlineWay:'outline',source:'paste',article:null,manuscript:'',url:'',link:'',collection:null,collectionProblem:'',file:null,preview:null,first_pass:null,humanizeOn:false,humanizeLevel:'light',geoReview:false,voiceOn:false,voiceGuide:'',files:[],role:'material',keep:false,from:{on:true,documents:true,sites:false,web:false,picked:[...sSharedSites()],added:[]},...sDeskResearchDefault(defaults.research),length:'style',tone:defaults.tone||'',operation:operationId(),upload:operationId(),...preset};
+  return studio.deskStart={step:0,kind:'',style:'',researchOn:false,researchOrder:'draft',factsWeb:false,have:'topic',brief:false,title:'',audience:'',point:'',angles:[],angle:null,angleOp:null,anglesBusy:false,anglesProblem:'',outline:'',outlineFrom:'paste',outlineFile:null,outlineWay:'outline',source:'paste',article:null,manuscript:'',url:'',link:'',collection:null,collectionProblem:'',file:null,preview:null,first_pass:null,humanizeOn:false,humanizeLevel:'light',geoReview:false,voiceOn:false,voiceGuide:'',files:[],role:'material',keep:false,from:{on:true,documents:true,sites:false,web:false,picked:[...sSharedSites()],added:[]},...sDeskResearchDefault(defaults.research),length:'style',tone:defaults.tone||'',operation:operationId(),upload:operationId(),...preset};
 }
 // Continue in another studio: New blog opens with a Document Library revision picked as a
 // source, said in words. It is looked up through the Document Library's own route; one that is
@@ -287,12 +287,18 @@ function sDeskSettings(held){
   const shape=held.have==='outline'&&held.outlineWay==='shape';
   const go=sNode('button','button button-filled',held.brief?'Write brief':shape?'Shape outline':'Write draft');go.type='submit';go.disabled=studio.busy||!access.actions.edit;
   const plan=sNode('p','writing-plan');
+  const order=sNode('div','field');
+  const describe=sNode('p','quiet field-hint');
   const explain=()=>{
+    const mode=blogResearchMode(held);
+    order.hidden=held.brief||shape||mode==='Off'||mode==='Loading choices';
+    describe.textContent=held.researchOrder==='first'?'Wait for a full report and independent review before writing. Best when the evidence determines the argument.':'Open the draft first. Review claims and source passages as you edit. Suggestions never change your words automatically.';
     const outcome=held.brief?'Write a solution brief':shape?'Prepare an outline for your review':held.have==='topic'?'Outline and write the first draft':'Write from your outline';
     plan.textContent=outcome+'. Research · '+blogResearchMode(held);
   };
+  order.append(sChoice('When to check sources',[['draft','Draft, then check'],['first','Research first']],held,'researchOrder',explain),describe);
   held._showResearch=explain;explain();
-  form.append(plan);
+  form.append(plan,order);
   const kinds=(studio.options?.styles||[]).filter(kind=>kind.status!=='retired');
   // A solution brief has its own shape, length and voice: the brand's template and messaging.
   if(held.brief)form.append(sCard('Brand template',sNode('p','','The brief is written in your brand’s voice and laid out in its solution brief template: a cover, a sidebar on each page and one row of four icons from the brand’s icon library.'),sNode('p','quiet','It uses the brand chosen in Settings. Once the draft is written, Make the brief on the desk produces the Word file and the PDF.')));
@@ -322,7 +328,7 @@ function sDeskSettings(held){
 function sDeskResearchOptions(held){
   const box=sCard('Research (optional)',sNode('p','quiet','All sources above stay with this blog. Facts are evidence; messaging stays attributed; examples guide the writing only.'));
   const saved=(held.sourceEditor?.value?.sources||[]).some(source=>source.status==='ready');if(saved)held.researchOn=true;
-  const toggle=sCheck('desk-research-on','Research these sources before writing',held,'researchOn',saved?'Saved research is checked for this blog’s purpose. Remove it from Sources to write without that check.':'Research runs if either option is on. Leave both off to write directly from your sources.');if(saved)toggle.querySelector('input').disabled=true;box.append(toggle);
+  const toggle=sCheck('desk-research-on','Check the supplied sources',held,'researchOn',saved?'Saved research is checked for this blog’s purpose. Remove it from Sources to write without that check.':'Choose when to check sources on the next step. Leave research off to write directly from your material.');if(saved)toggle.querySelector('input').disabled=true;box.append(toggle);
   if(typeof StudioResearch!=='undefined'){
     if(!held.sourceEditor){held.sourceSignature='[]';held.sourceEditor=new StudioResearch.Editor({resume:held.sourceDraft,entry:held.sourceEntry,onChange:value=>{held._showResearch?.();const signature=JSON.stringify(value?.sources||[]);if(signature!==held.sourceSignature){held.sourceSignature=signature;sDeskStartAgain(held);}},request:async sent=>{let value=await api('research-sources',sent);if(sent.action==='create'&&(held.searchSites||held.searchWeb))value=await api('research-sources',{action:'configure',id:value.id,expected:value.revision,external:true,restricted:!held.searchWeb});return value;},policyOnly:true});if(held.sourceEntry)Object.assign(held.sourceEditor,held.sourceEntry);}
     box.append(held.sourceEditor.node);
@@ -332,8 +338,8 @@ function sDeskResearchOptions(held){
 // Polishing or reviewing a draft: the draft, what happens first, then Start. A kind of post
 // is asked for only to reshape the draft; sources are optional, for the fact check.
 // Check spelling and grammar is Finishing's Copy edit, opened in Review mode (sDeskReview).
-const DESK_POLISH_FIRST=[['copyedit','Check spelling and grammar'],['feedback','Just give feedback'],['geo','Review for AI search (GEO)'],['reshape','Reshape to fit a kind of post'],['leave','Leave it as it is']];
-const DESK_POLISH_SAYS={geo:'Recommends changes for clearer answers, consistent names, cited evidence and passages that stand on their own. They wait in Finishing to preview, then apply or skip. Nothing changes until you accept.',copyedit:'See each fix marked in your text, then accept or reject it. Nothing changes until you accept.',feedback:'Comments on shape, argument, audience and claims appear beside each part. Nothing in the text changes.',reshape:'The sections and length are reshaped to the kind of post; a draft with no headings may be divided into sections. Your text is kept as a version first.',leave:'The draft opens on the desk as it is, for your own edits and notes.'};
+const DESK_POLISH_FIRST=[['copyedit','Check spelling and grammar'],['facts','Check facts'],['feedback','Just give feedback'],['geo','Review for AI search (GEO)'],['reshape','Reshape to fit a kind of post'],['leave','Leave it as it is']];
+const DESK_POLISH_SAYS={facts:'Review claims alongside source passages. Choose any corrections yourself. Your original draft stays intact.',geo:'Recommends changes for clearer answers, consistent names, cited evidence and passages that stand on their own. They wait in Finishing to preview, then apply or skip. Nothing changes until you accept.',copyedit:'See each fix marked in your text, then accept or reject it. Nothing changes until you accept.',feedback:'Comments on shape, argument, audience and claims appear beside each part. Nothing in the text changes.',reshape:'The sections and length are reshaped to the kind of post; a draft with no headings may be divided into sections. Your text is kept as a version first.',leave:'The draft opens on the desk as it is, for your own edits and notes.'};
 function sDeskPolish(held){
   if(!DESK_POLISH_FIRST.some(([value])=>value===held.first_pass))held.first_pass=held.source==='saved'?'leave':'copyedit';
   // The kind of post goes with the draft only to reshape it, with a learned kind's samples.
@@ -341,17 +347,18 @@ function sDeskPolish(held){
   sFrame('Polish a draft',[],'Writing desk',()=>sRoute('home'));
   const form=sNode('form','narrow desk-start'),problem=sNode('p','problem',held.problem||'');problem.setAttribute('role','alert');delete held.problem;
   const again=()=>sDeskStartAgain(held);
-  const googleAction={copyedit:'Read and polish',feedback:'Read and review',geo:'Read and review for AI search',reshape:'Read and reshape',leave:'Open Google Doc'}[held.first_pass];
+  const googleAction={facts:'Read and check facts',copyedit:'Read and polish',feedback:'Read and review',geo:'Read and review for AI search',reshape:'Read and reshape',leave:'Open Google Doc'}[held.first_pass];
   const linkAction=held.preview?'Start':'Read the page and start';
   const go=sNode('button','button button-filled',held.source==='google'?(held.preview?'Start':googleAction):held.source==='link'?linkAction:'Start');go.type='submit';go.disabled=studio.busy||!access.actions.edit;
   const first=sCard('What should happen first',sChoice('When the desk opens',DESK_POLISH_FIRST,held,'first_pass',()=>again()),sNode('p','quiet field-hint',DESK_POLISH_SAYS[held.first_pass]));
   // Check spelling and grammar may also suggest more human-sounding wording, at a strength,
   // mixed in with the fixes. Ticking it shows the strength in place, so focus stays put.
   if(held.first_pass==='copyedit'){const strength=sChoice('Strength',DESK_LEVELS,held,'humanizeLevel');strength.hidden=!held.humanizeOn;first.append(sCheck('desk-humanize','Also suggest more human-sounding wording',held,'humanizeOn',REVIEW_HUMAN_SAYS,on=>{strength.hidden=!on;}),strength,sPolishVoiceChoice(held,'polish'));}
+  if(held.first_pass==='facts')first.append(sCheck('desk-facts-web','Find public sources',held,'factsWeb','Search for primary references using the topic and headings. Leave off to use only the sources you add.'));
   if(held.first_pass==='reshape'){const kinds=(studio.options?.styles||[]).filter(kind=>kind.status!=='retired');first.append(sField('desk-kind','Kind of post',held,'kind',{options:[['','Choose a kind of post'],...kinds.map(kind=>[kind.id,kind.name])],changed:()=>again()}),sNode('p','quiet field-hint',kinds.length?'Its usual shape and length.':'No kinds of post yet. Set them up from Home, under Kinds of post.'));}
   const fold=(label,open,remember,...content)=>{const box=sAdd(sNode('details','card desk-fold'),sAdd(sNode('summary',''),sNode('span','card-title',label)),...content);box.open=open;box.addEventListener('toggle',()=>remember(box.open));return box;};
   const tone=fold('Tone (optional)',!!held.toneOpen,open=>{held.toneOpen=open;},sField('desk-tone','Tone',held,'tone',{max:2000,hint:'Such as clear and conversational. It guides any rewriting.'}));
-  const facts=fold('Check facts against your sources (optional)',held.factsOpen??held.files.length>0,open=>{held.factsOpen=open;},sNode('p','quiet','Finishing’s fact check reads these. They stay with this blog unless you keep them in the team library.'),...[...sFilesCard(held,problem,again,locked=>{go.disabled=locked||!access.actions.edit;}).children].slice(1));
+  const facts=fold(held.first_pass==='facts'?'Sources for the fact check':'Check facts against your sources (optional)',held.factsOpen??(held.files.length>0),open=>{held.factsOpen=open;},sNode('p','quiet','Finishing’s fact check reads these. They stay with this blog unless you keep them in the team library.'),...[...sFilesCard(held,problem,again,locked=>{go.disabled=locked||!access.actions.edit;}).children].slice(1));
   const instead=sButton('Writing something new? Start from a topic or an outline',()=>{held.have='topic';if(held.kind===null)held.step=0;else{held.style=held.kind;sStyleSamples(held);}sTop();sDeskStart();});instead.className+=' desk-instead';
   const linked=held.linkedRun;delete held.linkedRun;const run=linked?sButton('Open its run',()=>sRoute('run',linked)):null;
   sAdd(form,...sDeskDraftIn(held),first,tone,facts,held.first_pass==='geo'?null:sDeskGeoStart(held),sAdd(sNode('div','form-foot'),problem,sAdd(sNode('div','bar'),go,run)),['saved','upload','collection'].includes(held.source)?null:instead,['saved','upload','collection'].includes(held.source)?null:sGeoInstead());
@@ -369,6 +376,8 @@ function sDeskPolish(held){
 // Include a GEO review on New blog: off by default, kept with the post, changeable on its desk.
 function sDeskGeoStart(held){return sCard('GEO review (optional)',sCheck('desk-geo-review','Include a GEO review',held,'geoReview',DESK_GEO_SAYS));}
 function sDeskHaveProblem(held){
+  if(held.have!=='draft'&&held.researchOn&&held.sourceEditor?.value&&!held.sourceEditor.value.external&&!held.sourceEditor.value.sources?.some(source=>source.status==='ready')&&!held.files.some(file=>file.state==='ready'&&!['example','inspiration','messaging'].includes(file.role)))return 'Add a factual source, turn on external search, or turn off the supplied source check.';
+  if(held.have==='draft'&&held.first_pass==='facts'&&!held.factsWeb&&!held.files.some(file=>file.state==='ready'&&!['example','inspiration','messaging'].includes(file.role)))return 'Add a factual source or turn on Find public sources.';
   if(held.have==='draft'&&held.first_pass==='copyedit'&&held.voiceOn&&!held.voiceGuide)return 'Choose a voice guide, or turn Use a voice guide off.';
   if(held.have!=='draft'&&!held.sourceEditor&&held.searchSites&&!sChosenSites(held.from).length)return sResearchWord('no_sites')||'Choose at least one of your sites, or untick Search my sites.';
   if(held.have==='topic'&&!(held.title.trim()&&held.point.trim()))return 'Add a working title and the point to make, or pick an angle.';
@@ -488,7 +497,7 @@ function sDeskDraftIn(held){
 // A read that takes a while says so the moment it is asked for, in a sheet: what is being
 // read, what follows, and that nothing is asked of the person. It moves on when the text is
 // in hand and puts itself away when the desk opens, or when the read is refused.
-const DESK_READ_THEN={copyedit:'Check spelling and grammar',feedback:'Review it',geo:'Review it for AI search',reshape:'Reshape it'};
+const DESK_READ_THEN={facts:'Check facts',copyedit:'Check spelling and grammar',feedback:'Review it',geo:'Review it for AI search',reshape:'Reshape it'};
 function sDeskReadingSheet(held){
   const google=held.source==='google',then=DESK_READ_THEN[held.first_pass];
   const names=[google?'Read the Doc':'Read the page','Open it on the desk',...(then?[then]:[])];
@@ -512,7 +521,7 @@ async function sDeskReadGoogle(held,{start=false,read=null}={}){
     let made=null,created=false;try{made=await api('desk?id='+encodeURIComponent(found.id));}catch(_){made=null;}
     // A Doc an older step-by-step run links stays with that run: the start offers it.
     if(!made){created=true;try{made=await api('desk-create',{intake_revision:sBlogIntake().revision,operation:held.operation,style:held.style,tone:held.tone,first_pass:held.first_pass,...sDeskPolishOptions(held),sources:sDeskUploads(held.files),library:sDeskLibraryPicks(held.files),...sDeskKept(held.files),article:found.id});}catch(error){if(!/step-by-step run/.test(error.message))throw error;if(turn!==studio.turn)return;held.problem=error.message;held.linkedRun=found.id;return sDeskStart();}}
-    await sDeskConsumed(held,intakeRevision);if(turn!==studio.turn)return;studio.desk={id:made.id,view:made,session:operationId()};if(!created&&held.first_pass==='copyedit'&&held.voiceOn)studio.desk.review={pendingVoice:{guide:held.voiceGuide,name:(held.polishVoices?.find(guide=>guide.id===held.voiceGuide)||{}).name||'Selected voice',humanize:held.humanizeOn?held.humanizeLevel:null}};return sRoute('desk',made.id,held.first_pass==='copyedit'&&(created||held.voiceOn)?'review':null);
+    await sDeskConsumed(held,intakeRevision);if(turn!==studio.turn)return;studio.desk={id:made.id,view:made,session:operationId()};if(held.first_pass==='facts'){studio.desk.openTool='facts';studio.desk.findPublic=!!held.factsWeb;}if(!created&&held.first_pass==='facts')sToast('This Doc is already on the desk. Review its sources and run Check facts there.');if(!created&&held.first_pass==='copyedit'&&held.voiceOn)studio.desk.review={pendingVoice:{guide:held.voiceGuide,name:(held.polishVoices?.find(guide=>guide.id===held.voiceGuide)||{}).name||'Selected voice',humanize:held.humanizeOn?held.humanizeLevel:null}};return sRoute('desk',made.id,held.first_pass==='copyedit'&&(created||held.voiceOn)?'review':null);
   }
   held.preview=sGooglePreview(found);if(!held.title.trim())held.title=found.title;
   if(start){if(read)read();const made=await sDeskGo(held);if(made&&studio.screen==='desk'&&studio.id===made.id){const summary=held.preview.summary,notes=[];if(summary.selected_tab)notes.push('Opened only the tab “'+summary.selected_tab.title+'”.');if(summary.excluded_approval_blocks)notes.push('Leading approval fields stay in the original Google Doc.');if(notes.length)sToast(notes.join(' '));}return made;}
@@ -645,7 +654,7 @@ async function sDeskReadCollection(held,{start=false,read=null}={}){
   sDeskStartAgain(held);
 }
 // Check spelling and grammar's strength of human-sounding suggestions, or null for none.
-function sDeskPolishOptions(held){return held.first_pass==='copyedit'?{humanize:held.humanizeOn?held.humanizeLevel:null,...(held.voiceOn?{voice_guide:held.voiceGuide}:{})}:{};}
+function sDeskPolishOptions(held){return held.first_pass==='facts'&&held.factsWeb?{first_pass:'web-facts'}:held.first_pass==='copyedit'?{humanize:held.humanizeOn?held.humanizeLevel:null,...(held.voiceOn?{voice_guide:held.voiceGuide}:{})}:{};}
 async function sDeskGo(held){
   const turn=studio.turn;
   if(!await sDeskKeep(held))throw Error(sBlogIntake().problem||'Save this intake before starting.');
@@ -674,12 +683,13 @@ async function sDeskGo(held){
     }
   }else{
     if(held.sourceEditor&&(!held.sourceEditor.value||held.sourceEditor.busy))throw new Error('Research choices are still loading. Your sources are kept; try Start again when they are ready.');
-    const primary=held.files.some(file=>file.state==='ready'&&file.role!=='inspiration');
+    const primary=held.files.some(file=>file.state==='ready'&&!['inspiration','example'].includes(file.role));
     const sourceChoice=held.sourceEditor?.choice(primary);
     const wantsResearch=sourceChoice&&(held.researchOn||sourceChoice.web||sourceChoice.sites.length);
     if(wantsResearch&&!held.sourceEditor.valid(primary))throw new Error('Finish reading, remove or exclude unreadable sources before starting.');
     const research=wantsResearch?{research_inputs:held.sourceEditor.spec()}:!held.sourceEditor&&(held.searchSites||held.searchWeb)?{research_from:{sites:held.searchSites?sChosenSites(held.from):[],web:!!held.searchWeb}}:{};
     const writing={...common,way:held.brief?'brief':held.have==='topic'?'topic':held.outlineWay,length:held.brief?'style':held.length||'style',...research,...(held.have==='topic'&&held.angleOp?{angles:held.angleOp}:{})};
+    if((research.research_inputs||research.research_from)&&['topic','outline'].includes(writing.way)&&held.researchOrder!=='first')writing.draft_first=true;
     if(held.have==='topic')made=await api('desk-create',{...writing,point:held.point.trim(),...(held.audience.trim()?{audience:held.audience.trim()}:{})});
     else if(held.outlineFrom==='paste')made=await api('desk-create',{...writing,outline:held.outline});
     else{
@@ -696,7 +706,7 @@ async function sDeskGo(held){
   if(made.share_problem)sToast(made.share_problem);
   // Check spelling and grammar lands in Review mode; every other start on the full desk.
   // Review for AI search opens Finishing at the GEO review, where its proposals will wait.
-  studio.desk={id:made.id,view:made,session:operationId(),...(held.have==='draft'&&held.first_pass==='geo'&&!made.first_pass_problem?{openTool:'geo'}:{})};await sRoute('desk',made.id,held.have==='draft'&&held.first_pass==='copyedit'?'review':null);
+  studio.desk={id:made.id,view:made,session:operationId(),...(held.have==='draft'&&['facts','geo'].includes(held.first_pass)&&!made.first_pass_problem?{openTool:held.first_pass,findPublic:held.first_pass==='facts'&&!!held.factsWeb}:{})};await sRoute('desk',made.id,held.have==='draft'&&held.first_pass==='copyedit'?'review':null);
   return made;
 }
 
@@ -730,7 +740,7 @@ async function sDesk(ident){
   // Explicit manuscript links win. A fresh visit to a saved review resumes that
   // review; returning within a session keeps the view the author chose.
   const resumeReview=held.mode==='review'||(!held.reading&&sDeskHasReview(view));
-  held.mode=studio.stage==='review'||(!['read','edit','full'].includes(reading)&&resumeReview)?'review':null;
+  held.mode=!held.openTool&&(studio.stage==='review'||(!['read','edit','full'].includes(reading)&&resumeReview))?'review':null;
   if(sDeskStarting(view))return sDeskProgress(held);
   if(!held.tab)held.tab=(view.start?.open==='outline'||view.conversation_scope==='outline')&&!sDeskHasText(view)?'outline':'draft';
   sDeskRender(held);
@@ -745,6 +755,7 @@ function sDeskHasReview(view){return !!(view.review||view.finishing?.copyedit||v
 // About how long is left, from recent runs of each step here; an overrun step says so.
 function sDeskProgress(held){
   const view=held.view,start=view.start,p=DESK_KIT.progress(held,start.open==='outline'?'The outline':'The draft');
+  if(start.draft_first&&!start.problem)p.lede.textContent='The draft opens here as soon as it’s written. You can edit while the sources are checked.';
   // Driven on another computer, or by nobody: the start says so, and offers to take it.
   sFrame(view.title,[sDeskTeam(view),p.stop],sDeskDriverWords(view)||p.above,()=>sRoute('blogs'));
   // What the assistant is doing: in the research panel while research runs, else on its own.
@@ -759,11 +770,12 @@ function sDeskStopped(held){
   const view=held.view,start=view.start,can=sDeskCan(held);
   const again=extra=>async button=>{await busy(button,'Starting…',async()=>{try{held.view=await api('desk-retry',{id:held.id,...extra});sDeskProgress(held);}catch(error){notice(error.message,true);}});};
   const more=start.reason==='time-limit'&&start.more?sButton('Try again with more time',again({seconds:start.more}),'filled'):null;
-  const retry=sButton('Retry',again({}),more?'':'filled');
+  const draft=start.step==='research'&&['topic','outline'].includes(start.way)&&start.steps.includes('draft')?sButton('Draft, then check',again({draft_first:true}),'filled'):null;
+  const retry=sButton('Retry',again({}),more||draft?'':'filled');
   const skip=start.step==='research'?sButton('Continue without research',()=>sDeskSkipResearch(held)):null;
   const remove=sButton('Delete this start',()=>sDeleteSheet({id:held.id,title:view.title,expected:view.expected,team:view.team,status:start.status}));
-  for(const button of [more,retry,skip,remove])if(button)button.disabled=!can;
-  return sAdd(sNode('div','decision-notice desk-problem'),sAdd(sNode('div',''),sNode('p','',start.problem),more?sNode('p','quiet',sTimeWords({seconds:start.seconds})):null,...sCliFailure({status:'failed',reason:start.reason,said:start.said,error:start.problem})),sAdd(sNode('div','bar'),more,retry,skip,remove));
+  for(const button of [draft,more,retry,skip,remove])if(button)button.disabled=!can;
+  return sAdd(sNode('div','decision-notice desk-problem'),sAdd(sNode('div',''),sNode('p','',start.problem),draft?sNode('p','quiet','Draft from your brief and supplied material now. Check claims afterward using the same source settings. Saved research stays on this computer.'):null,more?sNode('p','quiet',sTimeWords({seconds:start.seconds})):null,...sCliFailure({status:'failed',reason:start.reason,said:start.said,error:start.problem})),sAdd(sNode('div','bar'),draft,more,retry,skip,remove));
 }
 function sDeskSkipResearch(held){
   const problem=sNode('p','sheet-error');problem.setAttribute('role','alert');
@@ -791,14 +803,14 @@ function sDeskPartGroups(held){
     ...(view.sections||[]).map((section,index)=>({id:section.id,name:deskHeading(section.heading)||'Section '+(index+1),state:writing(section.id)}))];
   const finishing=[];
   for(const tool of DESK_TOOLS){
-    const open=(view.finishing?.[tool.key]?.items||[]).filter(item=>item.state==='open').length,geo=tool.key==='geo'?view.geo_review||{}:{};
-    const state=working?.kind==='finish-'+tool.key||geo.status==='working'?'Writing':open||geo.status==='done'&&geo.open?'Needs you':geo.status==='stale'?'Out of date':'';
+    const open=(view.finishing?.[tool.key]?.items||[]).filter(item=>item.state==='open'&&item.verdict!=='supported').length,geo=tool.key==='geo'?view.geo_review||{}:{};
+    const state=working?.kind==='finish-'+tool.key||geo.status==='working'?(tool.key==='facts'?'Checking':'Writing'):open||geo.status==='done'&&geo.open?'Needs you':geo.status==='stale'?'Out of date':'';
     const waiting=open||(geo.status==='done'&&geo.open)||0;
     if(state)finishing.push({id:'finish:'+tool.key,name:tool.name+(waiting?' · '+waiting:''),state});
   }
   const n=(view.source_names||[]).length;
   return [{title:'Draft',parts:draft},{title:'Finishing',parts:finishing},
-    {title:'Behind it',parts:[{id:'sources',name:'Sources',count:n?n+(n===1?' source':' sources'):view.research?'Research':'No sources'}]}];
+    {title:'Behind it',parts:[{id:'sources',name:'Sources',count:n?n+(n===1?' source':' sources'):view.research?'Research':view.finishing?.facts?.checked_sources?'No attachments':'No sources'}]}];
 }
 function sDeskPartsList(held){
   if(typeof StudioShell==='undefined'||typeof StudioShell.parts!=='function')return null;
@@ -1120,19 +1132,35 @@ function sDeskGeoPointer(held){
   if(geo.problem)row.append(sNode('p','problem','The last GEO review did not finish: '+geo.problem));
   return row;
 }
+// The default review screen hides the general next-step card. Keep the source
+// check visible in both reading modes, including results with no corrections.
+function sDeskFactsPointer(held){
+  const view=held.view,set=view.finishing?.facts;
+  if(held.finish?.tool==='facts'||view.working?.kind==='finish-facts')return null;
+  const last=(view.jobs||[]).filter(job=>job.kind==='finish-facts').at(-1);
+  const problem=view.start?.check_problem||(last?.id!==set?.job&&last?.error);
+  if(!problem&&!set?.checked_sources)return null;
+  const items=set?.items||[],n=items.filter(item=>item.state==='open'&&item.present!==false&&item.verdict!=='supported').length;
+  const text=problem?'Fact check incomplete. Your draft is saved.':set.stale?'The draft changed since the fact check.':
+    n?n+(n===1?' claim needs review.':' claims need review.'):items.length?items.length+(items.length===1?' claim checked.':' claims checked.'):set.dropped?'No claims matched the draft.':'No factual claims found.';
+  const line=sNode('p','geo-pointer-says',text);line.setAttribute('role','status');
+  const action=sButton(problem||set?.stale?'Open fact check':'Review claims',()=>sDeskFinishFrom(held,'facts'));
+  return sAdd(sNode('div','geo-pointer'+(problem||n||set?.stale?' geo-pointer-waits':'')),line,action);
+}
 function sDeskBench(held){
   if(typeof StudioShell==='undefined'||typeof StudioShell.arc!=='function')return null;
   const view=held.view,start=view.start&&!sDeskHasText(view)?view.start:null,working=!!(view.working||start&&!start.problem);
   const hasText=sDeskHasText(view),finished=!!view.finished;
   // Reading and polishing the draft is still Make; Ship is Finishing and what follows it.
-  const at=start?(start.open==='outline'?1:2):!hasText?1:finished||held.finish?3:2;
+  const at=start?(start.open==='outline'?1:2):!hasText?1:finished||(held.finish&&held.finish.tool!=='facts')?3:2;
   const stopped=!!(start&&start.problem);
   // In Review mode the move is the fixes still to decide, counted as the page counts them.
   const reviewing=held.mode==='review'&&held.review&&!view.working?sReviewState(held):null;
   const fixes=reviewing?reviewing.pending.length:0;
   // Nothing checked yet: the move is the check itself, not Finishing, which comes after it.
   const unchecked=!!reviewing&&!reviewing.any&&!reviewing.failed.length;
-  const move=stopped?{title:'It stopped and needs you',text:'See what happened below, then choose how to go on.'}
+  const checking=view.working?.kind==='finish-facts';
+  const move=held.finish?.tool==='facts'&&!working?{title:view.finishing?.facts?.stale?'Check the updated draft':'Check facts against sources'}:stopped?{title:'It stopped and needs you',text:'See what happened below, then choose how to go on.'}
     :working||finished?null
     :!hasText?{title:'Write the draft from your outline',text:view.kept_notes&&!view.sections.length?'Your saved outline notes are below. Shape the outline from them, then write the draft.':'Shape the outline, then write the draft or one section at a time.'}
     :fixes?{title:fixes===1?'1 fix to review in your text':fixes+' fixes to review in your text',text:'Accept or reject each one where it is marked. Nothing changes until you do.'}
@@ -1142,13 +1170,13 @@ function sDeskBench(held){
   // What is under way, in the words its own screen uses: a check in review mode, or the job.
   const check=held.mode==='review'&&['finish-copyedit','finish-humanize'].includes(view.working?.kind);
   const doing=(check?(view.working.kind==='finish-humanize'?REVIEW_HUMAN:REVIEW_CHECKING):sDeskStatusWords(held)||'').replace(/…$/,'');
-  const busyCard=working?{working:true,title:doing||'Working on it',text:'Nothing for you to do. '+(check?'Each fix is marked in the text when the check finishes. Read or edit meanwhile.':hasText?'Read or edit meanwhile.':'It opens here as it is written.')}:null;
+  const busyCard=checking?{working:true,title:'Checking claims',text:'Your draft is ready to edit. Source passages and suggestions will appear in Finishing.'}:working?{working:true,title:doing||'Working on it',text:'Nothing for you to do. '+(check?'Each fix is marked in the text when the check finishes. Read or edit meanwhile.':hasText?'Read or edit meanwhile.':'It opens here as it is written.')}:null;
   head.append(StudioShell.arc({at,yours:!!move,finished,note:working?(doing?doing+'…':''):''},'Where this blog is'),
     move?StudioShell.move(move):busyCard?StudioShell.move(busyCard):StudioShell.move({calm:true,title:finished?'Published':'Nothing is yours right now'}));
   // With a draft to read and nothing but the standing next step, the band is one quiet row
   // and the writing starts higher.
   const quiet=(hasText&&!stopped&&!working&&!fixes&&!unchecked)||check;  // a check has its own status box
-  const bench=sNode('div','workbench-top'+(hasText&&!stopped?' work-first':'')+(held.mode==='review'?' review-band':'')+(quiet?' workbench-quiet':''));bench.dataset.zone='top';bench.append(...[StudioShell.pulse(move?'yours':working?'working':'still'),head,sDeskGeoPointer(held)].filter(Boolean));
+  const bench=sNode('div','workbench-top'+(hasText&&!stopped?' work-first':'')+(held.mode==='review'?' review-band':'')+(quiet?' workbench-quiet':''));bench.dataset.zone='top';bench.append(...[StudioShell.pulse(move?'yours':working?'working':'still'),head,sDeskFactsPointer(held),sDeskGeoPointer(held)].filter(Boolean));
   return bench;
 }
 function sDeskRender(held){
@@ -1455,7 +1483,7 @@ const DESK_TOOLS=[
   {key:'copyedit',name:'Copy edit',says:'Grammar, spelling, punctuation, consistency and wordy sentences, each fix marked in your text to accept or reject. Voice, facts, quotes and links are kept.',run:'Find fixes',doing:'Finding grammar, spelling and wording fixes…',open:held=>sDeskCopyEdit(held),applyAll:true,empty:'Nothing to fix.'},
   {key:'humanize',name:'Humanize',says:'Sentences that read as machine-written, each with a rewrite. Numbers, names, quotes and links are kept.',run:'Find sentences',doing:'Finding sentences that read as machine-written…',start:{level:'light'},options:(held,f)=>[sChoice('Intensity',DESK_LEVELS,f,'level')],data:f=>({level:f.level}),applyAll:true,view:held=>sDeskHumanizeView(held)},
   {key:'proofread',name:'Quick check',says:'Dashes, repetition, source IDs, editorial notes and passages carried over from examples, checked at once with no assistant.',view:held=>DESK_KIT.proofView(held),opened:(held,first)=>first||!held.finish.proof?sDeskProofread(held):undefined},
-  {key:'facts',name:'Check facts against sources',says:'Each claim marked supported, not in your sources, or contradicted, with the passage.',run:'Check facts',doing:'Checking each claim against your sources…',options:held=>sDeskFactsOptions(held),verdicts:DESK_VERDICTS,counted:[' claim checked',' claims checked'],empty:'No claims to check.',source:held=>sDeskSourcesSheet(held)},
+  {key:'facts',name:'Check facts against sources',says:'Each claim marked supported, not in your sources, or contradicted, with the passage.',run:'Check facts',doing:'Checking each claim against your sources…',options:held=>sDeskFactsOptions(held),data:f=>f.searchWeb?{search_web:true}:{},verdicts:DESK_VERDICTS,counted:[' claim checked',' claims checked'],empty:'No claims to check.',source:held=>sDeskSourcesSheet(held)},
   {key:'geo',name:'GEO: retrieval readiness',says:'Proposals for direct answers, clear entities, claims with their context and dates, and useful evidence. Preview each change, then apply or skip it.',run:'Review retrieval readiness',doing:'Reviewing retrieval readiness…',applyAll:true,empty:'No retrieval changes suggested.',said:(set,said)=>{const summary=(set.summary||'').trim().replace(/\.+$/,'');if(summary)said.push(summary);}},
   {key:'faq',name:'FAQ',says:'An aid for readers: the questions they would ask next, each answered only from the post and its sources, as a section you place. Edit or drop each one, then add them all or the ones you tick.',run:'Write the FAQ',doing:'Writing questions a reader would ask next…',start:{faqCount:'5'},view:held=>sDeskSectionView(held,'faq')},
   {key:'takeaways',name:'Key takeaways',says:'An aid for readers: a short list of the post’s own points, as a section you place. Edit or drop each one, then add them all or the ones you tick.',run:'Write key takeaways',doing:'Gathering the post’s key points…',view:held=>sDeskSectionView(held,'takeaways')},
@@ -1550,9 +1578,21 @@ function sDeskVoiceOptions(held,f){
 }
 // Check facts: a draft with no sources yet is told so, with Add a source.
 function sDeskFactsOptions(held){
-  if((held.view.source_names||[]).length)return [];
-  const add=sButton('Add a source',()=>sDeskSourcesSheet(held));add.disabled=!sDeskCan(held);
-  return [sAdd(sNode('div','decision-notice desk-problem'),sNode('p','','Facts are checked against your sources, and this draft has none yet.'),add)];
+  const view=held.view,scope=view.start?.draft_first&&view.start.research_from,set=view.finishing?.facts,options=[];
+  if(held.findPublic){held.finish.searchWeb=true;delete held.findPublic;}
+  if(set?.stale)options.push(sNode('p','problem','The draft changed since this check. Run it again for current wording.'));
+  if(view.start?.check_problem)options.push(sNode('p','problem',view.start.check_problem));
+  if(set?.no_pages)options.push(sNode('p','quiet','No public pages could be read. Only supplied material was checked.'));
+  if(set?.checked_sources)options.push(sNode('p','quiet',set.checked_sources+(set.checked_sources===1?' source checked.':' sources checked.')));
+  if(scope)options.push(sNode('p','quiet',scope.web?'Includes public sources.':scope.sites?.length?'Search stays within your selected sites.':'Only your selected sources are used.'));
+  else{
+    const add=sButton('Add a source',()=>sDeskSourcesSheet(held));add.disabled=!sDeskCan(held);
+    const hint=sAdd(sNode('div','decision-notice desk-problem'),sNode('p','','Add a factual source or turn on Find public sources.'),add);
+    hint.hidden=!!held.finish.searchWeb;
+    options.push(sCheck('finish-facts-web','Find public sources',held.finish,'searchWeb','Use the topic and headings to look for primary references.',on=>{hint.hidden=on;}));
+    if(!(view.source_names||[]).length&&!view.research)options.push(hint);
+  }
+  return options;
 }
 function sDeskProposals(held,key,set){return DESK_KIT.proposals(held,key,set);}
 // Humanize in Finishing. With nothing open it is the kit's tool: Find sentences, filled. With

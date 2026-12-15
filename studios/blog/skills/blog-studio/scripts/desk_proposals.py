@@ -232,6 +232,14 @@ def apply(root, ident, seen, job, chosen, every=False):
             raise ValueError('Keep one part under 200,000 characters.')
         picks.append(pick)
     draft = desk.read(root, ident)
+    if (
+        found.get('kind') == 'finish-facts'
+        and found.get('basis')
+        and found['basis'] != basis(draft)
+    ):
+        raise ValueError(
+            'The draft changed since the fact check. Check facts again before applying.'
+        )
     parts = sorted({pick['item']['part'] for pick in picks})
     desk.checked(draft, seen, parts)
     working = _busy_parts(root, ident)
@@ -330,7 +338,10 @@ def apply(root, ident, seen, job, chosen, every=False):
                 if other.get('group') == item['group'] and other['state'] == 'open':
                     other['state'] = 'skipped'  # An alternative to the one chosen.
     for name in sorted(touched):
-        if held[name].get('kind') == 'finish-geo' and changed:
+        if changed and (
+            held[name].get('kind') == 'finish-geo'
+            or (held[name].get('kind') == 'finish-facts' and held[name].get('basis'))
+        ):
             # The review's own changes do not make it out of date (geo_view).
             held[name]['basis'] = basis(draft)
         studio.write_json(_path(root, ident, name), held[name])
