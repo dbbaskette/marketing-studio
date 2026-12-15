@@ -756,8 +756,11 @@ async function frontendRequests564(){
     const fresh=f.run('studio.desk.aside');assert.notEqual(fresh,shown);
     assert.equal(descendants(fresh).find(n=>n.textContent==='Add a source').focused,true,'and its Add a source takes the focus');
     f.set('focused',move);f.run('document.activeElement=focused');
-    f.run("{const held=studio.desk,before=held.view;held.view={...before,finished:{}};sDeskRefresh(held,before);}");
+    f.run("{const held=studio.desk,before=held.view;held.view={...before,finished:{applied:1,left:[]}};sDeskRefresh(held,before);}");
+    assert.equal(f.run('studio.desk.bench'),bench,'accepting a fix does not mark the blog published');
+    f.run("{const held=studio.desk,before=held.view;held.view={...before,publication:'https://example.org/post'};sDeskRefresh(held,before);}");
     const band=f.run('studio.desk.bench');assert.notEqual(band,bench,'a changed band is drawn again');
+    assert.ok(descendants(band).some(n=>n.textContent==='Published'));
     assert.equal(descendants(band).find(n=>n.tagName==='button').focused,true,'its move takes the focus');
   }
   // 6. Review mode draws one set of activity lines: in the check's status box while it runs,

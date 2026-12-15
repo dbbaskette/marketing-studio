@@ -804,8 +804,12 @@ function sDeskPartGroups(held){
   const finishing=[];
   for(const tool of DESK_TOOLS){
     const open=(view.finishing?.[tool.key]?.items||[]).filter(item=>item.state==='open'&&item.verdict!=='supported').length,geo=tool.key==='geo'?view.geo_review||{}:{};
-    const state=working?.kind==='finish-'+tool.key||geo.status==='working'?(tool.key==='facts'?'Checking':'Writing'):open||geo.status==='done'&&geo.open?'Needs you':geo.status==='stale'?'Out of date':'';
+    if(tool.key==='facts'&&working?.kind==='finish-facts'){
+      finishing.push({id:'finish:facts',name:tool.name,count:'Checking'});
+      continue;
+    }
     const waiting=open||(geo.status==='done'&&geo.open)||0;
+    const state=working?.kind==='finish-'+tool.key||geo.status==='working'?'Writing':geo.status==='stale'||view.finishing?.[tool.key]?.stale?'Out of date':waiting?'Needs you':'';
     if(state)finishing.push({id:'finish:'+tool.key,name:tool.name+(waiting?' · '+waiting:''),state});
   }
   const n=(view.source_names||[]).length;
@@ -1150,7 +1154,8 @@ function sDeskFactsPointer(held){
 function sDeskBench(held){
   if(typeof StudioShell==='undefined'||typeof StudioShell.arc!=='function')return null;
   const view=held.view,start=view.start&&!sDeskHasText(view)?view.start:null,working=!!(view.working||start&&!start.problem);
-  const hasText=sDeskHasText(view),finished=!!view.finished;
+  // finished is the receipt for accepting an edit. Only publication records a published post.
+  const hasText=sDeskHasText(view),finished=!!view.publication&&!working;
   // Reading and polishing the draft is still Make; Ship is Finishing and what follows it.
   const at=start?(start.open==='outline'?1:2):!hasText?1:finished||(held.finish&&held.finish.tool!=='facts')?3:2;
   const stopped=!!(start&&start.problem);
