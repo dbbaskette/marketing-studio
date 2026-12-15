@@ -24,24 +24,47 @@ import sys
 from pathlib import Path
 
 
-# This entry point runs by file path, before either product package is imported.
-_CORE = Path(__file__).resolve().parents[1] / 'core'
-if str(_CORE) not in sys.path:
-    sys.path.insert(0, str(_CORE))
-from studio_core.runtime import ensure_python  # noqa: E402 — private core path first
+# The launcher and its argument definitions use only the standard library.
+_HOME = Path(__file__).resolve().parents[1]
+if str(_HOME) not in sys.path:
+    sys.path.insert(0, str(_HOME))
+from marketing_studio import bridge_protocol as protocol  # noqa: E402
+from marketing_studio.catalog import STUDIOS  # noqa: E402
 
-ensure_python(Path(__file__).resolve().parents[1])
+
+def arguments():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('studio', choices=STUDIOS)
+    parser.add_argument('root', type=Path)
+    parser.add_argument(protocol.PREPARE, action='store_true')
+    parser.add_argument(protocol.CONNECT, action='store_true')
+    # Names the Marketing Studio data root that started this bridge; read only from outside.
+    parser.add_argument(protocol.HOME_DATA, help=argparse.SUPPRESS)
+    return parser.parse_args()
+
+
+def product_modules(studio, root):
+    """Match the standalone launcher's package in checkout and installed layouts."""
+    if studio == 'infographic':
+        return root / 'runner'
+    scripts = root / 'skills' / STUDIOS[studio][1] / 'scripts'
+    return scripts if scripts.is_dir() else root / 'scripts'
+
+
+# Python caches the package on the first import, including an import of runtime.
+# Resolve the child before that point or a native update only changes its UI.
+if __name__ == '__main__':
+    _args = arguments()
+    _modules = product_modules(_args.studio, _args.root)
+    if (_modules / 'studio_core/__init__.py').is_file():
+        sys.path.insert(0, str(_modules))
+
+from studio_core.runtime import ensure_python  # noqa: E402
+
+ensure_python(_HOME)
 
 from studio_core import workspace_setup  # noqa: E402
 from studio_core.workspace_setup import configure  # noqa: E402
-
-# What this bridge and the launcher that starts it agree on, and the studios' names, from
-# Marketing Studio's own package. Its folder goes last on the path, after any studio's own.
-_HOME = Path(__file__).resolve().parents[1]
-if str(_HOME) not in sys.path:
-    sys.path.append(str(_HOME))
-from marketing_studio import bridge_protocol as protocol  # noqa: E402
-from marketing_studio.catalog import STUDIOS  # noqa: E402
 
 NAMES = {identifier: STUDIOS[identifier][0] for identifier in ('blog', 'training', 'presentation')}
 NOUNS = {'blog': 'blogs', 'training': 'trainings', 'presentation': 'decks'}
@@ -492,15 +515,7 @@ def connect_runner(identifier, shared):
             'notice': report['notice'] if report else None}
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('studio', choices=('blog', 'presentation', 'training', 'infographic'))
-    parser.add_argument('root', type=Path)
-    parser.add_argument(protocol.PREPARE, action='store_true')
-    parser.add_argument(protocol.CONNECT, action='store_true')
-    # Names the Marketing Studio data root that started this bridge; read only from outside.
-    parser.add_argument(protocol.HOME_DATA, help=argparse.SUPPRESS)
-    args = parser.parse_args()
+def main(args):
     handoff = protocol.received()
     if args.studio == 'infographic':
         return infographic_main(args, handoff['shared'])
@@ -548,8 +563,9 @@ def infographic_main(args, shared):
 
 def blog_main(args, shared):
     """Blog Studio: connect it, report its workspace, or serve it."""
-    scripts = args.root / 'skills/blog-studio/scripts'
-    sys.path.insert(0, str(scripts if scripts.is_dir() else args.root / 'scripts'))
+    scripts = str(product_modules('blog', args.root))
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
     from studio_sync import gitstate
     if args.connect:
         protocol.report(connect_blog(gitstate, shared))
@@ -589,7 +605,7 @@ def runner_main(args, handoff):
 
 if __name__ == '__main__':
     try:
-        raise SystemExit(main())
+        raise SystemExit(main(_args))
     except Exception as failure:
         protocol.report({'error': str(failure)})
         raise SystemExit(2)

@@ -26,6 +26,12 @@ tags use product-name namespaces. Commit maps and original tree hashes are in
 
 ## Shared infrastructure
 
+Marketing Studio starts each studio in a fresh Python process. The bridge selects
+that studio's packaged `studio_core` before importing even the Python startup
+helper. Python caches the first package it imports, so adding the studio's path
+later could pair an updated page with older research code. The launcher retains
+its own core for the home process and for legacy layouts without a packaged core.
+
 See the [Create training task flow](design/create-training-task-flow.md) for the
 current Training Studio execution order and proposed parallel task boundaries,
 including dependencies, ownership and links to the implementing modules.

@@ -10,6 +10,11 @@ complete, consistent layout and local bundles with brand and private tools.
 
 ## Versioned platform downloads
 
+If you updated Blog Studio on its own and Marketing Studio still runs an older
+source check, update Marketing Studio too. Its launcher selects the studio's
+research code at startup. Wait for active jobs to finish before restarting.
+An existing stopped post stays stopped until you choose a recovery action.
+
 Choose a platform bundle on the [release page](https://github.com/dbbaskette/marketing-studio/releases).
 Its filename includes the suite version and platform, for example
 `marketing-studio-4.1.0-macos-arm64.zip`. macOS and Linux each have Apple Silicon/ARM64
