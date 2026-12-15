@@ -76,7 +76,19 @@ class UnitCheckTests(unittest.TestCase):
     def units_status(self):
         return self.workflow.command(self.case(), 'review-units', 'status')
 
+    def wait_for_reviewers(self, count):
+        """Keep the first wave in flight across variable helper registration times."""
+        ready = threading.Event()
+        def before(unit, payload):
+            with self.lock:
+                if self.review_active >= count:
+                    ready.set()
+            self.assertTrue(ready.wait(10), f'{count} reviewers should be able to run together')
+        self.pause = 0
+        self.before = before
+
     def test_at_most_three_units_at_once_each_given_only_its_own_captures(self):
+        self.wait_for_reviewers(3)
         facts, manifest = self.run_units()
         self.assertEqual(manifest['status'], 'complete')
         self.assertTrue(facts['review']['accepted'])
@@ -142,6 +154,7 @@ class UnitCheckTests(unittest.TestCase):
         kept = {row['id'] for row in status['units'] if row['status'] == 'accepted'}
         self.assertEqual(len(kept), 1)
         first, self.review_peak = len(self.reviews), 0
+        self.wait_for_reviewers(3)
         facts, _ = self.run_units(limit=3)
         self.assertTrue(facts['review']['accepted'])
         again = [row['unit'] for row in self.reviews[first:]]
@@ -223,6 +236,7 @@ class UnitCheckTests(unittest.TestCase):
             self.run_units(limit=1)
 
     def test_never_more_units_at_once_than_the_limit(self):
+        self.wait_for_reviewers(2)
         facts, _ = self.run_units(limit=2)
         self.assertTrue(facts['review']['accepted'])
         self.assertEqual(self.review_peak, 2)
@@ -317,6 +331,9 @@ class UnitCheckTests(unittest.TestCase):
         def call(phase, data, instruction):
             sent.append(copy.deepcopy(data))
             self.assertIn('review unit guide', instruction)
+            self.assertIn('the capture itself is the source', instruction)
+            self.assertIn('set read_original false', instruction)
+            self.assertNotIn('Read original_text before attesting to read_original', instruction)
             self.assertNotIn('schema-2', instruction)
             answer = review(data['review_template'])
             if 'validation_error' not in data and data['review_template'].get('unit') != units.FINAL:

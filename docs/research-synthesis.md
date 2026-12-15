@@ -566,7 +566,12 @@ single review. A retry reviews only the units not kept; a correction round plans
 reviews only the units whose basis changed, with the final unit. A check that stops stops
 its units through Harness Research and leaves the collection as it was, so a later run goes
 on with the same dossier and every accepted unit; a check left incomplete by an unread
-original reviews that unit and the final again. Review-unit jobs count as their round's
+original reviews that unit and the final again. In the JSON adapter, reviewers read the
+saved capture in `text`. Only sources with a separate original require reading
+`original_text` as well. Reading a partial capture attests to access alone. Reviewers
+still need to flag claims the available text cannot support.
+
+Review-unit jobs count as their round's
 review in time and cost. A case handed on carries its plan record and receipts, so it still
 verifies. While units run, each active reviewer appears in the progress under its unit as
 its section (the final unit as `final-check`, apart from the final brief's author), and
