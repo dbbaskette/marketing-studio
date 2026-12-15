@@ -19,15 +19,17 @@ For a first install, download the suite or Blog Studio, unzip it, and run `bash 
 Suppose you have release notes and want to explain one change to customers. In **New blog**, a useful starting point is *“Write for people upgrading from the previous version. Use these release notes to explain what they’ll do differently the first day.”*
 
 1. **Give the post a point.** Under **Idea and sources**, add your notes and name the reader. **Suggest three angles** can help if you’re still deciding which story to tell.
-2. **Set the writing preferences.** Choose length and tone. Select research if you want it, and say whether the assistant may look beyond your sources. A voice guide can supply examples of how you write.
+2. **Set the writing preferences.** Choose length and tone. If you turned on research, **Draft, then check** opens the writing for edits while claims are checked. Pick **Research first** when the argument needs a fully reviewed report before writing. A voice guide can supply examples of how you write.
 3. **Read the draft on the desk.** Edit the text yourself, select a passage to rephrase, or leave a note asking for a section rewrite. **History** lets you compare versions.
 4. **Finish and share.** In **Finishing**, choose **Finish this post** for copy edits, wording suggestions and a claim check when sources are available. Accept or reject changes in context. Open **Share** to copy or download the result, or review the changes to send to a Google Doc. **Mark as published** records where you published it.
+
+If research stops before writing, **Draft, then check** uses the saved brief and source settings. The unfinished report stays on this computer. **Retry** resumes the research-first path.
 
 ## Already have a draft or a live post?
 
 | What you have | What to choose |
 | --- | --- |
-| A draft that needs polish | **Edit or polish a draft** accepts pasted text, an upload or a Google Doc. Pick the first pass, such as spelling and grammar, then review the marked passages. |
+| A draft that needs polish | **Edit or polish a draft** accepts pasted text, an upload or a Google Doc. Choose **Check spelling and grammar** to proofread, or **Check facts** to compare claims with supplied sources. **Find public sources** allows a search using the topic and headings. You decide which edits to accept. |
 | A published article | **Get a GEO report for a published post** reviews how easily readers and AI search tools can extract and attribute its answers. Preview the captured text, run the report, then download it or take the post to the desk. |
 | A saved Blog Studio project | Open **Blogs → Continue editing**, or ask your assistant to use Blog Studio and continue the post by title. |
 

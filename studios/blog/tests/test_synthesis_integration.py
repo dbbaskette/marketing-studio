@@ -430,6 +430,60 @@ class DeskResearchTests(Fixture):
 
         return answer
 
+    def test_desk_queue_keeps_inputs_execution_and_plan_across_retry(self):
+        import desk
+        import management
+        import tool_jobs
+        from studio_core import research_sources, research_units
+
+        inputs = research_sources.Sources(self.root / '.research-sources')
+        saved = inputs.create()
+        saved = inputs.mutate(saved['id'], saved['revision'], 'capture', kind='text', text=TEXT)
+        made = management.dispatch(
+            self.root,
+            'desk-create',
+            {
+                'operation': 'a' * 32,
+                'way': 'topic',
+                'title': 'Synthetic explanation',
+                'point': 'Explain bounded examples',
+                'audience': 'New learners',
+                'research_inputs': {'id': saved['id'], 'expected': saved['revision']},
+            },
+        )
+        ident = made['id']
+        self.addCleanup(lambda: blog_runner.ENGINES.pop(str(self.root), None))
+        start = desk.read_start(self.root, ident)
+        calls, plans = [], []
+        answer = self.worker(calls)
+
+        def worker(engine, data, guidance, **options):
+            if 'worker' not in data:
+                plans.append(data)
+                return {'content': '- **instance-min**: Minimum?', 'notes': ''}
+            return answer(engine, data, guidance, **options)
+
+        def interrupted(target, *args, **kwargs):
+            (target / research_contract.CASE).mkdir()
+            raise ValueError('Synthetic interruption.')
+
+        engine = blog_runner.Engine(self.root, worker=worker)
+        with patch.object(synthesis_research, 'generate', side_effect=interrupted):
+            tool_jobs.once(engine)
+        retried = management.dispatch(self.root, 'desk-retry', {'id': ident})
+        for view in (made, retried):
+            job = tool_jobs.read(self.root, view['working']['id'])
+            for key in ('research_inputs', 'research_execution'):
+                self.assertEqual(job['metadata']['desk'][key], start[key])
+        tool_jobs.once(engine)
+        view = management.view(self.root, 'desk', {'id': [ident]})
+        self.assertEqual(len(plans), 1)
+        self.assertEqual(view['start']['step'], 'outline', view['start']['problem'])
+        self.assertTrue(view['research'])
+        self.assertTrue(any(mode == 'evidence' and files for mode, _, files in calls))
+        if research_units.capability(RUNTIME):
+            self.assertTrue(any(mode == 'review-unit' for mode, _, _ in calls))
+
     def test_desk_research_checks_in_units_and_its_bundle_names_no_folder_of_this_computer(self):
         from studio_core import research_session, research_units
 

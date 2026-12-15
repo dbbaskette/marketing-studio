@@ -790,13 +790,28 @@ def _outline_basis(draft):
     )
 
 
+def _writing_context(root, ident, draft, start):
+    extra, shared = _context(root, draft, length=True)
+    if start.get('draft_first'):
+        import desk_claims
+
+        extra['sources'] = desk_claims.supplied(root, ident, start, extra['sources'], draft)
+        shared += (
+            '\nWrite a useful first draft from the brief and supplied material. A separate '
+            'claim check follows. Never invent a source, statistic, quotation or specific '
+            'product behavior. Leave unsupported details in gaps. Use a concrete example '
+            'and explain what the reader should do and why.'
+        )
+    return extra, shared
+
+
 def outline_job(root, ident, start=False):
     """Plan the post: a title, an opening brief and sections with briefs, from the point,
     the sources, any research, and the author's own outline or notes."""
     draft = desk.read(root, ident)
     begun = desk.read_start(root, ident) or {}
     notes = begun.get('notes') or ''
-    extra, shared = _context(root, draft, length=True)
+    extra, shared = _writing_context(root, ident, draft, begun)
     research, said = _research_extra(root, ident)
     payload = {
         'title': draft['title'],
@@ -837,7 +852,7 @@ def draft_job(root, ident, seen, start=False):
         raise ValueError(
             'Make the outline first: add its sections under Outline in the parts list.'
         )
-    extra, shared = _context(root, draft, length=True)
+    extra, shared = _writing_context(root, ident, draft, desk.read_start(root, ident) or {})
     research, said = _research_extra(root, ident)
     payload = {
         'title': draft['title'],
@@ -1019,6 +1034,9 @@ def research_job(root, ident):
             'action': 'research',
             'start': True,
             'contract': start.get('contract'),
+            **{
+                key: start[key] for key in ('research_execution', 'research_inputs') if key in start
+            },
         },
         parts=[],
     )
@@ -1111,9 +1129,23 @@ def research_run(engine, job):
                 model_selection=selection,
             )
 
-    _note_phase(root, job, 'Planning the research')
-    plan = ask(job['payload'], job['guidance'], 'research-plan')['content']
-    if not isinstance(plan, str) or len(plan) > 200_000:
+    meta = job['metadata']['desk']
+    # Replanning changes the collection key even when the input is identical. Keep
+    # the plan alongside the private checkpoint, never in the shared draft.
+    key = fingerprint([job['payload'], job['guidance'], meta.get('research_inputs')])
+    cache = staging(root, ident) / 'plan.json'
+    plan = None
+    if meta.get('research_execution') and cache.is_file() and not cache.is_symlink():
+        try:
+            prior = studio.read_json(cache)
+            if isinstance(prior, dict) and prior.get('key') == key:
+                plan = prior.get('plan')
+        except (ValueError, OSError):
+            pass
+    if not isinstance(plan, str) or not plan.strip() or len(plan) > 200_000:
+        _note_phase(root, job, 'Planning the research')
+        plan = ask(job['payload'], job['guidance'], 'research-plan')['content']
+    if not isinstance(plan, str) or not plan.strip() or len(plan) > 200_000:
         raise ValueError('The research questions came back unreadable. Retry it.')
     payload = {
         **job['payload'],
@@ -1177,11 +1209,13 @@ def research_run(engine, job):
                         and (target / research_contract.CASE).is_dir()
                     ):
                         kept = staging(root, ident)
-                        shutil.rmtree(kept, ignore_errors=True)
-                        kept.mkdir(parents=True)
+                        kept.mkdir(parents=True, exist_ok=True)
+                        shutil.rmtree(kept / research_contract.CASE, ignore_errors=True)
                         research_contract.copy_case(
                             target / research_contract.CASE, kept / research_contract.CASE
                         )
+                        if meta.get('research_execution'):
+                            studio.write_json(cache, {'key': key, 'plan': plan})
 
         return {
             'content': result['content'][:200_000],
@@ -1349,7 +1383,7 @@ def stalled_detail(root, ident, start):
     }
 
 
-def retry(root, ident, seconds=None, skip_research=False):
+def retry(root, ident, seconds=None, skip_research=False, *, draft_first=False):
     """Run the step a start stopped at again, in a new job. With `seconds`, the step runs
     with that time limit, at most twice the setting. With `skip_research`, a start stopped
     at its research goes on without it: the step leaves the start, the start records that
@@ -1369,13 +1403,30 @@ def retry(root, ident, seconds=None, skip_research=False):
                 + str(longest)
                 + ' seconds, at most twice the step time limit in Settings.'
             )
+    if (
+        type(draft_first) is not bool
+        or draft_first
+        and (
+            skip_research is not False
+            or seconds is not None
+            or start.get('step') != 'research'
+            or start.get('way') not in ('topic', 'outline')
+            or 'draft' not in start['steps']
+        )
+    ):
+        raise ValueError('Draft first is available only for a stopped research step.')
     if skip_research is not False:
         if skip_research is not True:
             raise ValueError('Say whether to continue without research.')
         if start.get('step') != 'research':
             raise ValueError('Continue without research is for a start stopped at its research.')
     _busy(root, ident)
-    if skip_research:
+    if draft_first:
+        steps = [step for step in start['steps'] if step != 'research']
+        start.update(steps=steps, step=steps[0], draft_first=True, job=None)
+        desk.write_start(root, ident, start)
+        _keep_transient(root, ident, research_progress=None)
+    elif skip_research:
         steps = [step for step in start['steps'] if step != 'research']
         start.update(
             steps=steps,
@@ -1386,7 +1437,11 @@ def retry(root, ident, seconds=None, skip_research=False):
         )
         desk.write_start(root, ident, start)
         shutil.rmtree(staging(root, ident), ignore_errors=True)
-    job = _queue_step(root, ident, start['step'])
+    try:
+        job = _queue_step(root, ident, start['step'])
+    except ValueError as error:
+        _start_problem(root, ident, str(error))
+        raise
     if seconds is not None:
         saved = tool_jobs.read(root, job['id'])
         saved['seconds'] = seconds
@@ -1442,6 +1497,13 @@ def _advance(root, job):
         start.update(step=None, ended_at=studio.now())
         desk.write_start(root, ident, start)
         _keep_transient(root, ident, phase='', problem='')
+        if start.get('draft_first') and job['kind'] == 'desk-draft':
+            # Opening the desk must never depend on another provider call.
+            try:
+                draft = desk.read(root, ident)
+                finish(root, ident, draft['revision'], 'facts', check=start)
+            except (OSError, ValueError) as error:
+                _keep_transient(root, ident, check_problem=str(error)[:500])
         return
     start['step'] = start['steps'][at + 1]
     desk.write_start(root, ident, start)
@@ -1471,7 +1533,10 @@ def _start_view(root, ident, rows):
         **timing,
         **{key: value for key, value in start.items() if key not in ('notes', 'contract')},
         'phase': transient(root, ident).get('phase') or '',
-        'research_progress': transient(root, ident).get('research_progress'),
+        'research_progress': transient(root, ident).get('research_progress')
+        if start.get('step') == 'research'
+        else None,
+        'check_problem': transient(root, ident).get('check_problem'),
         'problem': detail['problem'],
         # Why it stopped and what the page offers: more time, no research, or Status.
         'reason': detail['reason'],
@@ -1484,17 +1549,37 @@ def _start_view(root, ident, rows):
     }
 
 
-def finish(root, ident, seen, tool, level=None, guide=None, chain=None, count=None):
+def finish(
+    root,
+    ident,
+    seen,
+    tool,
+    level=None,
+    guide=None,
+    chain=None,
+    count=None,
+    *,
+    search_web=False,
+    check=None,
+):
     """Queue a finishing tool. It writes no part, so no card waits for it and no form is
     refused for it; its proposals are read against the draft when they come back. `chain`
     is Review mode's: what to queue once this one settles. `count` is an FAQ's questions."""
     import desk_finish
 
+    if type(search_web) is not bool or search_web and tool != 'facts':
+        raise ValueError('Choose public sources only for a fact check.')
+    if tool == 'facts' and check is None:
+        start = desk.read_start(root, ident) or {}
+        if start.get('draft_first') and start.get('ended_at'):
+            check = start
+    if search_web and check is None:
+        check = {'research_from': {'documents': True, 'sites': [], 'web': True}}
     draft = desk.read(root, ident)
     kind, payload, guidance, meta = desk_finish.request(
-        root, ident, draft, tool, level, guide, count
+        root, ident, draft, tool, level, guide, count, check=check
     )
-    return _queue(
+    job = _queue(
         root,
         ident,
         draft,
@@ -1505,6 +1590,9 @@ def finish(root, ident, seen, tool, level=None, guide=None, chain=None, count=No
         {'part': 'finishing', 'action': tool, **meta, **(chain or {})},
         parts=[],
     )
+    if check and transient(root, ident).get('check_problem'):
+        _keep_transient(root, ident, check_problem='')
+    return job
 
 
 # Include a GEO review: a post's own choice, kept in its record (off unless the person chose
@@ -2248,6 +2336,9 @@ def view(root, ident):
     sendable = desk_finish.google_ready(record)
     rows = [_row(job) for job in jobs(root, ident)][-60:]
     finishing = desk_finish.summary(root, ident, draft)
+    facts = finishing.get('facts')
+    if facts and facts.get('basis'):
+        facts['stale'] = facts['basis'] != desk_finish.basis(draft)
     style_name = None
     if draft.get('style'):
         try:

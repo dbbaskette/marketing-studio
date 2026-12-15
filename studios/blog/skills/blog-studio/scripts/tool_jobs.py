@@ -367,6 +367,10 @@ def once(engine):
 
             # Research before a desk start's writing: a plan, then research, as runs do.
             result = desk_jobs.research_run(engine, saved)
+        elif saved['kind'] == 'finish-facts' and saved['metadata']['desk'].get('check_scope'):
+            import desk_claims
+
+            result = desk_claims.run(engine, saved, choice)
         elif saved['kind'] == 'find-text':
             import content_address
 

@@ -218,7 +218,7 @@ POLISH_VOICE = (
 )
 
 
-def request(root, ident, draft, tool, level=None, guide=None, count=None):
+def request(root, ident, draft, tool, level=None, guide=None, count=None, *, check=None):
     """The kind, payload, guidance and job details for one finishing tool on this draft."""
     import blog_runner
     import desk_jobs
@@ -255,7 +255,13 @@ def request(root, ident, draft, tool, level=None, guide=None, count=None):
         guidance += '\n\n' + shared + '\n' + HUMANIZE_JSON
     elif tool == 'facts':
         research, said = desk_jobs._research_extra(root, ident)
-        if not extra['sources'] and not research:
+        if check:
+            import desk_claims
+
+            meta['check_scope'] = check['research_from']
+            extra['sources'] = desk_claims.supplied(root, ident, check, extra['sources'], draft)
+            extra['focus'] = (check.get('research_inputs') or {}).get('focus') or ''
+        elif not extra['sources'] and not research:
             raise ValueError(NO_SOURCES)
         payload = {**_payload(draft, extra), **research}
         guidance = manuscript_editor.CHECKS['factual-support'] + ' ' + FACTS + '\n\n'
@@ -632,6 +638,12 @@ def settle(root, ident, draft, job):
     except (TypeError, AttributeError, KeyError):
         raise ValueError(UNREADABLE) from None  # A shape no reader expects, said plainly.
     meta = (job.get('metadata') or {}).get('desk') or {}
+    if job['kind'] == 'finish-facts' and meta.get('check_scope'):
+        extra.update(
+            basis=basis(job['payload']),
+            checked_sources=job['result']['checked_sources'],
+            no_pages=job['result'].get('no_pages', False),
+        )
     if meta.get('level'):
         extra['level'] = meta['level']
     if meta.get('guide_name'):

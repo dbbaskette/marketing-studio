@@ -48,6 +48,7 @@ CREATE = frozenset(
         'outline_source',
         'research_from',
         'research_inputs',
+        'draft_first',
         # Include a GEO review: one review once the full draft is written (desk_jobs.geo_due).
         'geo_review',
         # A published post brought by its link, or from a team collection, as it was read and
@@ -328,6 +329,10 @@ def _make(root, data):
     if type(data.get('geo_review', False)) is not bool:
         raise ValueError('Choose whether to include a GEO review.')
     way = data.get('way', 'draft')
+    if type(data.get('draft_first', False)) is not bool or (
+        data.get('draft_first') and way not in ('topic', 'outline')
+    ):
+        raise ValueError('Draft first is for a topic or an outline you want written.')
     if way not in WAYS:
         raise ValueError('Choose a topic, an outline or notes, a draft or a solution brief.')
     if way == 'brief' and not brand:
@@ -586,7 +591,8 @@ def _start(root, data, way, title, tone, length, style, author, brand):
     record['research_from'] = found
     if style:
         record['style'] = studio.style_pin(root, style)
-    steps = (['research'] if found else []) + {
+    draft_first = bool(found and data.get('draft_first'))
+    steps = (['research'] if found and not draft_first else []) + {
         'topic': ['outline', 'draft'],
         'brief': ['outline', 'draft'],
         'outline': ['draft'] if parsed else ['outline', 'draft'],
@@ -627,6 +633,8 @@ def _start(root, data, way, title, tone, length, style, author, brand):
     }
     directory = studio.inside(root, 'articles', ident)
     directory.mkdir()
+    if draft_first:
+        start['draft_first'] = True
     if found:
         runtime = research_contract.runtime_for(start['contract'])
         execution = (
@@ -1506,14 +1514,14 @@ ROUTES = {
         'replaces',
     },
     'unremove': {'id', 'seen', 'index'},
-    'retry': {'id', 'seconds', 'skip_research'},
+    'retry': {'id', 'seconds', 'skip_research', 'draft_first'},
     'outline-save': {'id', 'seen', 'sections'},
     'draft': {'id', 'seen'},
     'sources': {'id', 'sources', 'library', 'keep'},
     # A newer Document Library revision of a source, taken only when asked (shared_library).
     'library-update': {'id', 'source'},
     # Finishing (desk_finish.py): a tool proposes, then the person applies or skips.
-    'finish': {'id', 'seen', 'tool', 'level', 'guide', 'count'},
+    'finish': {'id', 'seen', 'tool', 'level', 'guide', 'count', 'search_web'},
     # Include a GEO review: this post's own choice, kept in its record (desk_jobs.geo_due).
     'geo-option': {'id', 'include'},
     # Review mode's check: Copy edit, then Humanize when it is on (desk_jobs.review).
@@ -1549,7 +1557,7 @@ UNSHARED = (
 
 # First passes that are a Finishing tool: they propose, and the draft is left as it is.
 # Review for AI search (GEO) is the post's one GEO review, queued as the desk opens.
-FINISH_FIRST = ('copyedit', 'feedback', 'geo')
+FINISH_FIRST = ('copyedit', 'feedback', 'geo', 'facts', 'web-facts')
 
 
 NOT_SHARED = (
@@ -1599,6 +1607,8 @@ def _create(root, data):
     # feedback, each queued once the blog is made: suggestions and comments only, so the
     # person accepts or rejects each fix (the page's Review mode) and nothing changes before.
     choice = data.pop('first_pass', 'leave')
+    if choice in ('facts', 'web-facts') and data.get('way', 'draft') != 'draft':
+        raise ValueError('Bring a draft to check its claims.')
     if choice not in (*desk_jobs.FIRST_PASSES, *FINISH_FIRST):
         raise ValueError(
             'Choose Check spelling and grammar, feedback, Review for AI search, reshape, tighten '
@@ -1664,6 +1674,16 @@ def _create(root, data):
             desk_jobs.review(root, made['id'], 1, humanize, voice_guide)
         elif choice == 'geo':
             desk_jobs.geo_first(root, made['id'])
+        elif choice in ('facts', 'web-facts'):
+            desk_jobs.finish(
+                root,
+                made['id'],
+                1,
+                'facts',
+                check={
+                    'research_from': {'documents': True, 'sites': [], 'web': choice == 'web-facts'}
+                },
+            )
         elif choice in FINISH_FIRST:
             desk_jobs.finish(root, made['id'], 1, choice)
         else:
@@ -1704,7 +1724,13 @@ def dispatch(root, action, data):
         return desk_jobs.view(root, ident)
     if action == 'retry':
         desk_jobs.settle(root, ident)
-        desk_jobs.retry(root, ident, data.get('seconds'), data.get('skip_research', False))
+        desk_jobs.retry(
+            root,
+            ident,
+            data.get('seconds'),
+            data.get('skip_research', False),
+            draft_first=data.get('draft_first', False),
+        )
         return desk_jobs.view(root, ident)
     # A result an older process finished lands before anything else changes the draft. Not on
     # requests that record no decision for the team, which would leave what landed unshared.
@@ -1801,6 +1827,7 @@ def dispatch(root, action, data):
             data.get('level'),
             data.get('guide'),
             count=data.get('count'),
+            search_web=data.get('search_web', False),
         )
     elif action == 'review':
         desk_jobs.review(

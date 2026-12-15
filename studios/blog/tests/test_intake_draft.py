@@ -16,6 +16,8 @@ class IntakeTests(RouteCase):
         value = {
             'title': 'Synthetic brief',
             'step': 1,
+            'researchOrder': 'first',
+            'factsWeb': False,
             'audience': 'Operators',
             'point': 'Keep unfinished work',
             'operation': 'a' * 32,

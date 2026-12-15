@@ -756,8 +756,11 @@ async function frontendRequests564(){
     const fresh=f.run('studio.desk.aside');assert.notEqual(fresh,shown);
     assert.equal(descendants(fresh).find(n=>n.textContent==='Add a source').focused,true,'and its Add a source takes the focus');
     f.set('focused',move);f.run('document.activeElement=focused');
-    f.run("{const held=studio.desk,before=held.view;held.view={...before,finished:{}};sDeskRefresh(held,before);}");
+    f.run("{const held=studio.desk,before=held.view;held.view={...before,finished:{applied:1,left:[]}};sDeskRefresh(held,before);}");
+    assert.equal(f.run('studio.desk.bench'),bench,'accepting a fix does not mark the blog published');
+    f.run("{const held=studio.desk,before=held.view;held.view={...before,publication:'https://example.org/post'};sDeskRefresh(held,before);}");
     const band=f.run('studio.desk.bench');assert.notEqual(band,bench,'a changed band is drawn again');
+    assert.ok(descendants(band).some(n=>n.textContent==='Published'));
     assert.equal(descendants(band).find(n=>n.tagName==='button').focused,true,'its move takes the focus');
   }
   // 6. Review mode draws one set of activity lines: in the check's status box while it runs,
@@ -3447,7 +3450,7 @@ async function deskTopicStart(){
   const made=t.requests.find(r=>r.url==='/api/desk-create').data;
   const latest=t.requests.filter(r=>r.url==='/api/desk-angles').at(-1).data.operation;
   assert.ok(Number.isInteger(made.intake_revision)&&made.intake_revision>0);
-  assert.deepEqual({...made,operation:undefined},{intake_revision:made.intake_revision,operation:undefined,style:'how-to',tone:'Warm',sources:['s1'],library:[],keep:['s1'],title:'Why jobs stop',way:'topic',length:'deep',research_from:{sites:['https://docs.example.com'],web:true},angles:latest,point:'Most stops are timeouts.',audience:'Developers'});
+  assert.deepEqual({...made,operation:undefined},{intake_revision:made.intake_revision,operation:undefined,style:'how-to',tone:'Warm',sources:['s1'],library:[],keep:['s1'],title:'Why jobs stop',way:'topic',length:'deep',draft_first:true,research_from:{sites:['https://docs.example.com'],web:true},angles:latest,point:'Most stops are timeouts.',audience:'Developers'});
   assert.equal(t.f.run('studio.screen'),'desk');
 }
 async function deskOutlineStarts(){
@@ -3776,7 +3779,7 @@ async function deskPolishStart(){
   single();
   assert.equal(t.byId('desk-kind'),undefined,'no kind of post unless reshaping');
   for(const id of ['desk-sites','desk-web','desk-length'])assert.equal(t.byId(id),undefined,id+' is for new writing');
-  assert.deepEqual(first().children.filter(n=>n.tagName==='button').map(n=>n.textContent),['Check spelling and grammar','Just give feedback','Review for AI search (GEO)','Reshape to fit a kind of post','Leave it as it is']);
+  assert.deepEqual(first().children.filter(n=>n.tagName==='button').map(n=>n.textContent),['Check spelling and grammar','Check facts','Just give feedback','Review for AI search (GEO)','Reshape to fit a kind of post','Leave it as it is']);
   assert.deepEqual(pressed(),['Check spelling and grammar'],'checking spelling and grammar is the default');
   const firstCard=()=>t.nodes().find(n=>n.tagName==='section'&&descendants(n).includes(first()));
   assert.ok(descendants(firstCard()).some(n=>n.tagName==='p'&&n.textContent==='See each fix marked in your text, then accept or reject it. Nothing changes until you accept.'),'the line sits under the choices');
@@ -3804,6 +3807,14 @@ async function deskPolishStart(){
   for(const key of ['way','length','research_from','point'])assert.equal(sent[key],undefined,key);
   assert.deepEqual(sent.sources,[],'no sources needed');
   assert.equal(t.f.run('studio.screen'),'desk');assert.equal(t.f.run('studio.desk.mode'),'review','it lands in Review mode');assert.equal(t.f.run('studio.stage'),'review','kept in the address');
+  // An existing manuscript is checked directly. A saved review must not hide its results.
+  await t.replacing("sDeskBegin({have:'draft'})");paste();await t.click('Check facts');
+  const count=creates().length;await t.submit();assert.equal(creates().length,count);
+  const web=t.byId('desk-facts-web');web.checked=true;web.listeners.change();
+  await t.submit();assert.equal(made().first_pass,'web-facts');
+  assert.equal(t.f.run('studio.desk.finish.tool'),'facts');
+  assert.equal(t.f.run('studio.desk.mode'),null);
+  assert.equal(t.byId('finish-facts-web').checked,true);
   // Just give feedback: Finishing's feedback is queued as the desk opens; nothing is rewritten.
   await t.replacing("sDeskBegin({have:'draft'})");paste();
   await t.click('Just give feedback');
@@ -5226,7 +5237,7 @@ assert.ok(descendants(panel()).some(n=>n.tagName==='mark'&&n.textContent==='here
   // 5. Facts: with no sources the panel offers Add a source; each claim keeps its passage.
   await inPanel('All tools').listeners.click();
   await inPanel('Check facts against sources').listeners.click();
-  assert.ok(descendants(panel()).some(n=>n.textContent==='Facts are checked against your sources, and this draft has none yet.'));
+  assert.ok(descendants(panel()).some(n=>n.textContent==='Add a factual source or turn on Find public sources.'));
   view={...view,source_names:[{id:'s1',name:'Notes',purposes:['reference']}],finishing:{...view.finishing,facts:finishSet('facts',[
     {part:'aaaaaaaa',before:'First text here.',verdict:'contradicted',passage:'The text is elsewhere.',source:'Notes'},
     {part:'bbbbbbbb',before:'Second text.',verdict:'not-in-sources',passage:'',after:'A second text.'},
@@ -6367,6 +6378,9 @@ async function blogReadingAndUnifiedSources(){
   assert.equal(t.f.run('capturedPolicyStart.research_inputs'),undefined);
   t.f.run('policyStart.researchOn=true');await t.f.run('sDeskGo(policyStart)');
   assert.deepEqual(JSON.parse(t.f.run('JSON.stringify(capturedPolicyStart.research_inputs)')),{id:'policy',expected:'r1'});
+  assert.equal(t.f.run('capturedPolicyStart.draft_first'),true);
+  t.f.run("policyStart.researchOrder='first'");await t.f.run('sDeskGo(policyStart)');
+  assert.equal(t.f.run('capturedPolicyStart.draft_first'),undefined);
   assert.equal(t.f.run('capturedPolicyStart.sources.length'),2,'the shared policy uses the existing source inventory once');
 
 }
