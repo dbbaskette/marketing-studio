@@ -284,6 +284,7 @@ shared setup, Blog Studio, Presentation Studio, Training Studio and Infographic 
 | Ticks | `label.check` with its checkbox; `.research-choices` and `.site-choices` for Research from |
 | Desk | `.desk-*` from `drafting.js`: the reading column and aside, part cards, the selection bar, History and the Finishing panel |
 | Assistant activity | `.activity-*` from `activity.js`: each running job's "Now:" line and its Show activity disclosure, and the Activity log card; drawn on the card or paper they sit in |
+| Research progress | Give each area a number and a distinct tint. Use the bead and words for status. Show the lead question once, with extra questions in a disclosure. Name affected areas by number and summarize the reviewer's verdict before offering the full notes. Keep long notes individually expandable and milestone times under Timing details. |
 
 A page stylesheet (`home.css`, `blog.css`, `deck.css`, or an inline style on a static page)
 lays out its own parts. It may size and place a shared control, but never draws one, never

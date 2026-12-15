@@ -453,7 +453,7 @@ class Workflow:
     def run(self, root, task, invoke, sources=(), *, limit=3, progress=lambda state: None,
             allowed=lambda: True, cancelled=lambda: False, readable=None, restart_stopped=False,
             section_policy=None, section_context=None, impact=None, input_snapshot=None,
-            creator_review=False, reading=False, earlier=None, review_units=None, **_):
+            creator_review=False, reading=False, earlier=None, review_units=None, pause_after_review=False, **_):
         """`earlier` is what the run's record held of the helper before it moved to the
         installed one ({'capability', 'reuse', 'section_context'}). A case an older Marketing
         Studio saved is named and checked by those; it goes on as the same research.
@@ -466,4 +466,4 @@ class Workflow:
                    restart_stopped=restart_stopped, section_policy=section_policy,
                    section_context=section_context, impact=impact, input_snapshot=input_snapshot,
                    creator_review=creator_review, reading=reading, earlier=earlier,
-                   review_units=review_units).go()
+                   review_units=review_units, pause_after_review=pause_after_review).go()

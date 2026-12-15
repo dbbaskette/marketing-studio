@@ -423,6 +423,26 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(all(s['permission'] == 'selected' for s in facts['sources']))
         self.assertTrue(all(s.get('original_file') for s in facts['sources']))
 
+    def test_pause_after_review_preserves_evidence_until_an_explicit_retry(self):
+        self.refuse_fact = True
+        self.barrier = None
+        def attempt():
+            return self.workflow.run(self.root, self.task, self.invoke, progress=self.states.append,
+                                     pause_after_review=True)
+        with self.assertRaisesRegex(ValueError, 'reviewer requested changes'):
+            attempt()
+        self.assertEqual([phase for phase, _ in self.calls].count('review'), 1)
+        state = self.states[-1]
+        self.assertEqual(state['phase'], 'revision-requested')
+        self.assertEqual(state['round_limit'], 1)
+        self.assertTrue(all(row['status'] == 'kept' for row in state['streams']))
+        self.assertIn('narrow', state['correction']['verdicts'])
+        self.calls.clear()
+        checked, _ = attempt()
+        self.assertTrue(checked['review']['accepted'])
+        self.assertEqual([area for phase, area in self.calls if phase == 'investigate'],
+                         state['correction']['areas'])
+
     def test_prose_correction_does_not_recollect_evidence(self):
         self.refuse_prose = True; self.barrier = None
         self.run_session()
@@ -432,6 +452,9 @@ class SessionTests(unittest.TestCase):
         self.assertNotIn('investigate', [s['phase'] for s in next_round])
         self.assertTrue(all(s['status'] == 'kept' for s in next_round[0]['streams']))
         self.assertEqual(next_round[0]['correction']['areas'], [])
+        correction = next_round[0]['correction']
+        self.assertEqual(correction['verdicts'][correction['notes'].index('Synthetic prose correction')], 'narrow')
+        self.assertEqual(correction['verdicts'][-1], 'assessment')
 
     def test_fact_correction_recollects_only_affected_area(self):
         self.refuse_fact = True; self.barrier = None
@@ -441,6 +464,9 @@ class SessionTests(unittest.TestCase):
         next_round = [s for s in self.states if s['round'] == 2 and s['phase'] == 'investigate']
         self.assertEqual(len(next_round[0]['correction']['areas']), 1)
         self.assertIn('Synthetic located fact correction', next_round[0]['correction']['notes'])
+        correction = next_round[0]['correction']
+        self.assertEqual(correction['verdicts'][correction['notes'].index('Synthetic located fact correction')], 'narrow')
+        self.assertEqual(correction['verdicts'][-1], 'assessment')
         self.assertEqual(sum(a['status'] == 'kept' for a in next_round[0]['streams']), 2)
         self.assertEqual(next_round[0]['round_limit'], rc.ROUNDS)
 

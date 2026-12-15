@@ -87,6 +87,45 @@ class PinnedSynthesisTests(unittest.TestCase):
     def check(self, value, spec=None):
         return rc.check_json(json.dumps(value), spec or self.compose)[0]
 
+    def test_writer_can_omit_only_the_host_schema_and_must_still_pass_the_helper(self):
+        base = self.compose['evidence_base']
+        data = {'worker': self.compose['worker'], 'task': self.compose['task'], 'evidence': base,
+                '_execution': {'mode': 'compose', 'evidence_base': base}}
+        captures = [dict(self.captures[0], text=TEXT, title='Selected')]
+        for fault in ('missing schema', 'wrong schema', 'invalid refs'):
+            calls = []
+            def answer(phase, payload, guidance):
+                calls.append(payload.copy())
+                self.assertNotIn('evidence_base', payload['_execution'])
+                self.assertEqual(payload['evidence'], base)
+                value = self.synthesis()
+                if len(calls) == 1:
+                    del value['schema']
+                    if fault == 'wrong schema':
+                        value['schema'] = 1
+                    if fault == 'invalid refs':
+                        value['sections'][0]['blocks'][0]['refs'] = ['missing']
+                return value
+            kept, _ = research_text.Transport(RUNTIME, answer)('synthesize', 'Guide', data, captures, False)
+            self.assertEqual(len(calls), 1 if fault == 'missing schema' else 2)
+            self.assertEqual(json.loads(kept)['schema'], 2)
+            self.assertEqual(json.loads(kept)['facts'], base['facts'])
+            self.assertIn('evidence_base', data['_execution'])
+
+    def test_writer_shares_only_identical_text_while_review_keeps_all_captures(self):
+        captures = [dict(self.captures[0], file=f'source-{n}', title='A', text=text)
+                    for n, text in enumerate([TEXT, TEXT, TEXT + ' changed'])]
+        sent = {'sources': copy.deepcopy(captures), '_execution': {}}
+        research_text.compact_composition(sent)
+        self.assertEqual(sent['sources'][0], captures[0])
+        self.assertEqual(sent['sources'][2], captures[2])
+        self.assertEqual(sent['sources'][1]['text_same_as'], 'source-0')
+        self.assertNotIn('text', sent['sources'][1])
+        def reviewer(phase, payload, guidance):
+            self.assertEqual([row['text'] for row in payload['sources']], [row['text'] for row in captures])
+            return {'schema': 2}
+        research_text.Transport(RUNTIME, reviewer)('review', 'Guide', {}, captures, False)
+
     def test_the_outline_describes_what_the_helper_takes(self):
         outline = rc.synthesis_outline(RUNTIME)
         self.assertEqual(list(outline['return']), ['findings', 'sections', 'brief', 'comparisons'])

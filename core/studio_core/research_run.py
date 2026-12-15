@@ -115,13 +115,14 @@ class Run:
 
     def __init__(self, workflow, root, task, invoke, sources, *, limit, progress, allowed,
                  cancelled, readable, restart_stopped, section_policy, section_context, impact,
-                 input_snapshot, creator_review, reading, earlier, review_units=None):
+                 input_snapshot, creator_review, reading, earlier, review_units=None, pause_after_review=False):
         self.workflow, self.root, self.task, self.sources = workflow, root, task, sources
         self.given_invoke = invoke   # the studio's own; self.invoke records each call first
         self.limit, self.progress, self.allowed, self.cancelled = limit, progress, allowed, cancelled
         self.readable, self.restart_stopped = readable, restart_stopped
         self.section_policy, self.section_context, self.impact = section_policy, section_context, impact
         self.input_snapshot, self.creator_review, self.reading = input_snapshot, creator_review, reading
+        self.pause_after_review = pause_after_review
         self.earlier = earlier
         # The case's review-units entry: its check is done in units (research_units.Check),
         # held in `checking` while one runs. None: the single review.
@@ -295,7 +296,7 @@ class Run:
                 status = self.workflow.command(case, 'collection', 'invalidate', self.request)
         self.saved_state()
         kept = {s['id'] for s in status['workstreams'] if s['status'] == 'accepted'}
-        self.tracked = {'schema': 1, 'phase': 'investigate', 'round': 1, 'round_limit': rc.ROUNDS, 'streams': [
+        self.tracked = {'schema': 1, 'phase': 'investigate', 'round': 1, 'round_limit': 1 if self.pause_after_review else rc.ROUNDS, 'streams': [
             {'id': a['id'], 'questions': self.request['workstreams'][i]['questions'],
              'status': 'kept' if a['id'] in kept else 'waiting'} for i, a in enumerate(self.areas)]}
 
@@ -675,7 +676,7 @@ class Run:
         """A user-triggered retry repairs a previous rejected draft once. Merely opening the
         creator decision form never invalidates kept contributions."""
         case, review = self.case, self.review
-        if (self.creator_review and review and not review.get('accepted')
+        if ((self.creator_review or self.pause_after_review) and review and not review.get('accepted')
                 and not research_quality.coverage(review)['unread']
                 and all(row['status'] == 'accepted' for row in self.workflow.command(case, 'collection', 'status')['workstreams'])):
             registry = self.workflow.command(case, 'collection', 'assemble')
@@ -1050,6 +1051,23 @@ class Run:
             self.report('check-incomplete')
             raise research_quality.IncompleteCheck(coverage)
         affected = sorted(session.corrections(review, registry, sectioned=bool(self.section_policy)))
+        # Keep the original notes readable by older clients. Send the reviewer's
+        # verdict with each one so the UI never has to guess from free text.
+        flagged = [item for group in ('facts', 'findings', 'prose') for item in review.get(group, [])
+                   if item.get('verdict') not in ('supported', 'pending') and item.get('note')]
+        notes = [item['note'] for item in flagged]
+        verdicts = [item.get('verdict') for item in flagged]
+        assessment = review.get('assessment') or {}
+        if assessment.get('note'):
+            notes.append(assessment['note'])
+            verdicts.append('assessment')
+        with self.state_lock:
+            self.tracked['correction'] = {'areas': affected, 'notes': notes, 'verdicts': verdicts}
+        if self.pause_after_review:
+            # Preserve the collection intact. Only an explicit retry may reopen it.
+            self.report('revision-requested')
+            raise ValueError('The reviewer requested changes. The report, evidence and notes are saved. '
+                             'No further correction was started.')
         written = research_sections.invalidate(case, review, affected) if self.section_policy else ()
         for stream in affected:
             workflow.command(case, 'collection', 'retry', {'workstream': stream, 'reason': 'The independent review requested evidence correction.'})
@@ -1058,11 +1076,5 @@ class Run:
         # the corrected dossier is planned.
         with self.state_lock:
             self.redo(streams=affected, sections=written, final=bool(self.section_policy), units=True)
-        notes = [item['note'] for item in review.get('facts', [])
-                 if item.get('verdict') not in ('supported', 'pending') and item.get('note')]
-        assessment = review.get('assessment') or {}
-        if assessment.get('note'): notes.append(assessment['note'])
-        with self.state_lock:
-            self.tracked['correction'] = {'areas': affected, 'notes': notes}
         self.report('needs-revision')
         return None
