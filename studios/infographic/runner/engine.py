@@ -327,6 +327,37 @@ class Engine:
         changed = scene.adopt(self.store, ident, expected_revision=expected_revision, arrangement=arrangement)
         return self.preview(ident, expected_revision=changed['revision'])
 
+    def _placed_direction(self, project, asset):
+        # Placement invalidates the working brief. Its immediate predecessor must
+        # prove the same page, input set and completed request for this asset.
+        previous = self.store.history(project['id'], revision=project['revision'] - 1, limit=1)
+        if not previous or project.get('stale'):
+            return None
+        prior = previous[0]
+        if prior['revision'] + 1 != project['revision'] or not prior['scene']:
+            return None
+        current = basis(project)
+        if any(current[k] != v for k, v in basis(prior).items() if k != 'scene'):
+            return None
+        def layout(scene):
+            page = deepcopy(scene)
+            page['elements'] = [e for e in page['elements'] if e['kind'] != 'artwork']
+            for region in page['art_regions']:
+                region['asset_id'] = None
+            return page
+
+        if layout(prior['scene']) != layout(project['scene']):
+            return None
+        for attempt in reversed(prior['attempts']):
+            if attempt['state'] != 'complete' or asset not in attempt['asset_ids']:
+                continue
+            for brief in prior['image_briefs']:
+                if (brief['id'] == attempt['image_brief_id'] and brief['basis'] == attempt['basis']
+                        and all(current[k] == v for k, v in brief['basis'].items() if k not in ('assets', 'scene'))
+                        and brief['basis']['scene'] == digest(prior['scene'])):
+                    return {k: brief[k] for k in ('style', 'objects', 'reading_order', 'acceptance')}
+        return None
+
     def revise_art(self, ident, change, preserve, *, expected_revision, request_id, automatic=False):
         from .image_jobs import Jobs
         from .visual_review import consume_repair
@@ -341,9 +372,13 @@ class Engine:
         if preflight: preflight()
         if automatic:
             consume_repair(self.store, ident, expected_revision=expected_revision, kind='image')
-        require(self.assistant is not None, 'Configure the art-direction assistant before requesting an image revision.')
-        self.progress('Writing the artwork revision instructions')
-        direction = self.assistant.art_direction(project)
+        direction = self._placed_direction(project, asset)
+        if direction is None:
+            require(self.assistant is not None, 'Configure the art-direction assistant before requesting an image revision.')
+            self.progress('Writing the artwork revision instructions')
+            direction = self.assistant.art_direction(project)
+        else:
+            self.progress('Using the saved art direction for this edit')
         direction['reference_assets'] = [asset]
         project = self.image_direction(ident, direction, expected_revision=expected_revision,
                     edit={'asset_id': asset, 'change': change, 'preserve': preserve})

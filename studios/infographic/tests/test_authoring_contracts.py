@@ -94,6 +94,25 @@ class AuthoringContractTests(Isolated):
             with self.assertRaises(Invalid): self.engine.inspect_images(self.ident, expected_revision=p['revision'])
         self.assertEqual(self.store.read(self.ident), p)
 
+    def test_one_block_revision_only_uses_its_evidence_and_keeps_its_neighbors(self):
+        author = Author({})
+        project = deepcopy(self.project)
+        project['facts'].append({'id': 'f2', 'statement': 'Unrelated evidence'})
+        story = deepcopy(self.proposal)
+        original = story['blocks'][0]
+        story['blocks'].append(dict(original, id='b2', fact_ids=['f2'], text='Unrelated paragraph'))
+        author._call = mock.Mock(return_value=dict(original, title='Restart in sequence'))
+        revised = author.revise_story(project, story, 'b1', 'Shorten the heading')
+        prompt = author._call.call_args.args[0]
+        self.assertIn('One instance restarts', prompt)
+        self.assertNotIn('Unrelated', prompt)
+        self.assertEqual(revised['blocks'][1], story['blocks'][1])
+        self.assertEqual(revised['blocks'][0]['title'], 'Restart in sequence')
+        for invalid in (story, dict(original, id='b2'), dict(original, fact_ids=['f2'])):
+            author._call.return_value = invalid
+            with self.assertRaises(Invalid):
+                author.revise_story(project, story, 'b1', 'Shorten the heading')
+
     def test_malformed_scoped_story_revisions_leave_the_page_unchanged(self):
         assistant = mock.Mock(); self.engine.assistant = assistant
         for blocks in (None, 'words', [None], [{}], [{'id': []}]):

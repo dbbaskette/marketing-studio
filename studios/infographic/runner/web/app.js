@@ -541,14 +541,17 @@ function studioIntro(empty){
 function sourceChoice(notes){
   const group=make('div','segmented');group.setAttribute('role','group');group.setAttribute('aria-label','Starting material');
   const hint=make('p','field-hint'),controls=[];
+  const write=button('Add a note',()=>{
+    notes.hidden=false;write.hidden=true;notes.querySelector('textarea').focus();
+  });
   function choose(research){
     draft.research_first=research;
     group.dataset.at=research?'1':'0';
     controls.forEach((node,index)=>node.setAttribute('aria-pressed',String(index===Number(research))));
     // Sources provided alongside research stay visible and are still included.
     notes.hidden=research&&!draft.text.trim();
-    hint.textContent=research?'References are optional. Choose what to search after saving your brief.':'';
-    hint.hidden=!research;
+    write.hidden=!notes.hidden;
+    hint.replaceChildren(research?'Choose search sources after saving your brief. ':'Paste notes or add a source. ',write);
   }
   for(const [index,label] of ['Use my material','Research first'].entries()){
     const pick=button(label,()=>{choose(index===1);privateIntake.queue(draft);});
@@ -974,6 +977,7 @@ function renderProject() {
   }
   if(selected&&!p.scene){
     const ready=card('Ready to build',make('p','quiet',p.brand?'Using '+p.brand.identity.name+'.':'Your current brand will be saved with this page.'),button('Build page',compose));
+    ready.append(button('Edit story copy',()=>storyCopy(selected)));
     parts.push(partAt('page',ready));
   }
   // With a page built, the page comes first and the chosen story waits below it.
@@ -1165,7 +1169,10 @@ function workbench(p,delivery){
     if(!delivery.approved_current)view.append(detail('Download '+(delivery.draft?'draft':'earlier files'),tools));
     if(library)view.append(library);
     showPicture(delivery,img,p.id);
-  }else if(p.scene)add(view,make('p','','No preview yet. Rendering is local and starts no assistant or image request.'),primary==='Create preview'?null:button('Create preview',()=>action('preview')));
+  }else if(p.scene){
+    add(view,make('p','quiet','Create a preview to see the layout. Rendering is local and starts no assistant or image request.'),
+      primary==='Create preview'?null:button('Create preview',()=>action('preview')));
+  }
   const parts=[view];
   if(p.scene&&names.length){
     const panel=inspector(p,names,img,mark);
@@ -1182,6 +1189,24 @@ function workbench(p,delivery){
     }
     showInspector(bench.inspect??Boolean(Object.keys(bench.drafts).length),false);
     (view.querySelector('.ig-zoom')||view).append(toggle);
+    if(!delivery){
+      // Read the saved words before a render. Use the same editor (and unsaved
+      // buffers) as a click on a rendered page, without inventing a layout.
+      const copy=add(make('section','ig-copy'),make('h3','folio-label','Saved copy · Revision '+n),
+        make('p','quiet','Choose any line to edit it.'));
+      for(const item of names){
+        const row=free(button('',()=>{
+          showInspector(true,false);
+          const choice=panel.querySelector('select');
+          choice.value=item.id;choice.dispatchEvent(new Event('change'));
+          panel.querySelector('textarea').focus();
+        }));
+        row.className='ig-copy-row';
+        row.append(make('span','ig-copy-label',item.label),make('span','',item.text||'Add words'));
+        copy.append(row);
+      }
+      view.append(copy);
+    }
     panel.addEventListener('keydown',event=>{
       if(event.key==='Escape'){event.stopPropagation();showInspector(false);}
     });
@@ -1535,6 +1560,22 @@ async function rendererReady(){
   try{if((await request('/api/computer')).renderer_available)return true;}catch(failure){error(failure.message);return false;}
   rendererSheet();return false;
 }
+function storyCopy(story){
+  const {revision}=held.project;
+  const headline=field('Headline',story.headline),takeaway=field('Takeaway',story.takeaway,'textarea');
+  const blocks=story.blocks.map((block,index)=>{
+    const title=field('Block '+(index+1)+' title',block.title);
+    const body=field('Block '+(index+1)+' text',block.text,'textarea');
+    const facts=held.project.facts.filter(f=>block.fact_ids.includes(f.id)).map(f=>f.statement);
+    return {id:block.id,title,body,node:card('Block '+(index+1),title.wrap,body.wrap,detail('Supporting facts',list(facts)))};
+  });
+  sheet('Edit story copy',make('p','quiet','Save wording locally before design. Keep the claims consistent with the supporting facts. No assistant or image request.'),
+    headline.wrap,takeaway.wrap,...blocks.map(b=>b.node),
+    add(make('div','bar'),button('Save copy',()=>action('story-copy',{story_id:story.id,copy:{
+      headline:headline.input.value.trim(),takeaway:takeaway.input.value.trim(),
+      blocks:Object.fromEntries(blocks.map(b=>[b.id,{title:b.title.input.value.trim(),text:b.body.input.value.trim()}]))
+    }},revision),true),button('Cancel',closeSheet)));
+}
 async function compose(){
   try {
     const capability=await request('/api/computer');
@@ -1563,9 +1604,14 @@ async function compose(){
     format.input.addEventListener('change',explain);
     explain();
     sheet('Build this page',make('h3','card-title',story.headline),make('p','',story.takeaway),
+      p.scene?null:add(make('div','stack'),...story.blocks.map(block=>add(make('div','stack'),
+        make('strong','',block.title),make('p','',block.text),
+        ...(block.visual?.nodes||[]).map(node=>make('p','quiet',[node.label,node.caption].filter(Boolean).join(' — '))))),
+        story.qualifications.length?list(story.qualifications):null,button('Edit story copy',()=>storyCopy(story))),
       p.scene?null:format.wrap,
       !p.scene&&!held.editorial_available?make('p','field-hint','This story uses precise wording, dates, links or measurements. Keep those elements editable.'):null,
       note,add(make('div','bar'),button('Create draft',async()=>{
+      if(held.project.id!==p.id||held.project.revision!==p.revision){error('The page changed. Open Build page again to review the current copy.');return;}
       const art_mode=p.scene?'story':format.input.value;
       if(!p.brand){try{await request('/api/brand-current',{id:p.id,expected_revision:p.revision});await openProject(p.id);}catch(f){error(f.message);return;}}
       // A build draws its page itself (once, after any artwork is placed) and shows it: there

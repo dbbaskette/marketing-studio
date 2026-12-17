@@ -42,7 +42,7 @@ def released(lock):
 
 
 class Home(LibraryRoutes, BrandRoutes, server.Page):
-    reads = ('/api/home', '/api/computer', '/api/models')
+    reads = ('/api/home', '/api/home-status', '/api/computer', '/api/models')
     writes = ('/api/shared', '/api/setup', '/api/open', '/api/connect', '/api/computer', '/api/paths', '/api/models', '/api/graphics', '/api/brands', '/api/brands-repository', '/api/research-site',
               *library_context.ROUTES, '/api/library-upload', '/api/library-download',
               '/api/library-existing', '/api/library-adopt', '/api/library-hide',
@@ -115,7 +115,7 @@ class Home(LibraryRoutes, BrandRoutes, server.Page):
                           'Sign-in is checked when a task needs it.',
                 'action': None}
 
-    def snapshot(self, fresh=False):
+    def snapshot(self, fresh=False, *, status_only=False):
         """Everything the home page shows. Each computer lookup is made once per snapshot;
         `fresh` reads saved work again rather than reusing a recent look."""
         preferences = state.read()
@@ -137,12 +137,15 @@ class Home(LibraryRoutes, BrandRoutes, server.Page):
             row['readiness'] = self.readiness(row, problem, done, agent, found)
             row['workspace'] = (workspaces.connection(row['id'], values, known[row['id']])
                                 if done and row['installed'] else None)
-        return {'studios': studios,
-                'work_overview': work_overview.snapshot(studios, fresh=fresh, remembered=known),
+        status = {'studios': studios, 'computer': self.computer(False),
+                  'work_overview': work_overview.snapshot(studios, fresh=fresh, remembered=known)}
+        if status_only:
+            return status
+        return {**status,
                 'shared': shared_preferences.without_retired(values), 'shared_problem': problem, 'setup': {**preferences, 'done': done},
                 # Each kind of work as the form fills it in, with the kinds not yet saved.
                 'models_shown': None if problem else shared_preferences.model_profiles.shown(values),
-                'computer': self.computer(False), 'efforts': validation.EFFORTS,
+                'efforts': validation.EFFORTS,
                 # Whether a Gemini key is here and where from; never the key.
                 'graphics': graphics.snapshot(values, default),
                 'assistant_default': default,
@@ -173,6 +176,8 @@ class Home(LibraryRoutes, BrandRoutes, server.Page):
             # The last look as it is kept: nothing is read or changed, so no lock is waited for.
             return server.as_json(200, {'computer': self.computer(False)})
         with self.changes:
+            if path == '/api/home-status':
+                return server.as_json(200, self.snapshot(status_only=True))
             return server.as_json(200, self.snapshot())
 
     def answer(self, target, headers, method='GET', body=None):

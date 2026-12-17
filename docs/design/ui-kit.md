@@ -239,14 +239,24 @@ keep the active editor, selection and scroll position. A dialog owns focus until
   share its row with the inspector at 46rem of available panel width.
 - Presentation pairs the preview with the editor at 42rem of available width. Otherwise
   use Preview and Edit text. Group related fixes by slide and review job. Selecting them
-  is free. Only Apply requests a redraw.
+  is free. Only Apply requests a redraw. Show the current slide first. Fetch the
+  original on request through Compare with original. Keep story sections collapsed
+  with their messages in view. Open a section for edits or to reveal a validation error.
 - Blog Studio keeps a short status next to the stage bar or directly below it at
   narrower widths. Show which step is queued, running or stopped and what happens
   next. When work stops, show the recovery controls before any future checks.
   Keep the manuscript visible while checking. Review suggestions in the side
   panel from 72rem or expand the list above the manuscript on a smaller screen.
+  Put section navigation beside the manuscript from 72rem and a Jump to section
+  selector next to the word count below that width. Only a reader action moves focus.
+  Estimate reading time using 220 words per minute, rounded up.
 - Infographic puts Add sources beside the brief. The word editor shares the canvas row
   from 42rem of available width. Between 90rem and 112rem, opening it moves status below.
+  Before the first render, show the saved copy and let people select any line to edit.
+  Rendering stays an explicit action.
+- Marketing Studio groups identical setup problems into one recovery action.
+  Keep status on each studio card and offer a filter when several studios have
+  saved work. Filter before limiting the rows shown for each state.
 - Library pages contain up to ten results. Arrow keys move between preview buttons,
   Home and End move to the first and last, and changing pages focuses the result count.
 
@@ -304,8 +314,11 @@ controls and launcher card surfaces, including reduced-motion and fallback behav
 Use `Drafting.studioStart` for a short introduction, one labeled working title and
 a primary action that opens the studio’s existing setup flow. Leave the title optional
 so people can explore setup first. The studio owns draft recovery and approvals.
-The decorative drawing uses the studio colors, moves above the title on phones
-and stays out of the accessibility tree. Run `node tests/studio_start_browser.cjs`
+The decorative drawing uses studio colors and sits beside the title on phones.
+Keep it out of the accessibility tree and give the full width to form fields.
+In Presentation Studio a topic entered on Home goes straight to Audience.
+Back reopens Source. In Blog Studio, Open Google Doc goes to a link form with
+no automatic editing pass. Reading and sending changes are separate decisions. Run `node tests/studio_start_browser.cjs`
 with Playwright available to check the layout, title handoff and first decisions.
 
 For a multi-step start, pass `preview` to `Drafting.Intake.pages` or use

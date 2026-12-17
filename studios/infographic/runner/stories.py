@@ -118,6 +118,29 @@ def adopt(store, ident: str, proposals: list[dict], *, expected_revision: int, r
                                    remade=('stories',) if remade else ())
 
 
+def edit_copy(store, ident, story_id, copy, *, expected_revision):
+    """Only the selected story's words may change before composition."""
+    with store.locked():
+        project = store.read(ident)
+        store.expect(project, expected_revision)
+        require(project['scene'] is None and story_id and project['selected_story'] == story_id,
+                'Choose a story before editing its copy. On a built page, use the page editor.')
+        proposals = deepcopy(project['stories'])
+        story = next(one for one in proposals if one['id'] == story_id)
+        require(isinstance(copy, dict) and set(copy) == {'headline', 'takeaway', 'blocks'}
+                and isinstance(copy['blocks'], dict)
+                and set(copy['blocks']) == {b['id'] for b in story['blocks']},
+                'Keep every block of the selected story.')
+        for key in ('headline', 'takeaway'):
+            story[key] = copy[key]
+        for block in story['blocks']:
+            changes = copy['blocks'][block['id']]
+            require(isinstance(changes, dict) and set(changes) == {'title', 'text'},
+                    'Edit only the title and wording of each block.')
+            block.update(changes)
+        return store.change_locked(project, {'stories': verify(project, proposals), 'selected_story': story_id})
+
+
 def select(store, ident: str, story_id: str, *, expected_revision: int) -> dict:
     with store.locked():
         project = store.read(ident)

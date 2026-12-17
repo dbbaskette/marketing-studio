@@ -231,7 +231,9 @@ def request(root, ident, draft, tool, level=None, guide=None, count=None, *, che
     written = draft['opening'].strip() or any(s['text'].strip() for s in draft['sections'])
     if tool != 'headline' and not written:
         raise ValueError(NO_TEXT)
-    extra, shared = desk_jobs._context(root, draft)
+    extra, shared = desk_jobs._context(
+        root, draft, writing_only=tool in ('copyedit', 'humanize', 'voice')
+    )
     extra.pop('response_kind', None)  # The suggestions are JSON in content.
     extra.pop('gaps', None)
     meta = {}

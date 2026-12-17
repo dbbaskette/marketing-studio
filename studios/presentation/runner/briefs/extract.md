@@ -20,7 +20,7 @@ An outline has slides in order, each with a unique id of at least five character
 
 ## Hand back
 
-1. Write the whole outline as one JSON object. Check it with `check_outline` and put right what comes back, until nothing is left.
-2. Call `submit_outline` with the whole outline. If it comes back with problems, fix them and hand it back again.
+1. Call `submit_outline` directly with the whole outline as JSON. It runs the same validation as `check_outline`.
+2. Only resubmit if it reports a problem. Correct the problem first.
 3. When it is accepted, call `submit_review` with short notes for the person: which slides could not keep their words within the brand's limits, anything in the deck that could not be carried over, and the slide you are least sure of.
 4. Then stop. Your last message can be one line. Nobody can answer questions in this job.

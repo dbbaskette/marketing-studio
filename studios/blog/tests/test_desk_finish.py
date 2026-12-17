@@ -982,6 +982,8 @@ class MixedReviewTests(ToolCase):
         before = len(self.jobs())
         plain = self.check(humanize=None)
         self.assertNotIn('after', plain['metadata']['desk'])
+        # Even a backwards clock step must preserve the enqueue order.
+        plain['created_at'] = '2000-01-01T00:00:00+00:00'
         self.ready(plain, {'suggestions': []})
         self.assertEqual(self.jobs()[-1], ('finish-copyedit', 'ready'))
         self.assertEqual(len(self.jobs()), before + 1)

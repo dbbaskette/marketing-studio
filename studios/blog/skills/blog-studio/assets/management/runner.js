@@ -447,6 +447,7 @@ function sStartTasks(){
       const start=preset=>()=>sDeskBegin({...preset,title:input.value.trim()});
       const actions=[
         sButton('Edit a draft',start({have:'draft'}),''),
+        sButton('Open Google Doc',start({have:'draft',source:'google',first_pass:'leave'}),''),
         sButton('Use my outline',start({have:'outline'}),''),
         sButton('Write a solution brief',start({have:'topic',brief:true})),
         sButton('Get a GEO report for a published post',()=>sGeoBegin()),

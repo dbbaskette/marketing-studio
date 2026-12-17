@@ -786,6 +786,39 @@ function recover(where) {
   show(where);
   if (where === 'computer') void checkComputer(true);
 }
+// Keep each studio's status, but offer an identical setup action just once.
+// The full readiness object is the key so different problems stay separate.
+function sharedRecovery(studios) {
+  const host=$('#shared-recovery');
+  if(!host)return;
+  const groups=new Map();
+  for(const studio of studios){
+    const ready=studioReadiness(studio);
+    if(!ready.action)continue;
+    const key=JSON.stringify(ready);
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(studio.name);
+  }
+  const shared=[...groups].filter(([,names])=>names.length>1);
+  const key=JSON.stringify(shared);
+  if(host.dataset.groups!==key){
+    host.dataset.groups=key;
+    host.hidden=!shared.length;
+    host.replaceChildren(...shared.map(([id,names])=>{
+      const ready=JSON.parse(id), row=element('section','','paper shared-setup');
+      const copy=element('div');
+      copy.append(element('h3',names.join(' · '),'folio-label'),element('p',ready.detail));
+      const fix=element('button',ready.action.label,'button');
+      fix.type='button';fix.addEventListener('click',()=>recover(ready.action.view));
+      row.append(copy,fix);
+      return row;
+    }));
+  }
+  for(const block of document.querySelectorAll('#studio-list .studio-readiness')){
+    const repeated=(groups.get(block.dataset.ready)?.length||0)>1;
+    for(const child of block.querySelectorAll('.studio-readiness-detail, .studio-recover'))child.hidden=repeated;
+  }
+}
 function renderReadinessSummary() {
   const installed = snapshot.studios.filter(studio => studio.installed);
   const states = installed.map(studio => studioReadiness(studio).state);
@@ -815,8 +848,9 @@ async function refreshHomeStatus(){
   if(standalone||!snapshot||setup||view!=='home'||document.hidden||homeRefreshing)return;
   homeRefreshing=true;
   try{
-    const found=await api('home');
-    if(setup||view!=='home'||document.hidden)return;
+    const before=snapshot;
+    const found=await api('home-status');
+    if(snapshot!==before||setup||view!=='home'||document.hidden)return;
     const structural=JSON.stringify(snapshot.studios.map(s=>[s.id,s.installed,s.path]))!==JSON.stringify(found.studios.map(s=>[s.id,s.installed,s.path]));
     snapshot.studios=found.studios;
     snapshot.work_overview=found.work_overview;
@@ -835,7 +869,9 @@ async function refreshHomeStatus(){
       const button=card.querySelector('.studio-open');if(studio.installed&&button&&!isBusy(button)){button.textContent=studio.running?'Return':'Open';button.setAttribute('aria-label',studio.running?`Return to ${studio.name}`:`Open ${studio.name}`);}
       const pill=$(`#studio-verbs [data-studio="${studio.id}"]`);if(pill&&pill.dataset.words)pill.setAttribute('aria-label',pill.dataset.words+studioVerbSaid(studio));
     }
+    sharedRecovery(found.studios);
   }catch(failure){
+    sharedRecovery([]);
     workOverviewStale=true;renderWorkOverview();
     // Retain the last readable state while reconnecting, but never show stale green lights.
     // Drawn again only when it changes, so each later failed read leaves the cards (and a
@@ -859,18 +895,42 @@ let workOverviewStale=false,workOverviewDrawn='';
 function renderWorkOverview(){
   const host=$('#work-overview');if(!host)return;
   // The home page reads every 5 seconds: what it says is drawn again only when it changed (#564).
-  const drawing=JSON.stringify([workOverviewStale,snapshot.studios.map(studio=>[studio.id,studio.name]),snapshot.work_overview||null]);
+  const picker=$('#work-studio'), filter=$('#work-filter');
+  const options=snapshot.studios.filter(s=>snapshot.work_overview?.[s.id]?.items?.length);
+  if(picker&&filter){
+    const key=JSON.stringify(options.map(s=>[s.id,s.name]));
+    if(picker.dataset.options!==key){
+      const previous=picker.value;
+      picker.dataset.options=key;
+      picker.replaceChildren(...[{id:'',name:'All studios'},...options].map(studio=>{
+        const option=element('option',studio.name);option.value=studio.id;return option;
+      }));
+      picker.value=options.length>1&&options.some(s=>s.id===previous)?previous:'';
+      picker.onchange=renderWorkOverview;
+      filter.hidden=options.length<2;
+    }
+  }
+  const selectedStudio=picker?.value||'';
+  const included=snapshot.studios.filter(s=>!selectedStudio||s.id===selectedStudio);
+  const coverage=included.map(s=>snapshot.work_overview?.[s.id]).filter(Boolean);
+  // Scan duration and filesystem counters change even when every visible row is identical.
+  const drawing=JSON.stringify([workOverviewStale,selectedStudio,host.dataset.expandedWork,
+    snapshot.studios.map(({id,name})=>{
+      const row=snapshot.work_overview?.[id];
+      return [id,name,row?.state,row?.items,row?.pending_omitted,row?.pending_more_possible,row?.limited];
+    })]);
   if(drawing===workOverviewDrawn&&host.querySelector('.work-coverage'))return;
   workOverviewDrawn=drawing;
   const active=document.activeElement, wasInside=host.contains(active), scroll=window.scrollY;
   const old=new Map([...host.querySelectorAll('.work-summary')].map(row=>[row.dataset.workKey,row]));
   const groups=new Map([...host.querySelectorAll('[data-work-group]')].map(group=>[group.dataset.workGroup,group]));
   const rows=[];
-  for(const studio of snapshot.studios)for(const item of snapshot.work_overview?.[studio.id]?.items||[])rows.push({studio,item});
+  for(const studio of included)for(const item of snapshot.work_overview?.[studio.id]?.items||[])rows.push({studio,item});
   const usedGroups=[];
   for(const [state,title] of [['draft','Unfinished drafts'],['needs-you','Needs you'],['in-progress','In progress'],['recent','Recent work']]){
     const all=rows.filter(row=>row.item.state===state).sort((a,b)=>b.item.observed_at.localeCompare(a.item.observed_at)||a.item.id.localeCompare(b.item.id));
-    const selected=all.slice(0,6);if(!selected.length)continue;
+    const expanded=host.dataset.expandedWork===selectedStudio+':'+state;
+    const selected=expanded?all:all.slice(0,6);if(!selected.length)continue;
     const group=groups.get(state)||element(state==='recent'?'details':'section','',state==='recent'?'stack work-recent':'stack');group.dataset.workGroup=state;
     let heading=group.querySelector('h2');if(!heading){
       heading=element('h2',title,'section-title');heading.tabIndex=-1;
@@ -892,7 +952,18 @@ function renderWorkOverview(){
         // In its studio's colour, and amber where it is the person's move, as on every desk.
         row.dataset.studio=studio.id;row.dataset.state=state;
         copy.replaceChildren(state==='needs-you'?element('p','Your move · '+studio.name,'move-label'):element('p',studio.name,'field-hint'),element('h3',item.title,'card-title'));
-        if(state==='in-progress')copy.append(element('p','Saved as in progress. Open to check current activity.','quiet'));
+        if(state==='in-progress'){
+          const observed=new Date(item.observed_at);
+          const saved=Number.isFinite(observed.getTime())?'Last saved '+observed.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'Last saved as in progress';
+          copy.append(element('p',saved+' · Open to check current activity.','quiet'));
+        }
+        const usage=[];
+        if(Number.isFinite(item.assistant_seconds)){
+          const seconds=Math.round(item.assistant_seconds);
+          usage.push('Assistant work '+(seconds<60?seconds+'s':Math.floor(seconds/60)+'m '+seconds%60+'s'));
+        }
+        if(Number.isFinite(item.reported_dollars))usage.push('Reported cost '+(item.reported_dollars>0&&item.reported_dollars<0.01?'under $0.01':'$'+item.reported_dollars.toFixed(2)));
+        if(usage.length)copy.append(element('p',usage.join(' · '),'quiet'));
         if(item.kind==='intake')copy.append(element('p','Step '+(item.step+1)+' · Saved '+item.observed_at.slice(0,16).replace('T',' ')+' UTC','quiet'));
         if(!isBusy(button))button.textContent=item.action;
         row.dataset.summary=JSON.stringify(item);
@@ -901,18 +972,36 @@ function renderWorkOverview(){
     }
     for(const row of [...group.querySelectorAll('.work-summary')])if(!wanted.includes(row))row.remove();
     wanted.forEach((row,index)=>{if(group.children[index+1]!==row)group.insertBefore(row,group.children[index+1]||null);});
+    let moreButton=group.querySelector('.work-more');
+    if(all.length>6){
+      if(!moreButton){
+        moreButton=element('button','','button button-quiet work-more');
+        moreButton.type='button';
+        moreButton.onclick=()=>{
+          const key=(picker?.value||'')+':'+state;
+          const opening=host.dataset.expandedWork!==key;
+          host.dataset.expandedWork=opening?key:'';
+          renderWorkOverview();
+          if(opening)group.querySelectorAll('.work-summary')[6]?.querySelector('button')?.focus();
+          else heading.focus();
+        };
+        group.append(moreButton);
+      }
+      moreButton.textContent=expanded?'Show fewer':'Show '+(all.length-6)+' more';
+      moreButton.setAttribute('aria-expanded',String(expanded));
+    }else if(moreButton)moreButton.remove();
     let omitted=group.querySelector('.work-omitted');if(omitted)omitted.remove();
     if(state==='needs-you'){
-      const known=all.length-selected.length+Object.values(snapshot.work_overview||{}).reduce((n,value)=>n+(value.pending_omitted||0),0);
-      const more=Object.values(snapshot.work_overview||{}).some(value=>value.pending_more_possible);
-      if(known||more){omitted=element('p',`${known?known+' more known pending '+(known===1?'decision':'decisions')+'. ':''}${more?'Additional pending decisions may be outside this bounded index. ':''}Open the studio below for all its work.`,'quiet work-omitted');group.append(omitted);}
+      const known=coverage.reduce((n,value)=>n+(value.pending_omitted||0),0);
+      const more=coverage.some(value=>value.pending_more_possible);
+      if(known||more){omitted=element('p',`${known?known+' more known pending '+(known===1?'decision':'decisions')+'. ':''}${more?'Some decisions may be in older work. ':''}Open the studio below for all its work.`,'quiet work-omitted');group.append(omitted);}
     }
     usedGroups.push(group);
   }
   for(const group of groups.values())if(!usedGroups.includes(group))group.remove();
   usedGroups.forEach((group,index)=>{if(host.children[index]!==group)host.insertBefore(group,host.children[index]||null);});
   let status=host.querySelector('.work-coverage');if(!status){status=element('p','','quiet work-coverage');status.setAttribute('role','status');host.append(status);}
-  const values=Object.values(snapshot.work_overview||{}),unavailable=snapshot.studios.filter(studio=>snapshot.work_overview?.[studio.id]?.state==='unavailable');
+  const values=coverage,unavailable=snapshot.studios.filter(studio=>snapshot.work_overview?.[studio.id]?.state==='unavailable');
   status.textContent=workOverviewStale?'Connection interrupted. Saved work shown may be out of date; reconnecting.'
     :!rows.length?(unavailable.length?''
       :values.some(row=>row.limited)?'No recent work found. Open a studio to see all saved work.'
@@ -979,9 +1068,37 @@ function renderStudioVerbs() {
     item.append(pill); pills.push(item);
   }
   list.replaceChildren(...pills);
-  // Beside the question on a wide hero: the four drawings on tiles of their studios' washes.
-  // Only a picture of the pills above, so it is hidden from screen readers (index.html).
-  $('#launch-art').replaceChildren(...studioVerbs.map(([id]) => { const tile = element('span', '', 'launch-art-tile'); tile.dataset.studio = id; tile.append(studioDrawing(id)); return tile; }));
+  const art=$('#launch-art');
+  if(!art.firstElementChild)art.append(launchSketch());
+}
+
+// An open sketchbook. The four ink colors match the studio launchers.
+function launchSketch(){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 360 230');
+  svg.setAttribute('focusable','false');
+  const ink='var(--ink)', paper='var(--paper)', sun='var(--yours-fill)';
+  const blue='var(--blog-vivid)', violet='var(--training-vivid)', teal='var(--infographic-vivid)';
+  function draw(d,fill,stroke='none',width=0){
+    const path=document.createElementNS('http://www.w3.org/2000/svg','path');
+    for(const [key,value] of Object.entries({d,fill,stroke,'stroke-width':width,'stroke-linejoin':'round','stroke-linecap':'round'}))path.setAttribute(key,value);
+    svg.append(path);
+  }
+  draw('M28 100Q40 8 137 27T304 52Q350 77 320 159T125 205Q16 189 28 100', 'var(--blog-wash)');
+  draw('M30 83Q96 61 169 86Q218 63 307 75L331 191Q250 185 174 215Q103 185 11 195Z',blue,ink,3);
+  draw('M44 66Q111 51 168 80Q215 47 291 58L314 175Q230 173 173 204Q104 172 28 179Z',paper,ink,3);
+  draw('M168 80L173 204','none',ink,2);
+  draw('M61 91Q109 86 143 103','none',blue,9);
+  for(let y=112;y<165;y+=13)draw('M56 '+y+'q45 -4 87 11','none',ink,3);
+  draw('M217 100a23 23 0 1 0 46 0a23 23 0 1 0 -46 0',sun);
+  draw('M190 141L223 95L245 116L270 88L290 149Q231 152 192 175Z',violet);
+  draw('M191 155L217 125L233 141L270 110L290 149Q231 152 192 175Z',teal);
+  draw('M244 139L305 18L324 28L263 149L242 166Z','var(--presentation-vivid)',ink,3);
+  draw('M244 139L263 149L242 166Z',paper,ink,2);
+  draw('M248 157L242 166L244 155Z',ink,ink,2);
+  draw('M302 29l16 8','none',paper,4);
+  draw('M93 14v24M81 26h24M336 85v16M328 93h16','none',sun,5);
+  return svg;
 }
 
 function renderHome(refreshPaths = true) {
@@ -1042,6 +1159,7 @@ function renderHome(refreshPaths = true) {
     }
     list.append(card);
   }
+  sharedRecovery(snapshot.studios);
   const network = snapshot.network;
   const remote = !['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
   // The way to the phone, and the terminal note, are this computer's. A phone gets one line.

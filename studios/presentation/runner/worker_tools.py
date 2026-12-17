@@ -605,17 +605,44 @@ class WorkerTools:
 
     # --- a deck: what it says ---
 
+    def _outline_text(self, outline):
+        # Expand against this job's frozen input, never a later workspace revision.
+        value, text = as_json(outline, 'outline')
+        if not isinstance(value, dict) or 'changed_slides' not in value:
+            return text
+        _, spec = self._spec('outline')
+        changes = value['changed_slides']
+        if (spec.get('role') not in ('text-check', 'review-fix')
+                or len(value) != 1 or not isinstance(changes, list)):
+            raise Refusal('Only a review can return a changed_slides list on its own.')
+        item = next((one for one in self.job['inputs'] if one['name'] == 'The current outline'), None)
+        if not item:
+            raise Refusal('This job needs a complete outline.')
+        original = json.loads((self.folder / item['file']).read_text(encoding='utf-8'))
+        slides = original['slides']
+        allowed = set(spec.get('editable_ids', [slide['id'] for slide in slides]))
+        by_id = {}
+        for slide in changes:
+            key = slide.get('id') if isinstance(slide, dict) else None
+            if not isinstance(key, str) or key not in allowed or key in by_id:
+                raise Refusal('Return each corrected slide once with its existing in-scope id.')
+            by_id[key] = slide
+        if by_id.keys() - {slide['id'] for slide in slides}:
+            raise Refusal('Only replace slides in the current outline.')
+        original['slides'] = [by_id.get(slide['id'], slide) for slide in slides]
+        return as_json(original, 'outline')[1]
+
     @tool
     def check_outline(self, outline):
         """Check a draft of the outline. Nothing is kept."""
-        return self._tried('outline', as_json(outline, 'outline')[1])
+        return self._tried('outline', self._outline_text(outline))
 
     @tool
     def submit_outline(self, outline):
         """Hand the outline in. It is checked the same way and kept when nothing is left to
         put right."""
         name, _ = self._spec('outline')
-        return self._hand_in(name, as_json(outline, 'outline')[1])
+        return self._hand_in(name, self._outline_text(outline))
 
     # --- a deck: how it is drawn ---
 
@@ -976,10 +1003,10 @@ TOOLS = [
                'on it for the person who will review it: where it is weakest, what is '
                'missing, what to look at.', {'text': TEXT}, ['text']),
     _described('check_outline', 'Check a draft of the outline. Returns what to put right. '
-               'Nothing is kept: use it until nothing is left to put right.',
+               'Optional. Submission runs the same checks.',
                {'outline': TEXT}, ['outline']),
-    _described('submit_outline', 'Hand the outline in, whole, as JSON text. It is checked the '
-               'same way and kept only when nothing is left to put right.',
+    _described('submit_outline', 'Submit JSON text. Reviews can send changed_slides as instructed. '
+               'The complete outline is validated before saving.',
                {'outline': TEXT}, ['outline']),
     _described('check_section', 'Compile a draft of your section, whole, as JSON text, '
                'without rendering it. Returns every problem to put right. Free to use as '

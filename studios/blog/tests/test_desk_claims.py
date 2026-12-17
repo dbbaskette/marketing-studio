@@ -8,11 +8,41 @@ import blog_runner
 import desk
 import desk_jobs
 import tool_jobs
-from studio_core import research_sources
+from studio_core import research_sources, work_summary
 from test_desk_start import ChainCase, OUTLINE
 
 
 class DraftFirstTests(ChainCase):
+    def test_topic_one_pass_opens_editable_sections_before_check(self):
+        made = self.begin(one_pass=True, draft_first=True, research_from={'web': True})
+        self.assertEqual(made['start']['steps'], ['draft'])
+        self.run_jobs(1)
+        view = self.get('desk', id=made['id'])
+        self.assertTrue(view['start']['ended_at'])
+        self.assertEqual(view['working']['kind'], 'finish-facts')
+        self.assertEqual([call['kind'] for call in self.calls], ['draft'])
+        self.assertFalse(self.calls[0]['web'])
+        self.assertEqual(view['sections'][0]['heading'], 'Why jobs stop')
+        self.assertTrue(view['sections'][0]['text'])
+
+    def test_one_pass_does_not_skip_explicit_research(self):
+        made = self.begin(one_pass=True, research_from={'web': True})
+        self.assertEqual(made['start']['steps'], ['research', 'outline', 'draft'])
+
+    def test_incomplete_one_pass_is_retryable_without_starting_checks(self):
+        made = self.begin(one_pass=True, draft_first=True, research_from={'web': True})
+        self.check(lambda *a, **kw: {'content': 'Opening.\n\n## Empty\n'})
+        view = self.get('desk', id=made['id'])
+        self.assertIn('incomplete draft', view['start']['problem'])
+        summary = work_summary.read(self.folder(made['id']))
+        self.assertEqual(summary['action'], 'Review stopped draft')
+        self.assertEqual(summary['state'], 'needs-you')
+        self.assertFalse(view.get('working'))
+        self.post('desk-retry', {'id': made['id']})
+        self.run_jobs(1)
+        self.assertTrue(self.get('desk', id=made['id'])['start']['ended_at'])
+        self.assertEqual(work_summary.read(self.folder(made['id']))['action'], 'Review draft')
+
     def check(self, worker):
         tool_jobs.once(blog_runner.Engine(self.root, worker=worker))
 

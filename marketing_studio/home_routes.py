@@ -19,6 +19,7 @@ REMOTE_PATHS = ('Studio installation folders are folders on the computer Marketi
 # without a decision here fails tests/test_home_phone.py.
 HIDDEN = onboarding.HIDDEN
 PHONE = {
+    '/api/home-status': 'Allowed: saved work and studio readiness.' + HIDDEN,
     '/api/home': 'Allowed: the home snapshot (the private link itself left out).' + HIDDEN,
     '/api/computer': 'Allowed: a look at this computer’s tools; it takes no folder.' + HIDDEN,
     '/api/models': 'Allowed: an assistant’s models, read or looked up again; no folder.',
@@ -68,6 +69,7 @@ CONNECTED_HIDES = {
     'connected.from.root': FOLDER, 'connected.from.repository': FOLDER,
     'connected.to.root': FOLDER, 'connected.to.repository': FOLDER}
 PHONE_HIDES = {
+    '/api/home-status': {k: v for k, v in SNAPSHOT_HIDES.items() if k.startswith(('studios[]', 'computer.'))},
     '/api/home': SNAPSHOT_HIDES, '/api/paths': SNAPSHOT_HIDES,
     '/api/shared': {**SNAPSHOT_HIDES, **PREPARED_HIDES}, '/api/setup': {**SNAPSHOT_HIDES, **PREPARED_HIDES},
     '/api/connect': {**SNAPSHOT_HIDES, **CONNECTED_HIDES},

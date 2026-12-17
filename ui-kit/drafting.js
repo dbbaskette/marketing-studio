@@ -73,35 +73,54 @@ const Drafting = (() => {
       path(svg,'M211 140L208 146','none',ridge,5);
       return svg;
     }
-    dot(svg, 180, 112, 104, 'var(--studio-wash)');
-    path(svg, 'M24 173C-36 121 169 113 164 62C158 4 351 26 328 103S211 174 244 210', 'none', gold, 9);
-    const group = shape(svg, 'g', {transform:'rotate(-7 180 115)'});
+    const wash = 'var(--studio-wash)', shadow = 'var(--ink)';
     if (studio === 'presentation') {
-      path(group, 'M49 68H289V197H49Z', ink, ink, 5);
-      path(group, 'M62 50H303V181H62Z', gold, ink, 4);
-      path(group, 'M75 33H316V165H75Z', paper, ink, 4);
-      line(group, 98, 65, 83, 10, ink);
-      line(group, 98, 85, 60, 5, ink);
-      for (const [x,y] of [[102,123],[127,112],[152,100]]) {
-        path(group, 'M'+x+' '+y+'V141', 'none', ink, 13);
+      // A mountain range becomes the line on the speaker's chart.
+      path(svg,'M28 193L101 21H260L333 193Z',wash);
+      path(svg,'M59 32H300V165H59Z',paper,shadow,4);
+      path(svg,'M62 35H297V161H62Z',wash);
+      dot(svg,221,87,41,gold);
+      path(svg,'M62 132L111 87L145 121L189 77L227 118L267 76L297 104V162H62Z',ink);
+      path(svg,'M62 148L125 116L165 136L204 103L239 123L297 96V162H62Z',shadow);
+      path(svg,'M84 114L134 76L174 95L250 51M232 51H250L247 69','none',paper,5);
+      line(svg,48,29,264,7,shadow);
+      line(svg,20,194,321,4,shadow);
+      dot(svg,129,112,10,shadow);
+      path(svg,'M115 146L121 130L135 128L146 136L160 120','none',gold,8);
+      path(svg,'M119 127Q129 120 138 126L140 158H117Z',gold);
+      path(svg,'M125 157L119 190M134 157L143 190','none',shadow,9);
+      for (const x of [67,104,149,197,243,285]) {
+        dot(svg,x,195,12,ink);
+        path(svg,'M'+(x-22)+' 220q22 -32 44 0Z',ink);
       }
-      dot(group, 250, 101, 43, ink);
-      path(group, 'M256 95V46A49 49 0 0 1 305 95Z', gold, paper, 4);
-      path(group, 'M250 101L276 138', 'none', paper, 4);
-    } else if (studio === 'blog') {
-      path(group, 'M85 30H242V209H85Z', ink);
-      path(group, 'M94 17H250V199H94Z', paper, ink, 4);
-      line(group, 116, 47, 108, 10, ink);
-      for (const y of [72,91,110,129]) line(group, 117, y, y===129 ? 56 : 96, 5, ink);
-      path(group, 'M120 166Q135 142 140 162T161 164T194 168', 'none', ink, 4);
-      path(group, 'M189 161L198 123L291 46Q303 42 315 69L219 148Z', gold, ink, 4);
-      path(group, 'M190 161L198 123L219 148ZM275 60L291 46Q303 42 315 69L299 82Z', ink);
-      path(group, 'M224 126L283 77', 'none', ink, 3);
-    }
-    for (const [x,y] of [[33,58],[326,169]]) {
-      path(svg,'M'+x+' '+y+'v18m-9 -9h18','none',ink,4);
+    } else {
+      // A folded manuscript sets sail with a fountain pen for a mast.
+      dot(svg,197,115,104,wash);
+      dot(svg,234,89,54,gold);
+      for (const [x,y] of [[51,77],[85,51],[286,44]]) {
+        path(svg,'M'+x+' '+y+'q9 -3 15 6q3 -10 15 -11','none',shadow,3);
+      }
+      path(svg,'M32 159Q69 116 134 145T325 139L288 166H48Z',ink);
+      path(svg,'M173 18L193 58L184 97H163L154 58Z',shadow);
+      path(svg,'M173 22V57','none',paper,2);
+      dot(svg,173,58,4,paper);
+      path(svg,'M158 86H189V155H158Z',shadow);
+      path(svg,'M64 127L154 64L176 138L247 79L290 126L211 187H118Z',paper,shadow,3);
+      path(svg,'M154 64L133 149L176 138ZM247 79L211 149L290 126Z',wash);
+      path(svg,'M64 127L211 153L290 126L211 187H118Z',ink,shadow,3);
+      path(svg,'M64 127L211 153L118 187Z',shadow);
+      for (let j=0;j<3;j++) line(svg,182-j*7,166+j*6,26-j*4,2,paper);
+      path(svg,'M25 174Q62 146 115 176T230 176T338 166Q278 212 171 204T25 174Z',wash);
+      path(svg,'M26 174Q62 146 115 176T230 176T338 166M94 194Q133 211 192 204M237 191L270 181','none',ink,4);
+      line(svg,59,186,19,3,ink);
+      line(svg,201,214,36,3,ink);
     }
     return svg;
+  }
+
+  function folio(studio, label, heading) {
+    return add(make('header','folio-heading'),add(make('div'),make('p','folio-label',label),
+      make('h2','doc-title',heading)),sample(studio));
   }
 
   // A live cover mockup on larger screens. Only the person's own words go on it.
@@ -137,6 +156,7 @@ const Drafting = (() => {
     add(form, add(make('div','field'), label, input), add(make('div','bar'),go,...(typeof more === 'function' ? more(input) : more)));
     if (after) form.append(add(make('details'), make('summary','','What happens next'), make('p','quiet',after)));
     const intro = make('section','card studio-start');
+    if (studio !== 'training') intro.classList.add('field-start');
     return add(intro, make('h2','card-title',heading), make('p','studio-start-hint',hint), form, sample(studio));
   }
 
@@ -1428,6 +1448,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     return k;
   }
 
-  return { DIFF_LIMIT, SAVE_WAIT, POLL, DIFF_WAIT, SELECTION, make, add, studioStart, cover, sample, optionGroup, hidden, shown, redraw, confirmInPlace, words, diffWords, age, kit, slideContent, ReviewDraft, Intake, trapSheet, cultTabs, cultExpandable };
+  return { DIFF_LIMIT, SAVE_WAIT, POLL, DIFF_WAIT, SELECTION, make, add, studioStart, cover, sample, folio, optionGroup, hidden, shown, redraw, confirmInPlace, words, diffWords, age, kit, slideContent, ReviewDraft, Intake, trapSheet, cultTabs, cultExpandable };
 })();
 if (typeof module === 'object' && module.exports) module.exports = Drafting;

@@ -79,6 +79,27 @@ class DeskJobTests(DeskJobCase):
         self.assertIn(desk_jobs.ACTIONS['shorten'], saved['guidance'])
         self.assertEqual(saved['metadata']['desk']['selection'], 'First')
 
+    def test_wording_edits_skip_sources_and_center_the_actual_selection(self):
+        fact = self.source('Source material.')
+        desk.add_sources(self.root, self.ident, {'sources': [fact]})
+        whole = 'Early. ' + 'word ' * 4400 + 'Last sentence.'
+        desk.save(self.root, self.ident, 2, self.part, whole)
+        job = desk_jobs.selection(self.root, self.ident, 3, self.part, 'Last', 'shorten')
+        payload = self.saved(job)['payload']
+        self.assertFalse(payload['sources'])
+        self.assertNotIn('Early.', payload['around'])
+        self.assertTrue(payload['around'].endswith('Last sentence.'))
+
+    def test_expansion_keeps_evidence_and_long_passages_are_never_silently_cut(self):
+        fact = self.source('Source material.')
+        desk.add_sources(self.root, self.ident, {'sources': [fact]})
+        whole = 'word ' * 2600 + 'Last sentence.'
+        desk.save(self.root, self.ident, 2, self.part, whole)
+        with self.assertRaisesRegex(ValueError, '12,000'):
+            desk_jobs.selection(self.root, self.ident, 3, self.part, whole, 'fix')
+        job = desk_jobs.selection(self.root, self.ident, 3, self.part, 'Last', 'expand')
+        self.assertEqual(self.saved(job)['payload']['sources'][0]['text'], 'Source material.')
+
     def test_ask_needs_an_instruction_given_as_the_authors(self):
         with self.assertRaisesRegex(ValueError, 'what to do'):
             desk_jobs.selection(self.root, self.ident, 1, self.part, 'First', 'ask', '')

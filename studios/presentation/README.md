@@ -19,7 +19,7 @@ For a first install, download the suite or Presentation Studio, unzip it, and ru
 Try a brief with a decision in it. *“Use this pilot report to make a ten-minute presentation for the operations leads. They need to decide whether to extend the pilot. Keep the cost assumptions visible and put the calculation in the speaker notes.”*
 
 1. **Choose New deck.** Add the report, name your audience and goal, and choose your brand and delivery format. If the document already spells out each slide, tell the studio it is a slide script.
-2. **Set the research scope.** To investigate gaps, choose **Research the approved story**. Edit the proposed sections and questions before approving the research. You can also build from the material you supplied.
+2. **Set the research scope.** To investigate gaps, choose **Research the approved story**. Edit the proposed sections and check only the ones that need research. Clear every checkbox to go straight to slide text. All sections stay in the deck. The reviewer can return just the corrected slides. Presentation Studio checks the complete outline before you approve it. You can also build from the material you supplied.
 3. **Read the slide text.** A second pass checks the draft against your brief and sources. Review titles, points, order and notes. Make corrections or choose **Ask for changes**. **Approve text & design deck** starts design.
 4. **Inspect and deliver.** Review the drawn slides and speaker notes. The studio checks the design and makes a pass of fixes. When the result is ready, choose **Deliver** to create the Google Slides link or PowerPoint file. You can return to the desk for another revision.
 

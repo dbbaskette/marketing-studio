@@ -44,6 +44,15 @@ class HomeTests(IsolatedHome):
         self.assertEqual([s['name'] for s in found['studios']],
                          ['Blog Studio', 'Presentation Studio', 'Training Studio', 'Infographic Studio'])
 
+    def test_status_poll_skips_settings_models_graphics_and_private_link(self):
+        expected = self.page.snapshot()
+        with mock.patch('marketing_studio.page.graphics.snapshot', side_effect=AssertionError), \
+                mock.patch('marketing_studio.page.shared_preferences.model_profiles.shown', side_effect=AssertionError):
+            poll = json.loads(self.page.read('/api/home-status', None)[2])
+        self.assertEqual(set(poll), {'studios', 'computer', 'work_overview'})
+        for key in poll:
+            self.assertEqual(poll[key], expected[key])
+
     def test_complete_and_reopen_settings(self):
         self.write('/api/shared', {'changes': {'local': {'root': str(self.root / 'work')}}, 'seen': {}})
         self.write('/api/setup', {'done': True})

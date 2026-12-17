@@ -108,6 +108,9 @@ def _has(run: dict, name: str) -> bool:
     if name in ('intake-source', 'brand', 'build-render', 'gate:build', 'deliver'):
         return True
     if name in _RESEARCH:
+        story = run.get('slide_story') or {}
+        if isinstance(story, dict) and story.get('approved') and story.get('research_ids') == []:
+            return False
         return bool((run.get('form') or {}).get('research')) and (
             route == 'scratch' or (route == 'document' and run.get('classified') == 'material'))
     if name == 'classify':

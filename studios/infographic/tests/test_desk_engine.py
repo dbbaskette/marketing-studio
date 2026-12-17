@@ -194,6 +194,31 @@ class DeskEngineTests(Isolated):
         self.assertIsNone(updated['selected_story'])
         self.assertEqual(updated['stories'][0]['blocks'][0]['text'], 'Another supplied explanation.')
 
+    def test_local_copy_keeps_evidence_and_requires_current_unbuilt_story(self):
+        from runner import api
+        current = self.current()
+        proposal = deepcopy(self.proposal)
+        proposal['headline'] = 'New angle'
+        current = stories.adopt(self.store, self.ident, [proposal], expected_revision=current['revision'])
+        current = stories.select(self.store, self.ident, 'story1', expected_revision=current['revision'])
+        block = {'title': 'Restart', 'text': 'Keep the other instances serving.'}
+        copy = {'headline': 'One at a time', 'takeaway': 'Keep serving.', 'blocks': {'b1': block}}
+        sent = {'action': 'story-copy', 'id': self.ident, 'story_id': 'story1',
+                'copy': copy, 'expected_revision': current['revision']}
+        block['fact_ids'] = []
+        with self.assertRaises(Invalid):
+            api.action(self.engine, sent)
+        del block['fact_ids']
+        api.action(self.engine, sent)
+        updated = self.current()
+        self.assertEqual(updated['selected_story'], 'story1')
+        self.assertEqual(updated['stories'][0]['blocks'][0]['fact_ids'], ['f1'])
+        self.assertEqual(updated['stories'][0]['headline'], copy['headline'])
+        self.assertEqual(updated['facts'], current['facts'])
+        with self.assertRaises(Invalid):
+            api.action(self.engine, sent)
+        self.renderer.assert_not_called()
+
     def test_illustrated_build_and_reference_revision_never_approve_or_repeat_generation(self):
         from graphics_fixtures import png
         from runner.images.base import result, save_asset
@@ -230,6 +255,7 @@ class DeskEngineTests(Isolated):
         self.assertEqual(len(calls), 1)
         self.engine.revise_art(self.ident, 'Separate the three instances.', 'Keep the counts and empty labels.',
                                expected_revision=self.current()['revision'], request_id='edit1')
+        assistant.art_direction.assert_called_once()
         self.assertEqual([c[0] for c in calls], ['generate', 'edit'])
         self.assertEqual(calls[-1][1][0]['data'], png())
         self.assertEqual(len(self.engine.inspect(self.ident)['image_history']), 2)

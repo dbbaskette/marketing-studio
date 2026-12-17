@@ -37,7 +37,11 @@ def gitconfig(path: Path, text: str = '') -> Path:
 
 # A test that writes no gitconfig of its own uses this one, never the developer's.
 _GIT = tempfile.TemporaryDirectory()
-os.environ['GIT_CONFIG_GLOBAL'] = str(gitconfig(Path(_GIT.name) / 'gitconfig'))
+# Tests that exercise missing identity supply their own empty config.
+os.environ['GIT_CONFIG_GLOBAL'] = str(gitconfig(
+    Path(_GIT.name) / 'gitconfig',
+    '[user]\n\tname = Fixture\n\temail = fixture@example.invalid\n',
+))
 
 REPO = Path(__file__).resolve().parent.parent
 SKILL = REPO / 'skills' / 'presentation-studio'

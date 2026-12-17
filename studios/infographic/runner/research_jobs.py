@@ -1,5 +1,6 @@
 """Explicit optional research jobs. Private checkpoints survive page disconnects."""
 from __future__ import annotations
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
@@ -30,6 +31,38 @@ def unchanged(project, state):
     if 'reads' in state:
         return reads(project, state['task']['source_mode']) == state['reads']
     return project['revision'] == state['project_revision']
+
+
+def public_pages(urls, scope, fetch, cancelled, workers):
+    """Capture independent references concurrently, in discovery order."""
+    require(all(isinstance(url, str) for url in urls), 'Discovery needs public page URLs.')
+
+    def capture(url):
+        if cancelled():
+            raise InterruptedError('Research stopped.')
+        try:
+            found = fetch(url, scope=scope)
+            kind = {'text/plain': 'text', 'text/html': 'html', 'application/pdf': 'pdf'}[found['mime'].split(';')[0]]
+            extracted = source_documents.extract(found['raw'], kind)
+            return {'file': 'sources/discovery-' + hashlib.sha256(found['raw']).hexdigest() + '.txt',
+                    'origin': found['url'], 'title': found['url'], 'permission': 'public', 'text': extracted['text']}
+        except (ValueError, KeyError, OSError) as error:
+            return {'gap': str(error)}
+
+    with ThreadPoolExecutor(max_workers=min(3, workers)) as pool:
+        results = list(pool.map(capture, dict.fromkeys(urls)))
+    if cancelled():
+        raise InterruptedError('Research stopped.')
+    # Two links to identical bytes are one capture, never two independent sources.
+    seen = set()
+    pages = []
+    for item in results:
+        if 'file' in item:
+            if item['file'] in seen:
+                continue
+            seen.add(item['file'])
+        pages.append(item)
+    return pages
 
 
 class Jobs:
@@ -245,18 +278,8 @@ class Jobs:
                         + research_sites.guidance(choice) + ' Return only JSON {"urls":["https://..."]}.')
                     require(isinstance(result, dict) and isinstance(result.get('urls'), list) and len(result['urls']) <= 8, 'Discovery needs up to eight reference URLs.')
                     save(progress={**state['progress'], 'phase': 'fetch'})
-                    discovered = []
-                    scope = research_sites.Scope(choice)
-                    for url in dict.fromkeys(result['urls']):
-                        if cancelled(): raise InterruptedError('Research stopped.')
-                        try:
-                            found = self.fetch(url, scope=scope)
-                            kind = {'text/plain':'text','text/html':'html','application/pdf':'pdf'}[found['mime'].split(';')[0]]
-                            extracted = source_documents.extract(found['raw'], kind)
-                            discovered.append({'file':'sources/discovery-' + hashlib.sha256(found['raw']).hexdigest() + '.txt',
-                                'origin':found['url'], 'title':found['url'], 'permission':'public', 'text':extracted['text']})
-                        except (ValueError, KeyError, OSError) as error:
-                            discovered.append({'gap': str(error)})
+                    discovered = public_pages(result['urls'], research_sites.Scope(choice), self.fetch,
+                                              cancelled, state['execution']['workers'])
                     rc.write(root, 'discovery.json', json.dumps(discovered))
                 offered += [s for s in discovered if s.get('file')]
                 if state['progress'].get('phase') == 'fetch':

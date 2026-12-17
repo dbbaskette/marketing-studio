@@ -696,7 +696,7 @@ class SharedSetupJourneyTests(PageLayoutTests):
             "const wire = line => { line.closest = () => card; line.replaceWith = next => { swaps += 1; wire(next); current = next; }; };"
             "wire(current); document.querySelectorAll = selector => selector === '.studio-readiness' ? [current] : [];"
             "globalThis.lineNow = () => current;")
-        shots = self.page([{'home': self.SHOWN}, {'run': probe}, {'responses': {'home': {'error': 'Not answering.'}}},
+        shots = self.page([{'home': self.SHOWN}, {'run': probe}, {'responses': {'home-status': {'error': 'Not answering.'}}},
                            {'run': 'refreshHomeStatus()'}, {'wait': True},
                            {'run': "globalThis.after = [swaps, JSON.parse(lineNow().dataset.ready).label]"},
                            {'run': 'refreshHomeStatus()'}, {'wait': True},

@@ -587,7 +587,6 @@
     if (move === 'look') return to('.card-needs', 'Pick the look');
     if (move === 'start') return to('#redesign-start', 'See what it involves');
     if (move === 'text') return to('.slide-text-review', 'Read the slide text');
-    if (move === 'story') return to('.slide-text-review', 'Read the slide story');
     if (move === 'deliver') {
       return deliverableNow(found) ? { label: 'Deliver',
         run: h.openSheet('desk-deliver', 'deliver') } : null;
@@ -768,7 +767,9 @@
     h.placeParts({ title, above: above(run), back: true, actions: progressActions(run, lead),
       mark: ['progress', title, run.state, lead, read, run.driver, Boolean(run.question),
         run.problem, gate] }, [
-      ...workbench(run, lead),
+      // The story editor is already the work in view. Reserve the full
+      // decision card for an interruption or a choice on another surface.
+      ...(story && !lead && !read ? [zoned('top',workbenchBand(run,lead))] : workbench(run, lead)),
       listed ? listed.nav : null,
       ...interruptions(run, lead, title),
       // Folded above the text, so it is reached without going past every slide.
@@ -907,13 +908,16 @@
     const plan=run.gate,path=h.view.path;
     if(read)return make('p','quiet','The slide story waits for approval on its owner’s computer.');
     let kept=held.stories[path];
-    if(!kept || (!kept.dirty && kept.base!==plan.expected))kept=held.stories[path]={base:plan.expected,value:JSON.parse(JSON.stringify(plan.outline)),raw:{},dirty:false};
+    if(!kept || (!kept.dirty && kept.base!==plan.expected))kept=held.stories[path]={base:plan.expected,value:JSON.parse(JSON.stringify(plan.outline)),research:new Set(plan.research_ids??plan.outline.sections.map(s=>s.id)),raw:{},dirty:false};
     const value=kept.value;
-    const box=h.add(make('section','paper slide-text-review'),make('h2','doc-title','Review the slide story'),
-      make('p','quiet','Edit what each section should say and what needs research. Only approval starts detailed research. The scan supplies no evidence.'));
-    box.append(make('p','quiet',plan.scan.fallback?'The scan ended early. This incomplete starting story is ready for your edits.':'One Quick scan prepared this provisional story.'));
+    const box=h.add(make('section','paper slide-text-review'),Drafting.folio('presentation',value.sections.length+(value.sections.length===1?' section':' sections'),'Review the slide story'),
+      make('p','quiet','Keep every section in the deck. Check only the ones that need research, or clear all to draft from your material.'));
+    if(plan.scan.fallback)box.append(make('p','quiet','The scan ended early. This incomplete starting story is ready for your edits.'));
     const scope=plan.source_policy||{};
-    box.append(make('p','quiet','After approval: '+[scope.documents?'your supplied documents':'',scope.sites?.length?'your selected sites':'',scope.web?'the public web':''].filter(Boolean).join(', ')+'.'));
+    const sources=[scope.documents?'your supplied documents':'',scope.sites?.length?'your selected sites':'',scope.web?'the public web':''].filter(Boolean);
+    const sourceNote=make('p','quiet','Research will use '+sources.join(', ')+'.');
+    if(sources.length)box.append(sourceNote);
+    const notes=make('div','story-scan');
     const sampled = plan.scan.inputs || [];
     if (sampled.length) {
       const missing = sampled.filter(item => item.status === 'Empty' || item.status.startsWith('Skipped')).length;
@@ -922,10 +926,10 @@
       const summary = make('summary', '', label);
       details.dataset.key = 'quick-scan-sources';
       summary.dataset.key = 'quick-scan-sources-toggle';
-      box.append(h.add(details, summary,
+      notes.append(h.add(details, summary,
         ...sampled.map(item => make('p', '', item.source + ' · ' + item.status))));
     }
-    box.append(h.add(make('details','outline-notes'),make('summary','','Scan overview, coverage and limits'),
+    notes.append(h.add(make('details','outline-notes'),make('summary','','Scan overview, coverage and limits'),
       make('p','quiet','Scan limits: '+Math.ceil(plan.limits.seconds/60)+' minutes; external searches: 0.'),
       make('p','',value.overview),...value.coverage.map(one=>make('p','',one.source+': '+one.covers)),...value.gaps.map(one=>make('p','quiet',one))));
     const status=make('p','quiet',kept.dirty?'Unsaved story edits.':'Story saved. No detailed research has started.');status.setAttribute('role','status');
@@ -938,27 +942,77 @@
       input.addEventListener('input',()=>{kept.raw[key]=input.value;update(input.value);kept.dirty=true;input.removeAttribute('aria-invalid');status.textContent='Unsaved story edits.';});
       const labelNode=h.add(make('label','field'),make('span','field-label',label),input);labelNode.htmlFor=key;return labelNode;
     }
-    const sections=make('ol','slide-text-list');
+    const sections=make('ol','slide-text-list story-index');
+    const approve=h.capsule('Approve story & research','filled',()=>decide('approve'),'story-approve');
+    const scopeNote=make('p','quiet');
+    scopeNote.setAttribute('role','status');
+    function showScope(){
+      const count=kept.research.size;
+      sourceNote.hidden=!count;
+      toggleScope.textContent=count?'Clear research choices':'Research all sections';
+      approve.textContent=count?'Approve story & research':'Approve & write slide text';
+      scopeNote.textContent=count?'Research '+count+' of '+value.sections.length+' sections, plus any additional questions.':'No research or additional questions will run. Review the text before design.';
+    }
+    kept.expanded ??= new Set();
     for(const [index,section] of value.sections.entries()){
       const key='story-'+section.id;
       const remove=h.capsule('Remove section '+(index+1),'quiet',()=>{
-        value.sections.splice(index,1);for(const name of Object.keys(kept.raw))if(name.startsWith(key+'-'))delete kept.raw[name];kept.dirty=true;h.paintDeck(true);h.byId('story-add')?.focus();
+        kept.research.delete(section.id);kept.expanded.delete(section.id);value.sections.splice(index,1);for(const name of Object.keys(kept.raw))if(name.startsWith(key+'-'))delete kept.raw[name];kept.dirty=true;h.paintDeck(true);h.byId('story-add')?.focus();
       },key+'-remove');remove.disabled=value.sections.length<=1;
-      sections.append(h.add(make('li','slide-text-item'),make('h3','sheet-part','Section '+(index+1)),
-        field('Section '+(index+1)+' title',key+'-title',section.title,text=>section.title=text,false),
-        field('Section '+(index+1)+' messages',key+'-messages',section.objectives.join('\n'),text=>section.objectives=lines(text)),
-        field('Section '+(index+1)+' research questions',key+'-questions',section.questions.join('\n'),text=>section.questions=lines(text)),remove));
+      const title=make('strong'),message=make('span','quiet story-message');
+      const refresh=()=>{
+        title.textContent=section.title.trim()||'Untitled section';
+        message.textContent=section.objectives.join(' ');
+      };
+      refresh();
+      const summary=h.add(make('summary'),make('span','folio-label','Section '+(index+1)),title,message);
+      const details=h.add(make('details','story-section'),summary,
+        field('Section '+(index+1)+' title',key+'-title',section.title,text=>{section.title=text;refresh();},false),
+        field('Section '+(index+1)+' messages',key+'-messages',section.objectives.join('\n'),text=>{section.objectives=lines(text);refresh();}),
+        field('Section '+(index+1)+' research questions',key+'-questions',section.questions.join('\n'),text=>section.questions=lines(text)),remove);
+      details.dataset.key=key;
+      details.open=kept.expanded.has(section.id);
+      details.addEventListener('toggle',()=>{
+        if(details.isConnected)details.open?kept.expanded.add(section.id):kept.expanded.delete(section.id);
+      });
+      const tick=make('input');
+      tick.type='checkbox';tick.checked=kept.research.has(section.id);tick.dataset.key=key+'-research';
+      tick.addEventListener('change',()=>{
+        if(tick.checked)kept.research.add(section.id);else kept.research.delete(section.id);
+        kept.dirty=true;status.textContent='Unsaved research choices.';showScope();
+      });
+      sections.append(h.add(make('li','slide-text-item'),details,
+        h.add(make('label','check'),tick,make('span','','Research section '+(index+1)))));
     }
     const add=h.capsule('Add section','quiet',()=>{
       let index=1;while(value.sections.some(one=>one.id==='section-new-'+index))index++;
       const id='section-new-'+index;value.sections.push({id,title:'New section',objectives:['What should this section say?'],questions:['Which evidence does it need?']});
-      kept.dirty=true;h.paintDeck(true);h.byId('story-'+id+'-title')?.focus();
+      kept.research.add(id);kept.expanded.add(id);kept.dirty=true;h.paintDeck(true);h.byId('story-'+id+'-title')?.focus();
     },'story-add');add.disabled=value.sections.length>=8;
-    box.append(sections,add,field('Your additional research questions','story-personal',value.personal_questions.join('\n'),text=>value.personal_questions=lines(text)));
+    const personal=h.add(make('details','outline-notes'),make('summary','','Additional research questions'),
+      field('Your additional research questions','story-personal',value.personal_questions.join('\n'),text=>value.personal_questions=lines(text)));
+    personal.dataset.key='story-personal-fold';
+    personal.open=value.personal_questions.length>0;
+    const toggleScope=h.capsule('Clear research choices','quiet',()=>{
+      const select=!kept.research.size;
+      for(const [index,tick] of [...sections.querySelectorAll('input[type=checkbox]')].entries()){
+        tick.checked=select;
+        if(select)kept.research.add(value.sections[index].id);
+      }
+      if(!select)kept.research.clear();
+      kept.dirty=true;status.textContent='Unsaved research choices.';showScope();
+    },'story-research-toggle');
+    showScope();
+    box.append(toggleScope,sections,add,personal,notes);
     async function decide(decision){
       if(kept.sending)return;
       problem.textContent='';
-      const fail=(key,text)=>{problem.textContent=text;const input=h.byId(key);input?.setAttribute('aria-invalid','true');input?.focus();};
+      const fail=(key,text)=>{
+        problem.textContent=text;
+        const input=h.byId(key),details=input?.closest('details');
+        if(details)details.open=true;
+        input?.setAttribute('aria-invalid','true');input?.focus();
+      };
       for(const [index,section] of value.sections.entries()){
         const key='story-'+section.id,at='Section '+(index+1)+': ';
         if(!section.title.trim()||section.title.length>160)return fail(key+'-title',at+'give a title of 160 characters or fewer.');
@@ -968,7 +1022,7 @@
       if(value.personal_questions.length>8||value.personal_questions.some(one=>one.length>300))return fail('story-personal','Keep up to eight additional questions, at most 300 characters each.');
       const controls=[...box.querySelectorAll('input,textarea,button')];const disabled=controls.map(node=>node.disabled);controls.forEach(node=>node.disabled=true);kept.sending=true;
       try{
-        const result=await h.send('decide',{path,gate:'gate:story',decision,expected:kept.base,extra:{outline:value}});
+        const result=await h.send('decide',{path,gate:'gate:story',decision,expected:kept.base,extra:{outline:value,research_ids:[...kept.research]}});
         kept.dirty=false;kept.base=null;
         if(h.view.path===path){h.view.run=result;h.paintDeck(true);h.byId('title')?.focus();}
         if(decision==='save')h.toast('Story saved. No assistant work started.');
@@ -976,7 +1030,7 @@
       }catch(error){problem.textContent=error.message;}
       finally{kept.sending=false;controls.forEach((node,index)=>node.disabled=disabled[index]);}
     }
-    return h.add(box,problem,status,bar(h.capsule('Save story','quiet',()=>decide('save'),'story-save'),h.capsule('Approve story & research','filled',()=>decide('approve'),'story-approve')));
+    return h.add(box,problem,status,scopeNote,bar(h.capsule('Save story','quiet',()=>decide('save'),'story-save'),approve));
   }
 
   function slideTextReview(run, read) {
@@ -2377,8 +2431,7 @@
     return h.add(node, bar(fix, skip));
   }
 
-  // The slide's picture now and, for an existing deck, the slide as it was in your deck
-  // before it, each said in words. The picture of the slide chosen is fetched first.
+  // A slide opens on the current version. Fetch its original only for a comparison.
   function picturesPart(run, one) {
     const words = one.words || {};
     const now = one.image ? h.pictureAt(h.pictureOf(h.view.path, one.image),
@@ -2386,10 +2439,14 @@
       { first: true, again: true })
       : make('p', 'quiet', 'There is no picture of this slide on this computer yet.');
     if (!one.before) return h.add(make('div', 'deck-desk-picture'), now);
-    return h.add(make('div', 'pair deck-desk-pair'),
-      h.add(make('div', 'deck-desk-picture'), make('p', 'quiet', 'Before'),
-        h.picture(one.before, 'Slide ' + one.number + ' as it was in your deck', 'original')),
-      h.add(make('div', 'deck-desk-picture'), make('p', 'quiet', 'After'), now));
+    const compare=h.add(make('details','slide-original'),make('summary','','Compare with original'));
+    compare.dataset.key='compare-slide-'+one.number;
+    compare.addEventListener('toggle',()=>{
+      if(compare.open && compare.children.length===1){
+        compare.append(h.picture(one.before, 'Slide ' + one.number + ' as it was in your deck', 'original'));
+      }
+    });
+    return h.add(make('div', 'deck-desk-picture'), now, compare);
   }
 
   // The words of each part of a slide of your own deck: a box for each run of words the part

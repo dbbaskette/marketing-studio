@@ -68,6 +68,31 @@ class SlideStoryTests(StudioCase):
         self.assertEqual(self.workers.of('section'), [])
         self.assertIn('Approved context', self.questions[0]['question'])
 
+    def test_research_subset_preserves_the_full_deck(self):
+        root = self.start(research=True)
+        gate = self.view(root)['gate']
+        extra = {'outline': gate['outline'], 'research_ids': ['section-action']}
+        saved = self.engine.decide(root, slide_story.GATE, 'save', extra=extra, expected=gate['expected'])
+        self.assertEqual(saved['gate']['research_ids'], ['section-action'])
+        after = self.engine.decide(root, slide_story.GATE, 'approve', extra=extra, expected=saved['gate']['expected'])
+        self.assertIsNone(after['problem'], after['problem'])
+        self.assertEqual([q['id'] for q in self.questions], ['section-action'])
+        self.assertEqual(len(self.engine._load(root)['slide_story']['outline']['sections']), 2)
+        self.assertEqual(after['gate']['name'], 'gate:outline')
+
+    def test_skip_research_keeps_story_and_text_gate(self):
+        root = self.start(research=True)
+        gate = self.view(root)['gate']
+        for ids in [['missing'], ['section-action', 'section-action']]:
+            with self.assertRaises(WorkspaceError):
+                slide_story.decide(self.engine, root, gate['expected'], 'approve', gate['outline'], ids)
+        after = slide_story.decide(self.engine, root, gate['expected'], 'approve', gate['outline'], [])
+        self.assertIsNone(after['problem'], after['problem'])
+        self.assertEqual(after['gate']['name'], 'gate:outline')
+        self.assertEqual(self.phases, [])
+        self.assertNotIn('research', [step.name for step in stages.steps(self.engine._load(root))])
+        self.assertFalse(self.workers.of('section'))
+
     def test_timeout_keeps_fallback_and_resume_never_rescans(self):
         self.workers.queued['scan'] = [lambda tools, job: agents.Outcome(False, 'timeout', seconds=270)]
         root = self.start(research=True)

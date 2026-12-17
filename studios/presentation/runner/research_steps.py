@@ -324,7 +324,7 @@ class Researching:
                     'source_mode': research_sites.source_mode(looks)}
             from runner import slide_story
             if slide_story.applies(record):
-                task['approved_slide_story'] = record['slide_story']['outline']
+                task['approved_slide_story'] = slide_story.research_outline(record)
                 task['presentation_intake'] = form
                 task['source_policy'] = looks
                 from studio_core import scope_scan

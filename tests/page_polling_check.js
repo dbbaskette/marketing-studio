@@ -485,7 +485,9 @@ async function setupPage() {
   assert.equal(status.textContent, 'No saved work yet. Choose a studio to get started.');
   looked = 0;
   for (let read = 0; read < 3; read++) { home.snapshot.work_overview = JSON.parse(JSON.stringify(home.snapshot.work_overview)); vm.runInContext('renderWorkOverview()', home); }
-  assert.equal(looked, 0, 'nothing changed: nothing is drawn again');
+  home.snapshot.work_overview.blog.seconds=0.123;
+  vm.runInContext('renderWorkOverview()', home);
+  assert.equal(looked, 0, 'scan timing alone does not redraw the saved work');
   vm.runInContext('workOverviewStale=true; renderWorkOverview()', home);
   assert.ok(looked > 0, 'a change is drawn');
   assert.match(host.querySelector('.work-coverage').textContent, /Connection interrupted/);

@@ -5228,3 +5228,35 @@ body[data-product="Training Studio"] .training-intake .training-options > summar
 .course-page > h3 + .md { margin-top:.35rem; }
 .course-page .course-example .md > :first-child { margin-top:.4rem; }
 .course-page { scroll-margin-top:6rem; }
+
+/* A short editorial masthead keeps the first decision next to the artwork. */
+.field-start.studio-start {
+  grid-template-columns:minmax(0,1fr) minmax(12rem,.56fr);
+  gap:.75rem 1.65rem;
+  background:linear-gradient(105deg,var(--paper) 52%,var(--studio-wash));
+}
+.field-start.studio-start > svg { max-width:20rem; }
+.field-start .studio-start-hint { color:var(--quiet); max-width:46ch; }
+.field-start > .card-title, .folio-heading .doc-title,
+.launch-intro .large-title, .work-summary .card-title, .ig-intro > .large-title,
+.ig-proposal .card-title, .ig-copy-row:first-of-type > :last-child {
+  font-family:ui-serif,"Iowan Old Style",Georgia,serif;
+  letter-spacing:-.035em;
+  line-height:1.13;
+  text-wrap:balance;
+}
+.slide-original summary { background:var(--studio-wash); color:var(--studio-color); border-radius:.7rem; }
+.folio-heading { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
+.folio-heading > svg { width:26%; max-width:9rem; flex-shrink:0; }
+.folio-heading .doc-title { margin:.3rem 0 0; font-size:clamp(1.5rem,3vw,2.25rem); }
+.folio-label { margin:0; font-size:.82rem; font-weight:700; color:var(--studio-color); letter-spacing:.06em; text-transform:uppercase; }
+.writing-layout .studio-proof, .illustrated-intake:not(.training-intake) .studio-proof {
+  border:1px solid var(--hair); background:var(--paper); padding:1.55rem;
+}
+:is(.writing-layout,.illustrated-intake:not(.training-intake)) .studio-proof svg { order:1; margin:1.5rem auto 0; }
+@media (max-width:52rem) {
+  .ig-blank > .large-title { font-size:clamp(1.5rem,5vw,2.1rem); }
+  .field-start.studio-start { grid-template-columns:minmax(0,1fr); background:var(--paper); }
+  .field-start.studio-start > svg { grid-area:1/1; justify-self:end; width:26%; max-width:8rem; }
+  .field-start.studio-start > .card-title { grid-area:1/1; max-width:72%; }
+}

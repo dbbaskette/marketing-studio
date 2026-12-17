@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 import json
 import hashlib
+import math
 import os
 from pathlib import Path
 import re
@@ -13,12 +14,22 @@ LIMIT = 12_000
 IDENT = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,127}')
 
 
-def save(root, title, state='needs-you', action='Open saved work'):
+def _amount(value):
+    return type(value) in (int, float) and 0 <= value < 10**12 and math.isfinite(value)
+
+
+def usage_fields(values):
+    # Only aggregate numbers may cross from a native record to Home.
+    return {key: values[key] for key in ('assistant_seconds', 'reported_dollars') if _amount(values.get(key))}
+
+
+def save(root, title, state='needs-you', action='Open saved work', **usage):
     root = Path(root)
     if state not in STATES: return
     if root.is_symlink() or not root.is_dir() or not IDENT.fullmatch(root.name): return
     value = {'schema': 1, 'id': root.name, 'title': str(title or 'Untitled')[:200],
         'state': state, 'action': str(action)[:120], 'observed_at': datetime.now(timezone.utc).isoformat()}
+    value.update(usage_fields(usage))
     local = root / 'work'
     if local.is_symlink() or local.exists() and not local.is_dir(): return
     local.mkdir(exist_ok=True)
@@ -112,7 +123,7 @@ def read(folder):
         if row.get('state') not in ('needs-you', 'in-progress', 'recent'): return None
         if any(not isinstance(row.get(key),str) or len(row[key])>bound for key,bound in [('title',200),('action',120),('observed_at',100)]): return None
         # A summary saved before spending limits were removed may carry `warning`; it is ignored.
-        return {key: row[key] for key in ('id','title','state','action','observed_at')}
+        return {key: row[key] for key in ('id','title','state','action','observed_at')} | usage_fields(row)
     except (ValueError, OSError, RecursionError): return None
 
 
@@ -142,7 +153,31 @@ def describe(product, root, record):
     if product == 'infographic':
         title = (record.get('brief') or {}).get('title') or title
         state, action = ('recent', 'Open delivery') if record.get('approval') else ('needs-you', 'Review the saved infographic')
-    return {'title': str(title)[:200], 'state': state, 'action': action}
+        if not record.get('approval'):
+            if record.get('stale'):
+                action = 'Review changed material'
+            elif not record.get('sources'):
+                action = 'Review sources'
+            elif not record.get('stories'):
+                action = 'Find the story'
+            elif not record.get('selected_story'):
+                action = 'Choose a story'
+            elif not record.get('scene'):
+                action = 'Review copy before design'
+            elif any(row.get('state') in ('queued', 'running', 'unknown') for row in record.get('attempts', [])):
+                state, action = 'in-progress', 'Check image request'
+    result = {'title': str(title)[:200], 'state': state, 'action': action}
+    if product in ('presentation', 'training'):
+        # Accumulated worker seconds can exceed elapsed time for parallel jobs.
+        key = 'tries' if product == 'presentation' else 'attempts'
+        attempts = [item for step in (record.get('steps') or {}).values() if isinstance(step, dict)
+                    for item in step.get(key, []) if isinstance(item, dict)
+                    and (item.get('assistant') or item.get('dollars') is not None or item.get('tokens') is not None)]
+        for source, target in [('seconds', 'assistant_seconds'), ('dollars', 'reported_dollars')]:
+            values = [item[source] for item in attempts if _amount(item.get(source))]
+            if values:
+                result[target] = round(sum(values), 4)
+    return result
 
 
 def native(product, root, record):

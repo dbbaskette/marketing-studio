@@ -1,6 +1,7 @@
 """Optional research uses real pinned collection acceptance and synthetic isolated authors."""
 import os
 import sys
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -14,6 +15,31 @@ RUNTIME = os.environ.get('STUDIO_TEST_RESEARCH_RUNTIME')
 # A new request on Harness Research 1.6.0 checks its one source's unit, then the final unit
 # (#378); on an older one, one review.
 CHECKS = ['review'] * (2 if RUNTIME and research_units.capability(RUNTIME) else 1)
+
+
+class ReferenceTests(unittest.TestCase):
+    def test_concurrent_bounded_stable_capture(self):
+        both = threading.Barrier(2, timeout=5)
+        calls = []
+        allowed = object()
+
+        def fetch(url, scope):
+            self.assertIs(scope, allowed)
+            calls.append(url)
+            if url in ('first', 'second'):
+                both.wait()
+            if url == 'failed':
+                raise ValueError('unavailable')
+            return {'mime': 'text/plain', 'url': url, 'raw': b'One' if url != 'second' else b'Two'}
+
+        urls = ['first', 'second', 'first', 'mirror', 'failed']
+        pages = research_jobs.public_pages(urls, allowed, fetch, lambda: False, 2)
+        self.assertEqual(calls.count('first'), 1)
+        self.assertEqual([item.get('origin') for item in pages], ['first', 'second', None])
+        self.assertEqual(pages[2]['gap'], 'unavailable')
+        with self.assertRaises(InterruptedError):
+            research_jobs.public_pages(urls, allowed, fetch, lambda: True, 2)
+        self.assertEqual(len(calls), 4)
 
 
 @unittest.skipUnless(RUNTIME, 'Select the pinned disposable Harness Research runtime.')
