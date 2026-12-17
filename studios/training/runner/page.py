@@ -278,7 +278,7 @@ READS = ('/api/research-note', '/api/updates', '/api/slide-text-draft', '/api/ou
          '/api/download', '/api/slide', '/api/status', '/api/published', '/api/delete', '/api/deck-draft-ticket',
          DRAFTS, CARD, VERSIONS, f'{DRAFTS}/update-preview', f'{DRAFTS}/slide-versions', f'{DRAFTS}/source-price',
          f'{DRAFTS}/proofread', f'{DRAFTS}/migration-preview', f'{DRAFTS}/doc-preview')
-WRITES = ('/api/production', '/api/research-decision', '/api/research-note', '/api/slide-text-draft', '/api/outline-flow', '/api/intake-draft', '/api/training-plan', '/api/research-sources', SETTINGS, SETTINGS_SOURCES, COPY, MODELS, '/api/setup/check', '/api/setup', '/api/trainings', '/api/run', '/api/answer',
+WRITES = ('/api/lesson-edit', '/api/production', '/api/research-decision', '/api/research-note', '/api/slide-text-draft', '/api/outline-flow', '/api/intake-draft', '/api/training-plan', '/api/research-sources', SETTINGS, SETTINGS_SOURCES, COPY, MODELS, '/api/setup/check', '/api/setup', '/api/trainings', '/api/run', '/api/answer',
           '/api/documents', '/api/copies', '/api/share', '/api/outline', '/api/drive',
           '/api/publish', '/api/adopt', '/api/fetch', '/api/delete', '/api/companions',
           '/api/asset', '/api/upgrade', '/api/restart', '/api/versions',
@@ -697,7 +697,7 @@ class RunnerPage(desk.Page):
         desk, by whoever holds the key. Anyone else's request there is held to the desk's
         limit, so it is refused unread."""
         address = target.partition('?')[0]
-        if address in ('/api/intake-draft','/api/training-plan','/api/slide-text-draft','/api/outline'):
+        if address in ('/api/lesson-edit','/api/intake-draft','/api/training-plan','/api/slide-text-draft','/api/outline'):
             try:
                 self.check_token(headers)
             except desk.Refusal:
@@ -1522,6 +1522,10 @@ class RunnerPage(desk.Page):
             from runner import outline_first
             return desk.as_json(HTTPStatus.OK, outline_first.adoption(self.engine,
                 desk.text(sent, 'path'), desk.text(sent, 'expected')))
+        if path == '/api/lesson-edit':
+            from runner import course
+            return desk.as_json(HTTPStatus.OK, course.save(self.engine, desk.text(sent, 'path'),
+                desk.text(sent, 'stream'), desk.text(sent, 'expected'), sent.get('words')))
         if path == '/api/production':
             from runner import material_flow
             return desk.as_json(HTTPStatus.OK, material_flow.request(

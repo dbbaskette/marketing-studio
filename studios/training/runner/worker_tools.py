@@ -1306,6 +1306,13 @@ class WorkerTools:
                       or sent == item['url']), None)
         if known:
             return True, self._shown(known, 'Already saved')
+        limit = self.job['artifacts'].get('scan', {}).get('discovery_limit')
+        if limit:
+            state = self._state()
+            attempts = state.get('scouted', 0)
+            if attempts >= limit:
+                raise Refusal('Finish the outline with the pages already considered.')
+            home.write_json(self.folder / 'state.json', {**state, 'scouted': attempts + 1})
         if len(index) >= MAX_SOURCES:
             raise Refusal(f'This job has saved {MAX_SOURCES} sources, which is the most it '
                           'may. Work from those.')

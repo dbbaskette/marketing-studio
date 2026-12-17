@@ -16,7 +16,7 @@ For a first install, download the suite or Training Studio, unzip it, and run `b
 
 ## Your first training
 
-Choose **New training** and describe a decision the learner will face. Here’s a starting point you can adapt.
+Type a topic like **Postgres basics** and choose **New training**. The title follows your topic. Adjust the default audience (beginners), duration (30 minutes) or level (101) if needed. You can also describe a specific task.
 
 > Teach new support engineers when to escalate a ticket. They know the ticketing system. Use the escalation policy and handoff template for a 25-minute workshop. Show one worked ticket, then give them a different ticket to try.
 
@@ -30,7 +30,9 @@ Check the outline against the goal. Does it teach the engineer how to decide, or
 
 ### 2. Read early and check the evidence
 
-Open **Lesson evidence** to see findings as they arrive. **Lesson preview** lets you read saved lessons while work continues. Expand **Lesson sources** to inspect the supporting material. If the independent check flags a passage, decide whether to include it, add a warning or exclude it. Save your choices, then continue.
+**Auto** chooses Essential for an introduction, Standard for procedures and requirements, and Deep for comparisons or multiple levels. You can override depth for a single level. With web access enabled, the outline can draw on up to two public pages.
+
+For Essential and Standard, each lesson appears with a worked example and a practice question. Choose **Edit lesson** while other lessons are being written. The independent reviewer checks the original text. Review your edits in the finished guide. Deep keeps separate research and writing stages. Expand **Lesson sources** to inspect the supporting material. If the independent check flags a passage, decide whether to include it, add a warning or exclude it. Save your choices, then continue.
 
 ### 3. Test the guide as a learner
 

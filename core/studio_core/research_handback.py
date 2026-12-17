@@ -64,6 +64,9 @@ def check_json(text, spec):
     composed = mode in ('compose', 'compose-section', 'compose-final')
     try:
         value = json.loads(text)
+        if spec.get('lesson_mode') and isinstance(value, dict):
+            from studio_core import research_lessons
+            lesson = research_lessons.handback(value, spec['lesson_mode'])
         if not isinstance(value, dict):
             problems.append('Return a schema-2 JSON object.')
         elif unit_review(spec.get('review_template')):
@@ -148,6 +151,8 @@ def check_json(text, spec):
         problems.append('Return valid JSON, without Markdown fences.')
     except ValueError as error:
         problems = [str(error)] if not problems else problems
+    if not problems and spec.get('lesson_mode'):
+        kept = json.dumps({**json.loads(kept), 'lesson': lesson})
     return problems, [{'check': 'research.json', 'status': 'failed' if problems else 'passed',
                        'problems': problems}], warnings, kept
 

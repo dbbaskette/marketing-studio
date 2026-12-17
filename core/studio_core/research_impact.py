@@ -38,6 +38,9 @@ def global_identity(record, older=False):
     schema: an update of Harness Research leaves it the same. With `older`, the identity an
     older Marketing Studio kept, which named the helper's version and digest."""
     values = {key: record.get(key) for key in GLOBAL}
+    course = (record.get('outline_first') or {}).get('course')
+    if course:
+        values['course'] = course
     values['research_contract'] = (earlier(record)['research_contract'] if older
                                    else rc.stable(values['research_contract']))
     return sections.fingerprint(values)
@@ -142,6 +145,13 @@ def reuse(workflow, root, case, task, areas, intent, context, require, earlier_c
         raw = packet_path.read_bytes()
         if hashlib.sha256(raw).hexdigest() != attempt['packet']['sha256']: raise ValueError('An earlier accepted research packet changed; preserve it for inspection.')
         packet = json.loads(raw)
+        if task.get('lesson_mode'):
+            from studio_core import research_lessons
+            try:
+                lesson = research_lessons.load(previous, packet)
+            except (OSError, ValueError):
+                continue  # No intact lesson to reuse. Collect only this area again.
+            research_lessons.store(case, packet, lesson)
         registration = workflow.command(case, 'collection', 'register', {'workstream': ident,
             'investigator': packet['investigator'], 'invocation': 'retained-evidence-' + secrets.token_hex(16)})
         terminal = {'workstream': ident, 'investigator': packet['investigator'], 'attempt': registration['registration']['number']}

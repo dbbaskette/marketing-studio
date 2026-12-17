@@ -4,7 +4,7 @@ This page explains what Training Studio does behind the conversation. [The runne
 
 ## The desk
 
-New trainings run without review stops. The desk shows materials as they arrive; you can edit them or request changes while work continues. When an input changes, dependent materials may be held until you explicitly update them or keep them as they are. Mark ready is your approval, and the index is written once the requested materials are ready. See [the desk](the-desk.md). Trainings started before the desk are no longer carried on by their saved review flow: each opens on its saved record, to open it on the desk or, where nothing was made yet or its records cannot be read, to read it and start new work from it.
+New guides ask for outline approval before research and guide approval before optional materials. The desk shows materials as they arrive; you can edit them or request changes while work continues. When an input changes, dependent materials may be held until you explicitly update them or keep them as they are. Mark ready is your approval, and the index is written once the requested materials are ready. See [the desk](the-desk.md). Trainings started before the desk are no longer carried on by their saved review flow: each opens on its saved record, to open it on the desk or, where nothing was made yet or its records cannot be read, to read it and start new work from it.
 
 ## The stages
 

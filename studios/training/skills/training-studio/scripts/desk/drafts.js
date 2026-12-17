@@ -109,7 +109,9 @@ function deskParts(found, held, shownId) {
   const groups = (named.length ? named : ['']).map(level => ({
     title: level ? 'Level ' + level : 'Materials',
     parts: levelParts(found, level).options.map(option => ({ id: JSON.stringify([level, option.id]),
-      name: option.name, state: option.state })) }));
+      name: option.name, state: view.run?.course?.depth && option.items[0]?.kind === 'document'
+        && option.state === 'Queued' && lessonRows(view.run).some(row => row.evidence?.lesson)
+        ? 'Drafting' : option.state })) }));
   const counted = found.sources?.account?.sources;
   const sources = counted ? (Number(counted.yours) || 0) + (Number(counted.public) || 0) : 0;
   groups.push({ title: 'Behind it', parts: [{ id: 'sources', name: 'Research & sources',
@@ -821,7 +823,7 @@ function sourcesStep(draft, brand, looks) {
       resume: draft.sourceDraft, entry: draft.sourceEntry, keepChoice: true,
       compactSources: true,
       policyHint: state => state.external
-        ? 'Search starts after you approve the outline. You can also add your own material.'
+        ? 'With your permission the outline can use up to two public pages. Lesson research starts after approval.'
         : 'Add your material below or allow web search. You approve the outline before research.',
       // Add from library: documents kept on this computer, pinned when the training starts.
       library: (editor) => pickStartLibrary(draft, editor),
@@ -1098,9 +1100,9 @@ function outlineOnly(draft) {
   box.addEventListener('toggle', () => {
     if (box.open && !text.value) text.value = draft.worksheet || [
       '# ' + draft.title, 'Audience: ' + draft.audience, 'Learning goal: ' + draft.topic,
-      'Time: ' + (draft.time || 'To decide'), '', '## 1. The decision learners face',
+      'Time: ' + (draft.time || 'To decide'), '', '## 1. What learners need first',
       'What should they be able to do? What can we leave out?', '',
-      '## 2. Work through an example', 'Show one choice and explain why it works.', '',
+      '## 2. Work through an example', 'Demonstrate one idea and explain what happens.', '',
       '## 3. Try a different case', 'Change one condition. What would count as success?'
     ].join('\n');
   });
@@ -1131,7 +1133,22 @@ function deskStart() {
   const scope = make('p','training-scope');
   const summary = add(make('div','intake-outcome training-next'),
     make('strong','','First, an editable outline'),
-    make('p','','One quick scan. You approve the outline before research or writing begins.'), scope);
+    make('p','','Approve the lessons before writing starts. Read each draft as it arrives.'), scope);
+  const depth = field('new-depth', 'Research depth', draft, 'depth', {options:[
+    ['auto','Auto · match the topic'], ['essential','Essential · one source per lesson'],
+    ['standard','Standard · up to two sources per lesson'], ['deep','Deep · full research and teaching plan']
+  ], hint:'Auto keeps introductory lessons short. Multiple levels use Deep.'});
+  depth.hidden = Boolean(draft.practiceOnly);
+  const topicBox = topic.querySelector('textarea');
+  let suggested = draft.topic.slice(0,120);
+  topicBox.addEventListener('input', () => {
+    if (!draft.title || draft.title === suggested) {
+      draft.title = draft.topic.trim().slice(0,120);
+      title.querySelector('input').value = draft.title;
+      if (draft.title) refuse('new-title','');
+    }
+    suggested = draft.topic.trim().slice(0,120);
+  });
   // A deck chosen or put away shows or hides its brand, a step on; a document or a source
   // changed says again where research looks.
   draft.retell = () => {
@@ -1149,12 +1166,12 @@ function deskStart() {
         focusKey('start-kind ' + index);
       }
     }, 'start-kind', draft.practiceOnly ? 'Uses your documents to prepare scenarios and a reference brief. Web search starts off.' : '');
-  const steps = [createStep(1,'Goal and audience',title,topic,audience,kinds,timeField(draft),purpose),
-    createStep(2,'Sources and questions',...sources,outlineOnly(draft)),
+  const steps = [createStep(1,'Goal and audience',topic,title,audience,timeField(draft),kinds,purpose),
+    createStep(2,'Sources and questions',...sources,depth,outlineOnly(draft)),
     createStep(3,'Review your plan',summary,...shapeStep(draft),trainingOptions('Advanced settings','training-advanced',...advanced))];
   const validate = (index,final = false) => {
     if(index === 0){
-      const missing = [['new-title',draft.title,'Give it a title first.'],['new-topic',startOutline(draft) ? draft.topic || 'outline' : draft.topic,'Say what it should teach, or upload your outline, first.'],['new-audience',draft.audience,'Say who it is for first.']]
+      const missing = [['new-topic',startOutline(draft) ? draft.topic || 'outline' : draft.topic,'Say what it should teach, or upload your outline, first.'],['new-title',draft.title,'Give it a title first.'],['new-audience',draft.audience,'Say who it is for first.']]
         .filter(([id,value,message]) => {refuse(id,value.trim() ? '' : message);return !value.trim();});
       if(missing.length){focusKey(missing[0][0]);return false;}
       return true;
@@ -1207,7 +1224,7 @@ function deskBody(draft) {
       .map(({ id, revision }) => ({ id, revision })) } : {}),
     research_questions: (draft.researchQuestions || '').split('\n'),
     ...(draft.flagsReview ? { flags_review: true } : {}),
-    ...(draft.materials.includes('document') ? {guide_first: true} : {}),
+    ...(draft.materials.includes('document') ? {guide_first: true, research_depth:draft.depth || 'auto'} : {}),
     deck_target: deck,
     brand: deck ? { brand: draft.brand, variant: draft.variant || null } : null,
     ...(deck ? { delivery: DELIVERIES[draft.delivery || 0][0],
@@ -3140,14 +3157,17 @@ function readingPart(held, found, section) {
       : list(section.covers).flatMap(key => held.view.point_goals?.[key] || [key]);
     const outcomes = [...new Set(ids)].map(key => held.view.outcomes[key]).filter(Boolean);
     if (outcomes.length) {
-      const goals = add(make('details', 'card-part'), make('summary', '', 'What learners should be able to do'));
+      const course = guide && view.run.course?.depth;
+      const goals = add(make('details', course ? 'outline-notes instructor-notes' : 'card-part'),
+        make('summary', '', course ? 'Instructor notes' : 'What learners should be able to do'));
       goals.dataset.key = 'lesson-goals-' + section.id;
       for (const goal of outcomes) {
         add(goals, make('h3','sheet-part',goal.outcome),
           goal.task ? make('p','',goal.task) : null,
           goal.success ? make('p','quiet','Look for — ' + goal.success) : null);
       }
-      if (guide) node.append(goals);
+      if (course) node.insertBefore(goals, heading.nextSibling);
+      else if (guide) node.append(goals);
       else node.insertBefore(goals,node.querySelector('h2').nextSibling);
     }
   } else if (list(section.covers).length) {
@@ -3590,6 +3610,17 @@ function progressPart(found, held, lead) {
   if (!progress.running && !controls.childNodes.length) return null;
   if (run.guide_first && run.research_progress?.phase === 'complete' && !progress.running)
     return controls.childNodes.length ? controls : null;
+  if (researching(run) && ['standard','essential'].includes(run.course?.depth) && !run.problem
+      && ['investigate','synthesize','review'].includes(run.research_progress.phase)) {
+    const rows = lessonRows(run);
+    const n = rows.filter(row => row.evidence?.lesson).length;
+    const label = {investigate:'Writing lessons', synthesize:'Assembling lessons',review:'Checking sources'}[run.research_progress.phase];
+    const summary = make('strong','',label + ' · ' + n + ' of ' + rows.length + ' drafted');
+    summary.setAttribute('role','status');
+    const info = add(make('details','outline-notes'),make('summary','','Research activity'),researchActivity(run));
+    info.dataset.key = 'course-progress';
+    return add(make('div','course-progress'),add(make('div','course-tools'),summary,controls),info);
+  }
   if (researching(run)) return researchActivity(run, controls);
   // The line is blank while something on the desk needs the person.
   const line = progress.line ? make('p', '', progress.line) : null;
@@ -3994,7 +4025,27 @@ function outlinePlanReview(plan, held) {
     const heading = box.querySelector('h2');
     const headingRow = add(make('div','lesson-heading'), heading, Drafting.sample('training'));
     box.prepend(headingRow);
-    box.append(make('p', 'lesson-purpose', value.overview), goal);
+    box.append(make('p', 'lesson-purpose', value.overview));
+    if (plan.course?.depth) {
+      const {depth,requested,reason} = plan.course;
+      const label = depth[0].toUpperCase() + depth.slice(1) + ' research';
+      const route = add(make('div','course-route'),
+        make('strong','', (requested === 'auto' ? 'Auto · ' : '') + label), make('span','',reason));
+      box.append(route);
+      const pages = list(plan.scan.suggestions);
+      if (pages.length && !plan.inputs_changed) {
+        const details = add(make('details','outline-notes'),make('summary','','Pages considered for the outline · ' + pages.length));
+        for (const page of pages) {
+          const link = make('a','',page.title);
+          if (/^https?:\/\//i.test(page.url)) {
+            link.href = page.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+            details.append(add(make('p',''),link));
+          }
+        }
+        box.append(details);
+      }
+    }
+    box.append(goal);
   }
   const consequence = make('p','quiet','Approval starts research from '+(scope || 'your selected sources')+'.');
   if (!plan.guide_first) box.append(consequence);
@@ -4013,8 +4064,9 @@ function outlinePlanReview(plan, held) {
   const overview=add(make('details','outline-notes'),make('summary','','Research approach, scan and limits'),
     make('p','quiet',(plan.inputs_changed||plan.scan.fallback?'':status+' ')+'The scan supplies no teaching evidence.'),
     make('p','quiet','Up to '+Math.min(plan.workers,value.sections.length)+' areas run in parallel; combining and independent checking follow.'),
+    ['essential','standard'].includes(plan.course?.depth) ? make('p','quiet','Each lesson combines research, an example and practice. An independent reviewer checks the sources before guide approval.') :
     plan.research_policy?make('p','quiet','Focused first draft: up to '+plan.research_policy.facts_per_area+' essential facts and '+plan.research_policy.sources_per_area+' sources per area, including useful tutorials or labs. Optional depth stays in gaps. Read and download saved sections while checking continues.'):null,
-    make('p','quiet','Scan limit: '+Math.ceil(plan.limits.seconds/60)+' minutes. External searches: '+plan.limits.searches+'.'),
+    make('p','quiet','Outline limit: '+plan.limits.seconds+' seconds. Public pages saved: '+(plan.scan.captured || 0)+'.'),
     make('p','',value.overview),bullets(value.key_terms,'outline-points'),
     ...list(value.coverage).map(one=>make('p','',one.source+': '+one.covers)),bullets(value.gaps,'outline-points'));
   overview.dataset.key='outline-approach';
@@ -4153,8 +4205,11 @@ function outlinePlanReview(plan, held) {
       if(decision==='save')toast('Outline saved. No assistant work started.');
     }catch(error){problem.textContent=error.message;}
     finally{view.busy=false;controls.forEach(node=>node.disabled=false);}
-    // Saving draws the outline afresh; approving carries on in place, not from the top.
-    if(view.turn===turn&&!problem.textContent)await drawDesk(decision!=='approve');
+    if(view.turn===turn&&!problem.textContent) {
+      await drawDesk(decision!=='approve');
+      // One deliberate transition. Polls never scroll the page.
+      if (view.turn === turn && decision === 'approve' && plan.course?.depth) window.scrollTo(0,0);
+    }
   }
   add(actionBar,approve,save,problem);
   return box;
@@ -4465,6 +4520,9 @@ function lessonRows(run) {
     // Show the approved task alongside accepted evidence immediately, even when
     // another investigation stalls. Never claim that a writer has finished it.
     const evidence = area.evidence;
+    if (evidence.lesson) return {id:area.id,lesson,evidence,status:'kept',
+      preview:{sections:[{title:lesson.title,text:evidence.lesson.explanation}],
+        digest:run.lesson_previews?.[area.id]?.expected || evidence.basis}};
     const sections = [{title:lesson.title, text:lesson.objectives.join('\n')},
       {title:'What the sources say',text:evidence.facts.map(fact => fact.statement).join('\n\n')}];
     if (lesson.exercise) sections.push({title:'Try it', text:lesson.exercise});
@@ -4472,6 +4530,95 @@ function lessonRows(run) {
       preview:{sections,sources:evidence.sources,truncated:evidence.truncated,
         digest:JSON.stringify([evidence.basis,evidence.generation,evidence.attempt])}};
   });
+}
+
+// A live lesson always uses the accepted packet for its own outline ID. An edit
+// stays local until Save and never changes the source check under way.
+function courseReader(rows, selected, picker, sources, held) {
+  const {id, lesson, evidence} = selected;
+  const snapshot = view.run.lesson_previews?.[id];
+  const words = snapshot?.words || evidence.lesson;
+  const edits = held.courseEdits ||= {};
+  const editing = edits[id];
+  const path = view.path;
+  const chapter = rows.indexOf(selected) + 1;
+  const title = make('h2','course-title',lesson.title);
+  const eyebrow = make('p','course-kicker','Lesson ' + chapter + ' of ' + rows.length
+    + (lesson.minutes ? '   ·   ' + lesson.minutes + ' min' : ''));
+  const top = add(make('header','course-mast'),add(make('div',''),eyebrow,title),Drafting.sample('training'));
+  const paper = add(make('article','paper course-page'),top,picker);
+  const repaint = () => { held.drawn = ''; paintDesk(false); };
+  const status = make('p','quiet', snapshot?.saved ? 'Your wording is saved. The source check covers the original text.'
+    : 'Draft · Source check pending');
+  const tools = add(make('div','course-tools'),status);
+  paper.append(tools);
+  if (editing) {
+    status.textContent = 'Your edits go into the guide after checking. The reviewer checks the original draft.';
+    const problem = make('p','problem',editing.error || '');
+    problem.setAttribute('role','alert');
+    for (const [key,label] of Object.entries({explanation:'Explanation',example:'Worked example',exercise:'Try it',answer:'Answer'})) {
+      const control = field('lesson-' + key,label,editing.words,key,{long:true,rows:key === 'explanation' ? 6 : 3});
+      control.querySelector('textarea').maxLength = 4000;
+      paper.append(control);
+    }
+    const save = capsule('Save lesson','filled', async () => {
+      if (editing.saving) return;
+      editing.saving = save.disabled = true;
+      try {
+        const result = await send('lesson-edit',{path,stream:id,expected:editing.expected,words:editing.words});
+        if (view.path !== path) return;
+        if (view.run.lesson_previews?.[id]) view.run.lesson_previews[id] = result;
+        delete edits[id];
+        held.justSavedLesson = id;
+      } catch (error) { editing.error = error.message; }
+      finally { editing.saving = false; if (view.path === path) repaint(); }
+    },'lesson-save');
+    save.disabled = editing.saving || snapshot?.expected !== editing.expected;
+    if (snapshot?.expected !== editing.expected) problem.textContent = 'Checking finished or the lesson changed. Copy your wording into the latest guide.';
+    paper.append(problem,add(make('div','bar'),save,capsule('Discard edits','quiet',() => {
+      delete edits[id]; repaint();
+    },'lesson-discard')));
+  } else {
+    if (snapshot && deskOurs() && !view.run.problem) tools.append(capsule('Edit lesson','quiet',() => {
+      edits[id] = {expected:snapshot.expected,words:{...words}}; repaint(); focusKey('lesson-explanation');
+    },'lesson-edit'));
+    const render = text => window.StudioMarkdown.render(text);
+    const example = add(make('section','course-example'), make('h3','','Worked example'),render(words.example));
+    const answer = add(make('details','lesson-answer'),make('summary','','Show answer'),render(words.answer));
+    answer.dataset.key = 'answer-' + id;
+    paper.append(render(words.explanation), example, make('h3','','Try it'),render(words.exercise),answer);
+  }
+  if (held.justSavedLesson === id) {
+    delete held.justSavedLesson;
+    requestAnimationFrame(() => {
+      if (paper.isConnected) {
+        title.tabIndex = -1;
+        title.focus({preventScroll:true});
+        paper.scrollIntoView({block:'start'});
+      }
+    });
+  }
+  paper.append(sources);
+  return paper;
+}
+
+function lessonChanges(held, run) {
+  const saved = Object.entries(run.lesson_edits || {});
+  const local = Object.entries(held.courseEdits || {});
+  if (!saved.length && !local.length) return null;
+  const notes = add(make('details','outline-notes'),make('summary','',local.length
+    ? 'Unsaved lesson edits · copy before leaving' : 'Your lesson edits'),
+    make('p','quiet','Compare with the guide. Source checks cover original drafts. Changed or excluded passages keep their review decisions.'));
+  notes.dataset.key = 'author-edits';
+  for (const [items, label] of [[local,'Unsaved'],[saved,'Saved']]) {
+    for (const [id,item] of items) {
+      const lesson = items === local ? run.lessons?.[id] : Object.values(run.lessons || {}).find(l => l.id === id);
+      const text = ['explanation','example','exercise','answer'].map(key => item.words[key]).join('\n\n');
+      notes.append(add(make('div','course-tools'), make('strong','',label + ' · ' + (lesson?.title || 'Earlier lesson')),
+        copyButton('Copy edits', 'Copied.', text)), make('p','desk-plain',text));
+    }
+  }
+  return notes;
 }
 
 function lessonPreview(rows, held) {
@@ -4516,6 +4663,7 @@ function lessonPreview(rows, held) {
   for (const source of catalog.length ? catalog : list(preview.sources))
     sources.append(make('p','quiet',[source.title,source.origin,source.permission].filter(Boolean).join(' · ')));
   sources.dataset.key = 'preview-sources-' + selected.id;
+  if (evidence?.lesson) return courseReader(rows,selected,picker,sources,held);
   return add(make('section','paper stack'), make('h2','doc-title',selected.early ? 'Lesson evidence' : 'Lesson preview'),
     make('p','quiet',rows.filter(row => row.preview && !row.early).length + ' of ' + rows.length
       + ' lessons drafted. ' + (selected.early ? 'Early findings for your learning goal. ' : '')
@@ -4649,6 +4797,25 @@ function paintDesk(fresh, fromPoll = false) {
   const partsList = () => {
     if (preparingPlan || waitingPlan) return null;
     const parts = deskParts(found, held, selectedTab);
+    if (parts && preview && lessons.some(row => row.evidence?.lesson)) {
+      const nav = add(make('nav','guide-map course-map'),make('h2','guide-map-title','Lesson map'));
+      const readable = lessons.filter(row => row.preview);
+      const current = readable.find(row => row.id === held.previewID) || readable[0];
+      lessons.forEach((row,index) => {
+        const key = 'course-jump-' + row.id;
+        const jump = button('', 'guide-jump', () => {
+          held.previewID = row.id; held.drawn = ''; paintDesk(false); focusKey(key);
+        },key);
+        jump.disabled = !row.preview;
+        jump.setAttribute('aria-current',String(current === row));
+        const stage = row.evidence?.lesson ? 'Draft' : row.preview ? 'Evidence' :
+          ({working:'Writing',waiting:'Queued',failed:'Needs attention'}[row.status] || 'Pending');
+        add(jump,make('span','guide-number',String(index + 1)),
+          add(make('span',''),make('span','',row.lesson?.title),make('small','',stage)));
+        nav.append(jump);
+      });
+      parts.prepend(nav);
+    }
     if (parts && guideReader && !editable) {
       const map = GuideReview.map(materialHeld, selectedCard.name);
       if (map) parts.prepend(map);
@@ -4672,6 +4839,15 @@ function paintDesk(fresh, fromPoll = false) {
   const editable = Boolean(materialView && deskEditing(materialHeld, selectedCard));
   const guideReader = run.guide_first && selectedCard?.kind === 'document' && materialView && !held.sources
     && materialHeld.loadedSeen === selectedCard.seen && !finishingMaterial();
+  if (guideReader && held.previewID && run.course?.depth && !editable) {
+    const title = run.lessons?.[held.previewID]?.title;
+    const section = list(materialView.sections).find(item => item.heading === title);
+    if (section) {
+      materialHeld.section = section.id;
+      readingPosition(selectedCard.name, section.id);
+    }
+    held.previewID = null;
+  }
   const editingReader = editable && Boolean(unsaved
     || (held.reader?.node && active && held.reader.node.contains(active)));
   const keepReader = fromPoll && !fresh && !held.sources
@@ -4687,6 +4863,10 @@ function paintDesk(fresh, fromPoll = false) {
     if (keepReader) layout = held.reader.node;
     else {
       const column = add(make('div', 'desk-column'), ...(preview ? [lessonPreview(lessons, held)] : shown.filter(one => one.name === selected).map(deskCard)));
+      if (guideReader) {
+        const changes = lessonChanges(held, run);
+        if (changes) column.prepend(changes);
+      }
       if (selectedCard && groups[selectedCard.kind]) {
         const items = groups[selectedCard.kind], select = make('select', 'input');
         const label = DESK_WORDS.kinds[selectedCard.kind] + ' to review';
@@ -4798,7 +4978,7 @@ function paintDesk(fresh, fromPoll = false) {
     : builders.find(([one]) => one === name)[1]()), fill];
   // A direct question, decision or failure still precedes the work. Routine status follows
   // the selected draft in DOM order and sits beside it when the work area is wide enough.
-  const workFirst = !run.production?.expected && (selectedCard?.seen || preview) && !preparingPlan && !waitingPlan && !run.question
+  const workFirst = !(preview && run.course?.depth) && !run.production?.expected && (selectedCard?.seen || preview) && !preparingPlan && !waitingPlan && !run.question
     && !run.problem && !held.unsent && !run.notice && !adding(run) && !run.outline?.waiting;
   const rail = part('desk-rail', (box) => deskProgress(box, progress, ticking));
   placeParts({ title: found.title || 'Untitled', back: true, compact: narrow(),

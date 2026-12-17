@@ -40,6 +40,8 @@ class OutlineIntegrationTests(StudioCase):
 
     def scanner(self, tools, job):
         self.scans.append(job)
+        if tools.job['artifacts']['scan'].get('discovery_limit'):
+            self.assertTrue(tools.save_source(URL)[0])
         value = outline.seed('Synthetic restart')
         value['sections'].append({'id':'section-limits','title':'Limits',
             'objectives':['Recognize limitations.'],'questions':['What limits apply?']})
@@ -67,6 +69,14 @@ class OutlineIntegrationTests(StudioCase):
                 value['sources'][0]['original_file'] = source['original']
                 self.assertEqual(job.profile,'write','supplied-only research has no web tools')
             value = {key:value[key] for key in ('schema','sources','facts')};value['gaps']=[]
+            if 'lesson_plan' in payload:
+                value['lesson'] = dict(explanation='More than one instance keeps capacity.',
+                    example='Two instances serve. One stops. One remains.', exercise='Stop one of three. How many remain?',
+                    answer='Two remain because only one stopped.')
+        elif 'section' in payload or 'completed_sections' in payload:
+            from synthesis_fixture import section_value
+            self.phases.append('section' if 'section' in payload else 'brief')
+            value = section_value(payload)
         elif 'evidence' in payload and 'review_template' not in payload:
             self.phases.append('synthesize')
             evidence = payload['evidence'];fact = evidence['facts'][0]['id']
@@ -83,6 +93,10 @@ class OutlineIntegrationTests(StudioCase):
             self.phases.append('review')
             for source in tools._index():self.assertTrue(tools.read_source(source['id'],original=bool(source.get('original')))[0])
             value=review(payload['review_template'])
+            if getattr(self, 'flag_lesson', False):
+                value['prose'][0]['verdict'] = 'narrow'
+            if getattr(self, 'during_review', None):
+                self.during_review()
         accepted=tools.submit_artifact('research-result',json.dumps(value))
         self.assertTrue(accepted[0], accepted)
 
@@ -120,6 +134,121 @@ class OutlineIntegrationTests(StudioCase):
         after = training_plan.decide(self.engine, root, plan['expected'], 'approve', outline=value)
         self.assertFalse(after['problem'], after['problem'])
         return root
+
+    def test_row_252_topic_to_reviewed_lessons(self):
+        from runner import drafts
+        self.engine.section_synthesis = self.engine.content_first = True
+        root = self.begin_outline(guide_first=True, research_depth='auto', topic='Postgres basics', levels=['101'])
+        plan = self.view(root)['training_plan']
+        self.assertEqual(plan['course']['depth'], 'essential')
+        self.assertEqual(plan['scan']['captured'], 1)
+        self.assertEqual(self.phases, [])
+        after = training_plan.decide(self.engine, root, plan['expected'], 'approve', outline=plan['outline'])
+        self.assertFalse(after['problem'], after['problem'])
+        self.assertEqual(sorted(self.phases), ['investigate'] * 3 + ['review'])
+        self.assertFalse(self.workers.of('blueprint') or self.workers.of('document'))
+        self.assertTrue(all(t['task']['source_suggestions'] for t in self.tasks))
+        cards = drafts.view(self.engine, root)['cards']
+        self.assertEqual(len(cards), 1)
+        self.assertIn('Two instances serve', next(root.rglob('document.md')).read_text())
+
+    def test_retry_after_a_lost_lesson_keeps_the_other_two(self):
+        from unittest.mock import patch
+        from studio_core import research_lessons
+
+        def interrupted(case, *_):
+            path = next((case / '.harness-research').glob('lesson-investigator-*.json'))
+            path.rename(path.with_suffix('.unavailable'))
+            raise ValueError('Interrupted before review.')
+
+        self.engine.section_synthesis = self.engine.content_first = True
+        root = self.begin_outline(guide_first=True, research_depth='essential')
+        plan = self.view(root)['training_plan']
+        with patch.object(research_lessons, 'assemble', interrupted):
+            after = training_plan.decide(self.engine, root, plan['expected'], 'approve', outline=plan['outline'])
+        self.assertTrue(after['problem'])
+        self.assertEqual(self.phases, ['investigate'] * 3)
+        self.phases.clear()
+        self.engine.act(root, 'retry')
+        self.assertFalse(self.view(root)['problem'])
+        self.assertEqual(self.phases, ['investigate', 'review'])
+        self.assertTrue((root / 'document.md').is_file())
+
+    def test_row_253_edits_are_revision_bound_and_never_rewrite_evidence(self):
+        from runner import course
+        import workspace
+        self.engine.section_synthesis = self.engine.content_first = True
+        root = self.begin_outline(guide_first=True, research_depth='standard')
+        plan = self.view(root)['training_plan']
+        def edit():
+            stream, preview = next(iter(self.view(root)['lesson_previews'].items()))
+            words = dict(preview['words'], example='Custom example.')
+            with self.assertRaises(workspace.WorkspaceError):
+                course.save(self.engine, root, stream, preview['expected'], dict(words, answer='<!-- covers: O1 -->'))
+            course.save(self.engine, root, stream, preview['expected'], words)
+            with self.assertRaises(workspace.WorkspaceError):
+                course.save(self.engine, root, stream, preview['expected'], preview['words'])
+        self.during_review = edit
+        after = training_plan.decide(self.engine, root, plan['expected'], 'approve', outline=plan['outline'])
+        self.assertFalse(after['problem'], after['problem'])
+        self.assertIn('Custom example.', (root / 'document.md').read_text())
+        self.assertNotIn('Custom example.', json.dumps(workspace.research_record(root)))
+        with self.assertRaises(workspace.WorkspaceError):
+            course.save(self.engine, root, 'stale', 'stale', {})
+
+    def test_row_254_one_flag_pauses_without_correction_loop(self):
+        self.engine.section_synthesis = self.engine.content_first = self.flag_lesson = True
+        root = self.begin_outline(guide_first=True, research_depth='essential', flags_review=True)
+        plan = self.view(root)['training_plan']
+        after = training_plan.decide(self.engine, root, plan['expected'], 'approve', outline=plan['outline'])
+        self.assertTrue(after['problem'].get('creator_review'), after['problem'])
+        self.assertEqual(self.phases.count('review'), 1)
+        self.assertEqual(self.phases.count('investigate'), 3)
+        self.assertFalse((root / 'document.md').exists())
+
+    def test_row_255_independent_practice_writers_overlap_only_after_request(self):
+        from runner import drafts, material_flow
+        from runner_support import SCENARIO
+        from test_practice_intent import PLAN
+        import threading
+        both = threading.Barrier(2, timeout=6)
+        def write(tools, job):
+            both.wait()
+            self.material(tools, 'scenario', SCENARIO)
+        self.workers.then('scenario', write, write)
+        self.engine.section_synthesis = self.engine.content_first = True
+        root = self.begin_outline(guide_first=True, research_depth='auto', materials=['document','scenario'], scenario_plan=PLAN)
+        plan = self.view(root)['training_plan']
+        after = training_plan.decide(self.engine, root, plan['expected'], 'approve', outline=plan['outline'])
+        self.assertFalse(after['problem'], after['problem'])
+        guide = next(c for c in drafts.view(self.engine, root)['cards'] if c['name'] == 'document')
+        self.engine.mark_ready(root, guide['name'], guide['seen'])
+        gate = self.view(root)['production']
+        self.assertFalse(self.workers.of('scenario'))
+        after = material_flow.request(self.engine, root, 'scenario', gate['expected'])
+        self.assertFalse(after['problem'], after['problem'])
+        self.assertEqual(len(self.workers.of('scenario')), 2)
+        self.assertEqual(len(list((root/'scenarios').glob('custom-*.md'))), 2)
+
+    def test_sources_only_course_never_fetches(self):
+        from runner_support import FORM
+        from runner import pipeline
+        from studio_core import research_sources
+        self.engine.section_synthesis = self.engine.content_first = self.supplied = True
+        store = research_sources.Sources(self.space.root/'.research-sources')
+        draft = store.create()
+        draft = store.mutate(draft['id'],draft['revision'],'capture',kind='text',name='Synthetic notes',text=TEXT)
+        root = Path(self.engine.start(pipeline.check_form({**FORM, 'flow':'desk', 'materials':['document'],
+                    'guide_first':True, 'research_depth':'auto'}),
+                    research_inputs={'id':draft['id'],'expected':draft['revision']})['path'])
+        plan = self.view(root)['training_plan']
+        self.assertEqual(plan['scan']['captured'], 0)
+        self.assertEqual(plan['limits']['pages'], 0)
+        self.assertEqual(self.scans[0].profile, 'write')
+        after = training_plan.decide(self.engine, root, plan['expected'], 'approve', outline=plan['outline'])
+        self.assertFalse(after['problem'], after['problem'])
+        self.assertTrue(all(not t['task']['source_suggestions'] for t in self.tasks))
+        self.assertEqual(self.phases.count('investigate'), 3)
 
     def test_guide_is_the_only_deliverable_and_one_approval_finishes(self):
         from runner import drafts

@@ -3162,8 +3162,8 @@ class RunnerScreenTests(ScriptedPage, PageCase):
     def test_254_home_says_what_a_new_training_makes_by_itself(self):
         result = self.run_page(self.answers(), [{'snapshot': 'home'}, {'click': 'New training'},
                                                 {'snapshot': 'form'}])
-        self.assertIn('Review the outline before research starts.', result['snapshots']['home']['text'])
-        self.assertIn('Read early lessons and approve your guide.',
+        self.assertIn('Start with a topic. Shape the lessons before writing begins.', result['snapshots']['home']['text'])
+        self.assertIn('Outline → Lessons → Guide → Optional materials',
                       result['snapshots']['home']['text'])
         self.assertIn('Learner guide', result['snapshots']['form']['intakeTicked'])
 
@@ -3175,7 +3175,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             {'fill': 'Who is it for?', 'value': 'New engineers'},
             {'click': 'Go to Review'}, {'snapshot': 'review'},
             {'click': 'Go to Goal'}, {'snapshot': 'back'}])
-        self.assertEqual(result['snapshots']['missing']['focus'], 'new-title')
+        self.assertEqual(result['snapshots']['missing']['focus'], 'new-topic')
         self.assertIn('Create outline', result['snapshots']['review']['filled'])
         self.assertEqual(result['snapshots']['back']['fields']['A short title'], 'Short synthetic title')
         self.assertFalse(self.posts(result), 'Step navigation starts no training')
@@ -3210,7 +3210,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
         shots = result['snapshots']
         self.assertEqual(shots['home']['filled'], ['New training'])
         self.assertIn('Start your first training', shots['home']['text'])
-        self.assertIn('Request slide text, design or other materials', shots['home']['text'])
+        self.assertIn('Outline → Lessons → Guide → Optional materials', shots['home']['text'])
         self.assertNotIn('stops where its review level says', shots['home']['text'])
 
         # One sheet over Home, in numbered steps; its one filled button starts the training.
@@ -3221,16 +3221,16 @@ class RunnerScreenTests(ScriptedPage, PageCase):
         self.assertIn('Use my goal', one['pressed'])
         # Enter in a box starts it, as the filled button does, and is refused beside each box.
         missing = shots['missing']
-        self.assertEqual(missing['invalid'], ['A short title', 'What should it teach?',
-                                              'Who is it for?'])
-        self.assertEqual((missing['focus'], missing['posts']), ('new-title', 0))
+        self.assertEqual(missing['invalid'], ['What should it teach?', 'A short title'])
+        self.assertEqual(one['intakeValues']['new-audience'], 'Beginners')
+        self.assertEqual((missing['focus'], missing['posts']), ('new-topic', 0))
         self.assertIn('Give it a title first.', missing['sheet'])
 
         # Before it starts: every choice. Nothing stops for the person.
         three = shots['three']
         self.assertEqual(three['filled'], ['Create outline'])
         self.assertNotIn('Back a step', three['buttons'])
-        for shown in ('You approve the outline before research or writing begins.', 'Claude Code',
+        for shown in ('Approve the lessons before writing starts. Read each draft as it arrives.', 'Claude Code',
                       'Assistant work is never stopped for how long it takes.',
                       'Claude Code, with the model it chooses itself.'):
             self.assertIn(shown, three['sheet'])
@@ -3259,7 +3259,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
             'audience': 'Platform engineers new to it.', 'purpose': 'Technical upskilling',
             'levels': ['101', '301'], 'brief_kind': 'competitive', 'time_limit': '30 minutes',
             'research_from': {'documents': False, 'sites': [], 'web': True},
-            'research_questions': [''], 'flags_review': True, 'guide_first': True, 'deck_target': 'google',
+            'research_questions': [''], 'flags_review': True, 'guide_first': True, 'research_depth': 'auto', 'deck_target': 'google',
             'brand': {'brand': 'example-co', 'variant': 'dark'}, 'delivery': 'live',
             'walkthrough': False,
             'copies': ['google'], 'yoodli': False, 'materials': ['document', 'brief', 'scenario'], 'scenario_plan': {'mode': 'ai', 'scenarios': []},
@@ -3669,7 +3669,7 @@ class RunnerScreenTests(ScriptedPage, PageCase):
         self.assertIn('The brand’s variant\nplain', other['text'])
         # Without a deck there is no brand to choose.
         self.assertNotIn('The deck’s brand', shots['none']['fields'])
-        self.assertEqual(shots['none']['intakeValues']['new-time'], '')
+        self.assertEqual(shots['none']['intakeValues']['new-time'], '30 minutes')
         self.assertNotIn('The deck’s brand', shots['none']['text'])
         self.assertIn('The deck’s brand', shots['three']['fields'])
         (address, sent), = self.posts(result)

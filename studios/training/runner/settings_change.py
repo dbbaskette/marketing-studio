@@ -757,6 +757,12 @@ def _apply(engine, root: Path, found: dict) -> dict:
     record['research_questions'] = new['research_questions']
     if record.get('outline_first', {}).get('outline') and (found['differs'] or any(name in RESEARCHED for name in changed)):
         record['outline_first']['inputs_changed'] = True
+        if record['outline_first'].get('course'):
+            from runner import course
+            pin = course.policy(record)
+            record['outline_first']['course'] = course.plan({**new, 'research_depth': pin['requested']})
+            # Do not suggest an earlier topic's pages or leak a previous source scope.
+            (record['outline_first'].get('scan') or {}).pop('suggestions', None)
         if 'research_questions' in changed:
             record['outline_first']['outline']['personal_questions'] = list(new['research_questions'])
     # Research: planned again, started again, carried on or kept.
