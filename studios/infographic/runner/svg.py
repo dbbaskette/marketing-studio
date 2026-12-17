@@ -20,6 +20,7 @@ def compose(store, project: dict, *, draft=False) -> str:
     ET.SubElement(root, 'title').text = project['brief']['title']
     editorial_page = scene.get('art_mode') == 'editorial'
     ET.SubElement(root, 'desc').text = (scene['transcript'] + '\n' + scene['source_line'] if editorial_page else
+        'Multipage infographic. Each section remains editable.' if scene.get('page_count') else
         'Single-page infographic. Text, diagrams, pictograms and chart marks are editable; embedded artwork is raster.')
     ET.SubElement(root, 'rect', {'width': str(scene['width']), 'height': str(scene['height']), 'fill': scene['background']})
     for element in scene['elements']:
@@ -118,10 +119,16 @@ def compose(store, project: dict, *, draft=False) -> str:
                 if element.get('outline'):
                     attrs.update(stroke=element['outline'], **{'stroke-width': '1'})
                 ET.SubElement(root, 'rect', attrs)
-    if draft:
-        ET.SubElement(root, 'text', {'x': '8', 'y': str(scene['height'] - 8),
+    count = scene.get('page_count', 1)
+    for page in range(1, count + 1):
+        if not draft and count == 1:
+            break
+        footer = ('DRAFT — not approved' if draft else '')
+        if count > 1:
+            footer += (' · ' if draft else '') + f'Page {page} of {count}'
+        ET.SubElement(root, 'text', {'x': '8', 'y': str(scene['height'] * page / count - 8),
                       'font-family': project['brand']['font'], 'font-size': '18' if scene['unit'] == 'px' else '9',
-                      'fill': project['brand']['colors']['inkPrimary']}).text = 'DRAFT — not approved'
+                      'fill': project['brand']['colors']['inkPrimary']}).text = footer
     return render.safe_svg(ET.tostring(root, encoding='unicode'))
 
 
@@ -133,12 +140,16 @@ def accessible_text(project: dict, *, draft=False) -> str:
     output = [project['brief']['title'], 'DRAFT — not approved' if draft else 'Approved infographic', '']
     if scene.get('art_mode') == 'editorial':
         output.extend([scene['transcript'], '', scene['source_line'], ''])
+    page = None
     for key in scene['reading_order']:
         item = elements.get(key)
         if item is None:
             if key in regions:
                 output.append('Illustration: ' + regions[key]['role'])
             continue
+        if item.get('page') != page:
+            page = item['page']
+            output.append(f"Page {page} of {scene['page_count']}")
         if item['kind'] == 'text':
             output.append(item['text'])
         elif item['kind'] == 'chart':

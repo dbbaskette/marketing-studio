@@ -1,6 +1,6 @@
 # Infographic Studio
 
-Turn a process, comparison or set of measurements into one visual page. You choose the takeaway and the evidence, review an illustrated poster or edit a diagram, then download PNG, PDF, SVG or accessible text.
+Turn a process, comparison or set of measurements into an infographic. You choose the takeaway and the evidence, review an illustrated poster or edit a diagram, then download PNG, PDF, SVG or accessible text.
 
 ![Infographic Studio with a folded sheet showing a process diagram, a bar chart, and a ring chart.](docs/assets/infographic-studio-banner.jpg)
 
@@ -40,6 +40,14 @@ Open **Build page**. New explainers start with **Editorial poster** when image g
 
 Choose **Editable with illustration** to keep labels separate from the artwork, or **Editable graphics** to build locally without image generation. Timelines, linked diagrams, measured charts and locked wording stay editable. Existing pages keep their saved layout.
 
+### If the story is too long
+
+**Shorten the story** is the first choice. Infographic Studio tries tighter spacing at a readable size. If optional captions need to come out, you can review each cut before choosing **Create one-page draft**. The original story stays saved.
+
+**Use multiple pages** keeps the full text and splits at section boundaries. You can also choose **Multiple pages** when building a story with two or more sections. Review each page before approval. Download the PDF for separate pages, or PNG or SVG for a continuous image. Google Docs delivery supports single pages.
+
+Both options use local, editable graphics. Neither starts another assistant or image request.
+
 For a short process, try a portrait page with two to four steps. Give each step a verb and one useful detail. At phone size, check that you can tell what the page teaches and where to look next. For a measured comparison, use the exact chart and verify the units and time period. [How Infographic Studio designs a page](docs/visual-design.md)
 
 ## Pick the right file
@@ -47,7 +55,7 @@ For a short process, try a portrait page with two to four steps. Give each step 
 | Format | Use it for |
 | --- | --- |
 | **PNG** | A finished image for a website, post or slide |
-| **One-page PDF** | Printing or sharing a fixed page |
+| **PDF** | Printing or sharing with page breaks |
 | **SVG** | Native labels and chart marks are editable. An editorial poster is one embedded image with a text description. |
 | **Accessible text** | Reading or reusing the page’s information as text |
 

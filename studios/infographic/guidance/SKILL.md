@@ -1,6 +1,6 @@
 ---
 name: infographic-studio
-description: Turn supplied documents, Google Docs, reviewed research or explicitly selected CSV into a branded one-page infographic; suggest a story, compose editable labels and charts with explanatory artwork, inspect actual pixels, revise, approve and export PNG, PDF, SVG and accessible text.
+description: Turn supplied documents, Google Docs, reviewed research or explicitly selected CSV into a branded infographic; suggest a story, compose editable labels and charts with explanatory artwork, inspect actual pixels, revise, approve and export PNG, PDF, SVG and accessible text.
 ---
 
 # Infographic Studio
@@ -54,6 +54,10 @@ half-done.
    Use `--art-mode diagram` for local graphics or `--art-mode illustrated` for
    separate artwork and labels. Keep charts, timelines, explicit links and locked
    wording editable. Never generate a substitute for an exact chart.
+   If the story is too long, start with the local `fit-story` action. Show any
+   proposed cuts before building with `--art-mode shorten`. Offer `--art-mode multipage`
+   to keep whole sections on separate PDF pages. Both preserve the original story
+   and use local graphics. Review every page. Google Docs requires a single page.
 5. Before an image action, run `computer` and disclose the image provider, any
    configured model and the account usage. Document graphics overrides the
    default (Codex draws for Codex, Gemini for Claude Code). Never guess a price,

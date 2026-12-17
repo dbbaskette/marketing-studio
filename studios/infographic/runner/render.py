@@ -2,7 +2,7 @@
 
 It renders only a validated, self-contained SVG, at any page size in contracts.PRESETS
 (portrait A4, US Letter and digital; landscape widescreen 16:9 and social), to a PNG and a
-one-page PDF. The caller supplies an installed headless executable and a new output folder.
+paginated PDF. The caller supplies an installed headless executable and a new output folder.
 A full render launches the renderer three times (measurements, PNG, PDF); `measure` checks
 fonts, images and fit with one launch and draws nothing. exports.py turns a render into an
 immutable, revision-bound delivery.
@@ -301,7 +301,7 @@ def measure(svg: str, *, preset: str, fonts: list[str], executable: Path, timeou
 
 
 def render(svg: str, *, preset: str, fonts: list[str], executable: Path,
-           destination: Path, timeout: int = 30) -> dict:
+           destination: Path, timeout: int = 30, page_count: int = 1) -> dict:
     """Render into a new folder, publishing no partial result on failure. Three renderer
     launches: the measurements, the PNG and the PDF."""
     executable = _executable(executable)
@@ -310,6 +310,19 @@ def render(svg: str, *, preset: str, fonts: list[str], executable: Path,
         raise ValueError('The rendering attempt needs a new output folder.')
     parent = destination.parent.resolve(strict=True)
     d, (page, sanitised) = dimensions(preset), _document(svg, preset, fonts)
+    if type(page_count) is not int or not 1 <= page_count <= 5:
+        raise ValueError('Choose one to five pages.')
+    d['height_px'] *= page_count
+    if page_count > 1:
+        # Measure and rasterize the full editable scene once. Print a separate
+        # page-sized viewBox for each slice, so no text or chart is rasterized.
+        from .contracts import PRESETS
+        size = PRESETS[preset]
+        root = ET.fromstring(sanitised)
+        width, height = size['width'], size['height']
+        if list(map(float, root.get('viewBox').split())) != [0, 0, width, height * page_count]:
+            raise RenderError('invalid-output')
+        page = page.replace('</head>', f"<style>svg{{height:{d['height_px']}px}}</style></head>")
     with tempfile.TemporaryDirectory(prefix='.infographic-render-', dir=parent) as name:
         work = Path(name)
         source = work / 'scene.html'
@@ -319,12 +332,25 @@ def render(svg: str, *, preset: str, fonts: list[str], executable: Path,
         png, pdf = work / 'page.png', work / 'page.pdf'
         _run(executable, work, [f"--window-size={d['width_px']},{d['height_px']}",
                                '--screenshot=' + str(png), uri], timeout)
+        if page_count > 1:
+            panels = []
+            for index in range(page_count):
+                root.set('viewBox', f'0 {index * height} {width} {height}')
+                panels.append(ET.tostring(root, encoding='unicode'))
+            print_source = work / 'print.html'
+            style = (f"@page{{size:{d['width_pt']}pt {d['height_pt']}pt;margin:0}}"
+                     "html,body{margin:0;padding:0}svg{display:block;width:100%;height:99.9vh;"
+                     "overflow:hidden;break-inside:avoid}svg+svg{break-before:page}")
+            print_source.write_text('<!doctype html><meta charset="utf-8">'
+                                    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">'
+                                    '<style>' + style + '</style>' + ''.join(panels), encoding='utf-8')
+            uri = print_source.as_uri()
         _run(executable, work, ['--no-pdf-header-footer', '--print-to-pdf=' + str(pdf), uri], timeout)
         if png_size(png) != (d['width_px'], d['height_px']):
             raise RenderError('invalid-output')
         pages = pdf_pages(pdf)
-        if len(pages) != 1 or any(abs(actual - expected) > 1 for actual, expected in
-                                zip(pages[0], (d['width_pt'], d['height_pt']))):
+        if len(pages) != page_count or any(abs(actual - expected) > 1 for box in pages
+                                for actual, expected in zip(box, (d['width_pt'], d['height_pt']))):
             raise RenderError('invalid-output')
         ready = work / 'ready'
         ready.mkdir()
@@ -333,4 +359,4 @@ def render(svg: str, *, preset: str, fonts: list[str], executable: Path,
         (ready / 'page.svg').write_text(sanitised, encoding='utf-8')
         (ready / 'measurements.json').write_text(json.dumps(metrics, indent=2) + '\n', encoding='utf-8')
         ready.rename(parent / destination.name)
-    return {'preset': preset, **d, 'pdf_pages': 1, 'measured_elements': len(metrics['boxes'])}
+    return {'preset': preset, **d, 'pdf_pages': page_count, 'measured_elements': len(metrics['boxes'])}

@@ -76,7 +76,9 @@ and dialog focus, save and reopen, one redraw for five selected fixes, and a min
 simulated progress updates. It also injects a displaced manuscript and a reset selection
 to exercise the assertions. To isolate a failure, pass one or more case names after the
 script name (`training`, `slides`, `presentation`, `blog`, `info`, `editor`, `home`, `stopped`,
-`completed`).
+`completed`, `savedPlan`, `crowded`, `shorten`). The two fit cases render synthetic drafts.
+Set `INFOGRAPHIC_FIXTURE_FONT` to an installed font if Arial is unavailable.
+Use `INFOGRAPHIC_STUDIO_TEST_RENDERER` to select a separate Chromium executable for rendering.
 
 Each of these serves a real page over synthetic settings, a synthetic workspace and
 stand-in assistants, in a temporary folder, and prints its private address. None starts a

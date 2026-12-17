@@ -237,7 +237,14 @@ retries it from the saved files alone; it is refused unless that export is the
 approved, visually checked current revision, and it never renders, uploads or starts a
 provider.
 
-Exports are immutable PNG, exactly one-page PDF, SVG and accessible text.
+For a crowded page, use the read-only `fit-story` action with the current ID and expected revision.
+Show any proposed caption cuts before using `build --art-mode shorten` on that revision.
+To keep all the text, offer `build --art-mode multipage` for stories with at least two sections.
+Both produce editable local drafts and preserve the chosen story. If one section still cannot fit,
+edit it or select a larger page size. Review every page before approval.
+
+Exports are immutable PNG, PDF, SVG and accessible text. Multipage PDFs keep section breaks
+across two to five pages. PNG and SVG are continuous. Google Docs delivery requires one page.
 The entire editorial poster stays raster. In native layouts, text and chart marks remain editable. Font
 licenses/availability affect portability; no font binaries are exported. Export
 retry reads the existing verified delivery and never regenerates an image.

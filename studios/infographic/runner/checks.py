@@ -95,7 +95,7 @@ def evaluate(store, project, *, measurement=None, visual=None):
                     or asset['height'] < target['height_px'] * element['bounds'][3] / scene['height'] * minimum:
                 flag('visual', element['id'] + ': artwork resolution is below the useful output floor; request a larger original.')
     if not measurement or not measurement.get('complete'):
-        flag('layout', 'Actual font, asset decoding and one-page output measurements are required.', incomplete=True)
+        flag('layout', 'Actual font, asset decoding and output measurements are required.', incomplete=True)
     elif measurement.get('overflow') or measurement.get('missing_fonts') or measurement.get('invalid_assets'):
         flag('layout', 'The rendered page has overflow, missing fonts or undecodable artwork.')
     if scene.get('art_regions') and not any(e['kind'] == 'artwork' for e in scene['elements']):

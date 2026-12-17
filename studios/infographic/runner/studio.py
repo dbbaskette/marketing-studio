@@ -20,7 +20,7 @@ from runner.workspace import Store, data_root, file_lock
 
 
 def parser():
-    top = argparse.ArgumentParser(description=PRODUCT + ': supplied information to a checked single-page export.')
+    top = argparse.ArgumentParser(description=PRODUCT + ': supplied information to a checked infographic.')
     commands = top.add_subparsers(dest='command', required=True)
     commands.add_parser('status', help='Read local state without setup, accounts, or provider checks.')
     for name in ('setup', 'serve'):
@@ -111,7 +111,7 @@ def parser():
             operation.add_argument('--folder')
             operation.add_argument('--reconcile', action='store_true')
         if name == 'build':
-            operation.add_argument('--art-mode', choices=('editorial', 'story', 'illustrated', 'diagram'))
+            operation.add_argument('--art-mode', choices=('editorial', 'story', 'illustrated', 'diagram', 'shorten', 'multipage'))
         if name == 'layout': operation.add_argument('--arrangement', choices=('infographic', 'stack', 'columns'), default='infographic')
         if name == 'suggest':
             operation.add_argument('--automatic', action='store_true')

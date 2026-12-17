@@ -26,6 +26,7 @@ def docx(project, png, text):
         ),
         "Remove unsupported control characters before Google document delivery.",
     )
+    require(not project["scene"].get("page_count"), "Download the multipage PDF to keep each page at full size.")
     width, height = project["scene"]["width"], project["scene"]["height"]
     from .render import dimensions
 

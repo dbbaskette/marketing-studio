@@ -3,9 +3,18 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from . import evidence
+from . import evidence, visuals
 from .contracts import Invalid
 from .validation import KINDS, records, require, text, validate_project
+
+
+def needs_space(story):
+    # Keep the single-page planning budget, but let sectioned stories reach the fit choices.
+    words = [story['headline'], story['takeaway']]
+    for block in story['blocks']:
+        words.extend((block['title'], block['text']))
+        words.extend(visuals.validate(block))
+    return len(' '.join(words).split()) > 250
 
 
 def verify(project: dict, proposals: list[dict]) -> list[dict]:
@@ -44,8 +53,7 @@ def verify(project: dict, proposals: list[dict]) -> list[dict]:
                         'A timeline needs supplied dates or periods, not invented chronology.')
             covered.update(block['required_ids'])
             words.extend((block['title'], block['text']))
-            from .visuals import validate as validate_visual
-            words.extend(validate_visual(block))
+            words.extend(visuals.validate(block))
             visual_signature.append((block['kind'], tuple(block['fact_ids']), block['text']))
         omissions = story.get('omissions', [])
         require(isinstance(omissions, list) and all(isinstance(key, str) for key in omissions), 'List omitted requirement IDs explicitly.')
@@ -57,7 +65,8 @@ def verify(project: dict, proposals: list[dict]) -> list[dict]:
                 'Preserve every locked phrase exactly in the proposed story.')
         require(not any(excluded.casefold() in combined.casefold() for excluded in project['brief']['exclusions']),
                 'The story contains content the brief excludes.')
-        require(len(combined.split()) <= 250, 'This story will crowd one page. Ask which content to combine or remove.')
+        require(len(combined.split()) <= 250 * len(blocks),
+                'Shorten the story or split the content into smaller sections before building.')
         signature = tuple(visual_signature)
         require(signature not in signatures, 'Offer a different explanation or structure, not a palette-only alternative.')
         signatures.add(signature)

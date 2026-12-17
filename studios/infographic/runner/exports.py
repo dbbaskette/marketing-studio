@@ -97,14 +97,16 @@ def build(store, ident, *, expected_revision, executable, draft=False, renderer=
     # Render outside the project lock; adopt only on the unchanged content revision.
     with tempfile.TemporaryDirectory(prefix='infographic-export-') as temp:
         output = Path(temp) / 'page'
+        count = project['scene'].get('page_count', 1)
         renderer(svg.compose(store, project, draft=draft), preset=project['brief']['preset'],
-                 fonts=[project['brand']['font']], executable=executable, destination=output)
+                 fonts=[project['brand']['font']], executable=executable, destination=output,
+                 **({'page_count': count} if count > 1 else {}))
         dimensions = render.dimensions(project['brief']['preset'])
-        require(render.png_size(output / 'page.png') == (dimensions['width_px'], dimensions['height_px']),
+        require(render.png_size(output / 'page.png') == (dimensions['width_px'], count * dimensions['height_px']),
                 'The exported PNG does not match its selected dimensions.')
         pages = render.pdf_pages(output / 'page.pdf')
-        require(len(pages) == 1 and all(abs(a - b) <= 1 for a, b in zip(pages[0],
-                (dimensions['width_pt'], dimensions['height_pt']))), 'The export must be exactly one page at its selected physical size.')
+        require(len(pages) == count and all(abs(a - b) <= 1 for box in pages for a, b in zip(box,
+                (dimensions['width_pt'], dimensions['height_pt']))), 'The export must contain every page at its selected physical size.')
         measurement_bytes = (output / 'measurements.json').read_bytes()
         require(len(measurement_bytes) <= 100_000, 'The renderer measurement report exceeds its limit.')
         measurement = json.loads(measurement_bytes)

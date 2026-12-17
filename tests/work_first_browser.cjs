@@ -10,6 +10,8 @@ const cases = {
   slides: ['tests/slide_review_fixture.py', 'training', '--rendered', '--review-fixes'],
   home: ['tests/library_visual_server.py'],
   copy: ['studios/infographic/tests/ui/fixture_server.py', '--renderer', executablePath, '--copy'],
+  crowded: ['studios/infographic/tests/ui/fixture_server.py', '--renderer', process.env.INFOGRAPHIC_STUDIO_TEST_RENDERER || executablePath, '--crowded'],
+  shorten: ['studios/infographic/tests/ui/fixture_server.py', '--renderer', process.env.INFOGRAPHIC_STUDIO_TEST_RENDERER || executablePath, '--crowded'],
   savedPlan: ['studios/infographic/tests/ui/fixture_server.py', '--renderer', executablePath, '--saved-plan'],
   editor: ['studios/infographic/tests/ui/fixture_server.py', '--renderer', executablePath, '--editor'],
   info: ['studios/infographic/tests/ui/fixture_server.py', '--renderer', executablePath],
@@ -442,6 +444,32 @@ async function checkLauncher(p) {
     const failed = [];
     for (const studio of process.argv.length > 2 ? process.argv.slice(2) : Object.keys(cases))
       await fixture(browser, studio, async (p, studio, meta) => {
+        if (studio === 'crowded' || studio === 'shorten') {
+          await p.setViewportSize({width:studio==='crowded'?390:1440,height:844});
+          await p.getByText('Open Explain detection and response',{exact:true}).click();
+          const main=p.locator('main');
+          const shorten=main.getByRole('button',{name:'Shorten the story',exact:true}).first();
+          await shorten.waitFor();
+          assert.ok(await shorten.evaluate(b=>b.classList.contains('button-filled')));
+          assert.ok(await main.getByRole('button',{name:'Use multiple pages'}).first().isVisible());
+          await shorten.click();
+          const modal=p.locator('#sheet');
+          await modal.getByRole('button',{name:'Create one-page draft'}).waitFor();
+          if(studio==='shorten'){
+            await modal.getByRole('button',{name:'Create one-page draft'}).click();
+            await main.locator('.ig-preview').waitFor({timeout:30000});
+          }else{
+            await modal.getByRole('button',{name:'Cancel',exact:true}).click();
+            await main.getByRole('button',{name:'Use multiple pages'}).first().click();
+            await main.getByRole('button',{name:'Page 2',exact:true}).waitFor({timeout:30000});
+            await main.getByRole('button',{name:'Page 2',exact:true}).click();
+          }
+          await p.locator('.ig-preview').evaluate(img=>img.decode());
+          assert.equal(await p.locator('.ig-preview').evaluate(img=>img.naturalHeight),studio==='shorten'?1350:2700);
+          assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+          assert.deepEqual(await p.evaluate(async () => (await request('/api/fixture-calls')).calls), []);
+          return;
+        }
         if (studio === 'savedPlan') {
           await p.getByText('Open Saved plan', {exact:true}).click();
           await p.getByRole('button',{name:'Use saved plan'}).first().click();
