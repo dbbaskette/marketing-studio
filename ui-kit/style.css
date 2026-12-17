@@ -4578,10 +4578,12 @@ body[data-product="Training Studio"] .cult-tab-rail > [role="tab"] {
    assistant in one rail on the right. The middle spans every row and a last flexible row
    takes what is over, so the rail and the parts stack without gaps. Narrower, the parts
    follow one another as they are written. */
-.workbench-pulse { height: 3px; border-radius: 2px; background: var(--hair); overflow: hidden; }
+.workbench-pulse { height: 6px; border-radius: 3px; background: var(--hair); overflow: hidden; }
 .workbench-pulse[data-state="working"] {
-  background: linear-gradient(90deg, transparent, var(--studio-color, var(--accent)) 35%,
-    color-mix(in srgb, var(--studio-color, var(--accent)) 35%, transparent) 60%, transparent) 0 0 / 50% 100% no-repeat, var(--hair);
+  --pulse-color: var(--studio-color, var(--accent));
+  background: linear-gradient(90deg, transparent, var(--pulse-color) 35%,
+    color-mix(in srgb, var(--pulse-color) 35%, transparent) 60%, transparent) 0 0 / 50% 100% no-repeat,
+    color-mix(in srgb, var(--pulse-color) 24%, var(--hair));
   animation: pulse-travels 2.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 .workbench-pulse[data-state="yours"] {
@@ -4779,6 +4781,7 @@ body[data-focus="reading"] { --foot-lift: 3.6rem; }
 @media (prefers-reduced-motion: reduce) {
   .workbench-pulse, .move-card-new, .move-working-mark, .desk-workspace-tabs [role="tab"][data-making="true"],
   .reading-exit { animation: none; }
+  .workbench-pulse[data-state="working"] { background: var(--pulse-color); }
 }
 
 /* Work already exists. Keep the stage, action and a single line of context above it. */
