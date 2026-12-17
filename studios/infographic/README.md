@@ -19,14 +19,14 @@ For a first install, download the suite or Infographic Studio, unzip it, and run
 Suppose you have an onboarding checklist and need a handout. Try *“Show new partners the steps from invitation to first login. Use the order and role names in this checklist. Make it fit on one printed page.”*
 
 1. **Capture the information.** Choose **New infographic → Use my material**. Paste the checklist or upload it. You can also use CSV data, a public link, a Google Doc or Google Slides. Read the captured text before continuing.
-2. **Pick the story.** Give the audience, takeaway and anything the page must show. Choose A4, US Letter or a digital portrait, or a landscape widescreen 16:9 or social size. **Find the story** proposes ways to use the evidence. Pick one with **Use this story**.
+2. **Pick the story.** Give the audience and takeaway. Open **Advanced · Story and wording** for required content, exact phrases or exclusions. Choose A4, US Letter or a digital portrait, or a landscape widescreen 16:9 or social size. **Find the story** proposes ways to use the evidence. Pick one with **Use this story**.
 3. **Build the page.** Use **Edit story copy** to adjust wording locally alongside its supporting facts. For an assisted revision, choose a single block to keep its evidence and leave neighboring blocks intact, or **Whole story** to reconsider the evidence. Choose **Build page**, read the copy, confirm with **Create draft** and inspect the preview at its intended size. Choose **Revise poster** for a full-page illustration. A direct edit reuses the matching saved art direction when available. On an editable layout, use **Edit words** and **Update preview**. For a chart, check that its values, units and comparison period match your source.
 4. **Approve what you see.** Open **Review page**, record your review and run the local checks. Resolve any findings, then choose **Approve revision N** to prepare files for that version. If preparation is interrupted, **Prepare approved files** retries it.
 5. **Choose a file or destination.** Download a file for local use, or choose **Deliver approved page** for the available PDF and Google Doc delivery options.
 
 ### Starting with a topic
 
-Enter a topic and choose **Start with a topic**, or select **Research first** in **New infographic**. Choose **Continue**, then **Save and set up research**. Add references or allow a web search. Only **Start research** launches the request.
+Enter a topic and choose **Start with a topic** to go straight to the audience and page. If you already have projects, choose **New infographic**, select **Research first** and continue. Choose **Save and set up research**. Add references or allow a web search. Only **Start research** launches the request.
 
 Close the panel to return to the infographic. **View research** brings you back to the current stage, active agents and controls. **Pause** lets active work finish. **Resume research** and **Retry** use the original assistant. To switch assistants, choose **New research** after the run pauses or ends.
 

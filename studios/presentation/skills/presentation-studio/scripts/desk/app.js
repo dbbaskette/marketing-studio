@@ -4248,7 +4248,8 @@ function libraryStartNote(draft) {
     return start.load === PAGE_LOAD ? callout('', make('p', 'problem', start.problem)) : null;
   }
   const still = libraryPicks(draft).some((one) => one.id === start.id);
-  const read = still && draft.research && draft.route !== 'existing';
+  const read = still && draft.research && draft.route !== 'existing'
+    && !(draft.route === 'document' && draft.readAs === 'spec');
   return callout('', make('p', '', 'Starting from: ' + start.title + ', from the Document '
     + 'Library' + (still ? '' : ' (removed from the sources)') + '.'), make('p', 'quiet',
     read ? 'It is one of the research sources in step 3, revision ' + start.revision

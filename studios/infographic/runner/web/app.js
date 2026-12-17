@@ -621,6 +621,8 @@ async function startFromLibrary(pick){
 async function startNewIntake(control=null,place=null,title='',research=false){
   if(!await privateIntake.startFresh(control,place))return;
   resetIntake();draft.title=title.trim();draft.research_first=research;
+  // A topic plus an explicit research choice already answers the first step.
+  if(research&&draft.title)draft.step=1;
   intakeLoaded=true;await newSheet();
 }
 async function newSheet() {
@@ -725,8 +727,22 @@ async function newSheet() {
     const purpose=field('Desired takeaway or purpose',draft.purpose);
     purpose.input.placeholder='What should readers remember?';
     retain(audience.input,'audience');retain(purpose.input,'purpose');
+    const next=draft.research_first
+      ? ['Choose research sources next','Save your brief, then choose where to look. Search starts only when you ask.']
+      : ['Save your brief','Ask for story ideas when you’re ready.'];
+    form.append(add(make('div','intake-outcome'),make('strong','',next[0]),make('p','',next[1])));
     add(form,audience.wrap,purpose.wrap);
-    const constraints=detail('Story direction and wording',direction.wrap);
+    const constraints=Drafting.optionGroup('Advanced · Story and wording',[direction.wrap]);
+    constraints.classList.add('intake-advanced');
+    const choice=make('span','intake-choice');
+    constraints.firstElementChild.append(choice);
+    const describe=()=>{
+      const count=lines(draft.must).length+lines(draft.locked).length+lines(draft.exclusions).length;
+      choice.textContent=direction.input.selectedOptions[0].textContent+(count?' · '+count+(count===1?' instruction':' instructions'):'');
+    };
+    constraints.addEventListener('input',describe);
+    constraints.addEventListener('change',describe);
+    describe();
     for(const [key,label] of [['must','Must-show ideas — one per line'],['locked','Exact wording to preserve — one phrase per line'],['exclusions','Leave out — one item per line']]){
       const f=field(label,draft[key],'textarea');retain(f.input,key);constraints.append(f.wrap);
     }
@@ -743,15 +759,17 @@ async function newSheet() {
     try {
       const [prefs,capability]=await Promise.all([request('/api/preferences'),request('/api/computer')]);
       preferences=prefs;
-      form.append(detail('Brand and assistant',make('p','','Brand: '+(prefs.brand.brand||'Choose in shared settings before composing.')),make('p','quiet',capability.disclosure)));
+      constraints.append(make('p','quiet','Brand: '+(prefs.brand.brand||'Choose in shared settings before composing.')),make('p','quiet',capability.disclosure));
     }catch(failure){problem.textContent=failure.message;}
-    form.append(make('p','quiet',draft.research_first?'Next, choose sources before starting research.':'Save now. You decide when to ask for story ideas.'));
   }
   const go=button(draft.step===1?(draft.research_first?'Save and set up research':'Save brief'):'Continue',()=>{},true);go.type='submit';
   const recoverSlot=make('div','bar');
   form.addEventListener('submit',async event=>{event.preventDefault();problem.textContent='';recoverSlot.replaceChildren();
     if(draft.step===0 && !draft.title.trim()) {invalid(title,'Give this infographic a working title.');return;}
-    if(draft.step===0 && !draft.research_first && !draft.text.trim() && !draft.upload && !draft.materials.length && !draft.library.length) {problem.textContent='Add some information: paste notes, upload a file, add a document, or choose Research first.';return;}
+    if(draft.step===0 && !draft.research_first && !draft.text.trim() && !draft.upload && !draft.materials.length && !draft.library.length) {
+      problem.textContent='Paste notes, add a source or choose Research first.';
+      form.querySelector('.ig-source-input').focus();return;
+    }
     if(draft.materials.some(m=>!m.preview.readable || (m.preview.warnings.length&&!m.acknowledged)) || draft.library.some(one=>one.gaps.length&&!one.acknowledged)) {problem.textContent='Review the file previews and acknowledge readable-only coverage, or remove unreadable files.';return;}
     if(draft.step===0 && draft.materials.reduce((n,m)=>n+m.preview.characters, draft.library.reduce((n,one)=>n+one.characters,draft.text.length))>120000){problem.textContent='Choose smaller files or explicit excerpts within 120,000 readable characters for one story-planning job. Nothing was sent to an assistant.';return;}
     if(draft.upload?.kind==='csv' && !draft.selection) {problem.textContent='Preview and confirm the CSV selection first.';return;}
@@ -795,6 +813,9 @@ async function newSheet() {
   sheet('New infographic',form);privateIntake.status();
   $('sheet').scrollTop=0;
   if(title&&!draft.title)title.input.focus({preventScroll:true});
+  else if(draft.step===1){
+    stepRow.querySelector('[aria-current="step"]')?.focus({preventScroll:true});
+  }
 
 
 }

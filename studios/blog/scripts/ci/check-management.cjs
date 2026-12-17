@@ -2561,7 +2561,7 @@ async function deskLength(){
   assert.deepEqual(select.children.map(o=>o.textContent),['The usual length','Short (about half)','In depth (about twice)'],'Length names no style or capability that may not apply');
   assert.equal(chosen(),'The usual length');
   assert.equal(t.byId('desk-length-hint').textContent,'For the kind of post, or for a post like this one. In depth gives each main point a worked example or proof point from your material.');
-  assert.ok(t.nodes().some(n=>n.textContent==='Writing preferences')&&t.byId('desk-tone'));
+  assert.ok(t.nodes().some(n=>n.textContent==='Advanced · Writing preferences')&&t.byId('desk-tone'));
   t.f.run("studio.deskStart.have='draft';sDeskStart()");
   assert.equal(t.byId('desk-length'),undefined,'a draft you bring keeps its own length');
   assert.ok(t.nodes().some(n=>n.textContent==='Tone')&&t.byId('desk-tone'),'and keeps the tone');
@@ -5934,10 +5934,10 @@ async function deskStartOrder(){
   await t.f.run('sDeskBegin()');
   // The same guided step row as the other studios' starts: a button for each step.
   const steps=()=>t.nodes().find(n=>n.className==='intake-progress intake-guided').children.map(n=>n.children[0].attributes['aria-label']);
-  assert.deepEqual(steps(),['Go to Idea and sources','Go to Writing preferences']);
+  assert.deepEqual(steps(),['Go to Idea and sources','Go to Review']);
   assert.ok(t.byId('files-input'));assert.equal(t.byId('desk-kind'),undefined);
   assert.equal(t.byId('desk-point').required,true);
-  assert.ok(t.nodes().some(n=>n.textContent==='Next · Writing preferences'));
+  assert.ok(t.nodes().some(n=>n.textContent==='Next · Review'));
   assert.ok(t.nodes().some(n=>n.tagName==='summary'&&n.textContent==='Add sources'));
   await t.submit();assert.equal(t.f.run('studio.deskStart.step'),0);
   assert.ok(t.nodes().some(n=>n.textContent==='Add a working title and the point to make, or pick an angle.'));

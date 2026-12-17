@@ -545,7 +545,7 @@ class ScreenTests(ScriptedPage, PageCase):
             {'fill': 'Who is it for?', 'value': 'Operators'},
             {'fill': 'What should they take away?', 'value': 'Skip AI review on the first build.'},
             {'intakePage': 2}, {'snapshot': 'about'},
-            {'snapshot': 'last'}, {'click': 'Brand, output and assistant'},
+            {'snapshot': 'last'}, {'click': 'Advanced · Design, output and assistant'},
             {'snapshot': 'opened'}, {'click': 'Start'}])
         last, opened = result['snapshots']['last'], result['snapshots']['opened']
         # A desk deck's start names no review level and no first-draft choice.
@@ -553,7 +553,7 @@ class ScreenTests(ScriptedPage, PageCase):
         self.assertNotIn('Review level', last['text'])
         self.assertNotIn('Change', [link['name'] for link in last['links']])
         self.assertNotIn('First native build', last['text'])
-        self.assertIn('Brand, output and assistant', last['buttons'])
+        self.assertIn('Advanced · Design, output and assistant', last['buttons'])
         for shot in (last, opened):
             self.assertNotIn('See the first draft before the deck is checked', shot['buttons'])
         self.assertIn('Its model', opened['fields'])
@@ -588,7 +588,7 @@ class ScreenTests(ScriptedPage, PageCase):
                   if form['level'] == 'selected' else []),
                 {'fill': 'A short title', 'value': 'Synthetic deck'}, {'intakePage': 2},
                 # The start uses the brand's default look unless the person chooses to pick.
-                *([{'click': 'Pick it when the samples are drawn'}, {'intakePage': 2}]
+                *([{'click': 'Advanced · Design'}, {'click': 'Pick it when the samples are drawn'}, {'intakePage': 2}]
                   if 'gate:look' in route_stops.STOPS[form['stops']]['step_by_step'] else []),
                 {'snapshot': 'level'}])
             with self.subTest(case=case):
@@ -636,7 +636,7 @@ class ScreenTests(ScriptedPage, PageCase):
                 {'click': 'New deck'}, {'click': 'An idea'},
                 {'fill': 'A short title', 'value': 'Rolling restarts'},
                 {'tick': 'Research the approved story'}, {'snapshot': 'about'},
-                {'click': 'Pick it when the samples are drawn'},
+                {'click': 'Advanced · Design'}, {'click': 'Pick it when the samples are drawn'},
                 {'snapshot': 'last'}, {'click': 'Use the brand’s default look'},
                 {'snapshot': 'default'}])
             with self.subTest(level=level):

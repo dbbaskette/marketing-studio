@@ -79,6 +79,30 @@ class ActionJobTests(Isolated):
         saved = json.loads((self.store.root / '.action-runs' / (self.ident + '.json')).read_text())
         self.assertEqual(saved['state'], 'complete')
 
+    def test_do_not_offer_the_next_action_while_the_previous_result_is_being_saved(self):
+        page = self.page(Engine(self.store))
+        entered, release = threading.Event(), threading.Event()
+
+        def slow_log(*args):
+            entered.set()
+            release.wait(5)
+
+        sent = {'action': 'suggest', 'id': self.ident, 'expected_revision': self.revision}
+        with mock.patch.object(page.activity, '_kept', side_effect=slow_log), \
+                mock.patch.object(api, 'action', return_value={'saved': True}):
+            try:
+                page.write('/api/action', sent)
+                self.assertTrue(entered.wait(3))
+                shown = page.doing(self.ident)
+                self.assertEqual(shown['state'], 'running')
+                self.assertFalse(shown['stoppable'])
+                self.assertNotIn('result', shown)
+            finally:
+                release.set()
+            self.assertEqual(self.ended(page)['result'], {'saved': True})
+            self.assertEqual(page.actions.running(), [])
+            self.assertEqual(page.actions._saved(self.ident)['state'], 'complete')
+
     def test_an_outdated_revision_is_refused_before_anything_starts(self):
         page = self.page(Engine(self.store))
         with mock.patch.object(api, 'action') as action:

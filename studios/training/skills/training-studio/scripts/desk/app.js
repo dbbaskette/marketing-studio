@@ -3219,11 +3219,11 @@ function topicStep(draft) {
   return [
     field('new-title', 'A short title', draft, 'title'),
     field('new-topic', 'What should it teach?', draft, 'topic', { long: true, rows: 2,
-      hint: 'A topic is enough. Add a specific skill or example if you have one.' }),
+      hint: 'A topic or a skill is enough.' }),
     field('new-audience', 'Who is it for?', draft, 'audience', { long: true, rows: 2,
       hint: 'Their role and what they already know.' }),
     choice('What it is for', PURPOSES, draft.purpose, (index) => {
-      draft.purpose = index;
+      draft.purpose = index; retell();
     }, 'purpose')];
 }
 

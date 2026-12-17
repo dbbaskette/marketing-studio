@@ -25,6 +25,17 @@ def listing(identifier, remembered=workspaces.UNREAD):
     root = Path(remembered['root'])
     drafts = intake_drafts.summaries(workspaces.data_root(identifier), root)
     folder = root / ('projects' if identifier == 'infographic' else 'articles' if identifier == 'blog' else '')
+    # Blog Studio can save a brief before it creates the articles directory.
+    # Only a missing child is optional. A broken link or unreadable folder is an error.
+    if identifier == 'blog':
+        try:
+            folder.lstat()
+        except FileNotFoundError:
+            if root.is_dir() and not root.is_symlink() and os.access(root, os.R_OK | os.X_OK):
+                return {'state': 'saved' if drafts else 'empty', 'items': drafts,
+                        'note': 'No article folder yet.', 'folders_read': 0}
+        except OSError:
+            return {'state':'unavailable','items':[],'note':'The saved workspace is unavailable.'}
     if folder.is_symlink() or not folder.is_dir(): return {'state':'unavailable','items':[],'note':'The saved workspace is unavailable.'}
     candidates, indexed, index_limited = work_summary.indexed(folder, MAX_FOLDERS)
     rows, visited, limited, scanned, seen = [], 0, index_limited, 0, set()
