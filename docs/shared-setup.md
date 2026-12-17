@@ -107,23 +107,25 @@ its older catalog. Refreshing the catalog does not change a training's saved bra
 
 ## What a studio card says before it opens
 
-Each launch card says, in words on the card, what Marketing Studio can honestly tell
-before the studio opens, with the one action that fixes what is missing:
+Click or tap an installed studio’s card to open it. With a keyboard, focus the
+studio name and press Enter or Space. Choose **⋯** for its version, setup details
+and workspace connection. Press Escape to close those details.
 
-| Card | Meaning | Recovery |
-| --- | --- | --- |
-| **Can open** | Shared setup is finished, and the chosen assistant and Git are on this computer | None needed; sign-in is checked when a task needs it |
-| **Needs setup** | Shared setup is unfinished, or the assistant or Git was not found | **Finish shared setup**, or **Check this computer** |
-| **Not checked** | The shared settings file could not be read, or Marketing Studio did not answer | **Review shared settings**, or open the new private link |
-| **Not installed** | The studio is not installed | **Install**, which you do yourself |
+When setup is complete, the card shows drafts, items to review or saved work.
+A **+** means there may be more. If recent work is unavailable on Home, open
+the studio to see its saved work.
 
-The **Ready when you are** card below the studios separates the three kinds of check:
-what Can open covers; **This computer** (Git identity, Node.js and optional tools), which
-is **Not checked** until you ask, then **Checked** or **Needs setup** with the items to
-fix; and **Accounts**, assistant sign-in and Google access, which each studio checks when a
-task needs them. Looking at Studios, its refresh and **Check this computer** run no
-assistant, sign in to nothing, install no studio, prepare no workspace and start no paid
-work: they look for commands on this computer and read Git's own settings.
+| Card | What to do |
+| --- | --- |
+| **Ready to start** | Open the studio to begin a project. |
+| **Needs setup** | Choose **Finish shared setup** or **Check this computer**. |
+| **Not checked** | Review shared settings or open the new private link if Marketing Studio restarted. |
+| **Not installed** | Choose **Install** to see installation instructions. |
+
+Open **This computer** to check Git identity, Node.js and optional tools.
+Each studio checks assistant sign-in and Google access when a task needs them.
+Viewing Home and checking this computer never start assistant jobs, sign in,
+install studios or prepare workspaces.
 
 ## Models by kind of work
 

@@ -189,7 +189,7 @@ for (const step of steps) {
     // button with those words under it, as a person would. Either settles what it started.
     const within = step.within ? find(step.within) : null;
     const all = node => (node.children || []).flatMap(child => [child, ...all(child)]);
-    const target = within ? all(within).find(node => node.tagName === 'BUTTON' && node.textContent === step.press)
+    const target = within ? all(within).find(node => node.tagName === 'BUTTON' && deep(node) === step.press)
       : find(step.press);
     if (!target) throw new Error('No button says ' + step.press);
     target.fire('click'); for (let i = 0; i < 6; i += 1) await settle();
@@ -222,9 +222,9 @@ for (const step of steps) {
         const detail = parts.find(part => /\bstudio-readiness-detail\b/.test(part.className || ''));
         const recover = parts.find(part => /\bstudio-recover\b/.test(part.className || ''));
         return { studio: card.dataset.studio,
-          filled: buttons.filter(part => /\bbutton-filled\b/.test(part.className)).map(part => part.textContent),
-          plain: buttons.filter(part => !/\bbutton-filled\b/.test(part.className)).map(part => part.textContent),
-          actions: buttons.map(part => part.textContent),
+          filled: buttons.filter(part => /\bbutton-filled\b/.test(part.className)).map(deep),
+          plain: buttons.filter(part => !/\bbutton-filled\b/.test(part.className)).map(deep),
+          actions: buttons.map(deep),
           order: card.children.map(part => part.className),
           status: state ? [state.children[0].dataset.state, state.children[1].textContent] : null,
           detail: detail ? detail.textContent : null, recover: recover ? recover.textContent : null,

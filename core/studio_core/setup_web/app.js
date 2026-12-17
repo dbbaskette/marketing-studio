@@ -666,6 +666,7 @@ function fillProfiles() {
 form.querySelectorAll('[name="models.mode"]').forEach(input => input.addEventListener('change', profilesChanged));
 $('#confirm-profiles').addEventListener('click', () => { profileAgent = form.elements['assistant.agent'].value; profilesChanged(); saveState(); });
 const drawings = {
+  launch: 'M5 22 21 6M7 6h14v14',
   blog: 'M5 4h10l4 4v14H5zM14 4v5h5M8 13h8M8 17h6',
   presentation: 'M3 5h20v14H3zM13 19v5M8 24h10M7 14l4-4 4 3 4-5',
   training: 'm2 9 11-5 11 5-11 5zM6 12v7c4 3 10 3 14 0v-7M24 9v10',
@@ -762,10 +763,29 @@ function studioReadiness(studio){
 // What a card can honestly say before its studio opens, in words on the card rather than a
 // tooltip, with the one way to fix what is missing. Opening, sign-in and paid work are not
 // part of it: each studio checks those when a task needs them.
+// Summaries are bounded. Name a lower bound when older work may be missing.
+function studioActivity(studio) {
+  const saved = snapshot.work_overview?.[studio.id];
+  if (saved?.state === 'unavailable') return 'Recent work unavailable';
+  const items = saved?.items || [];
+  const count = state => items.filter(row => row.state === state).length;
+  const pending = count('needs-you') + (saved?.pending_omitted || 0);
+  const drafts = count('draft');
+  const labels = [];
+  if (pending) labels.push(`${pending}${saved.pending_more_possible ? '+' : ''} to review`);
+  if (drafts) labels.push(`${drafts} draft${drafts === 1 ? '' : 's'}`);
+  if (labels.length) return labels.join(' · ');
+  if (items.length) return `${items.length}${saved.limited ? '+' : ''} saved`;
+  return saved?.limited ? 'See saved work in studio' : 'Ready to start';
+}
 function readinessBlock(studio) {
   const ready = studioReadiness(studio), block = element('div', '', 'studio-readiness');
   block.dataset.ready = JSON.stringify(ready);
-  block.append(stateLine(ready.state, ready.label));
+  const activity = ready.state === 'done' && !ready.action ? studioActivity(studio) : '';
+  block.dataset.activity = activity;
+  block.id = 'studio-state-' + studio.id;
+  const unavailable = activity && snapshot.work_overview?.[studio.id]?.state === 'unavailable';
+  block.append(stateLine(unavailable ? 'none' : ready.state, activity || ready.label));
   if (ready.state !== 'done' || ready.action) block.append(element('p', ready.detail, 'studio-readiness-detail quiet'));
   if (ready.action) {
     const fix = element('button', ready.action.label, 'button button-quiet studio-recover'); fix.type = 'button';
@@ -819,29 +839,13 @@ function sharedRecovery(studios) {
     for(const child of block.querySelectorAll('.studio-readiness-detail, .studio-recover'))child.hidden=repeated;
   }
 }
-function renderReadinessSummary() {
-  const installed = snapshot.studios.filter(studio => studio.installed);
-  const states = installed.map(studio => studioReadiness(studio).state);
-  const [kind, words] = !installed.length ? ['off', 'Not installed'] : states.includes('review') ? ['review', 'Needs setup']
-    : states.every(state => state === 'done') ? ['done', 'Can open'] : ['none', 'Not checked'];
-  $('#ready-open').replaceChildren(stateLine(kind, words));
-  // The ring beside the heading: how many of the studios listed can open, from the same
-  // readiness each card shows. It repeats the cards, so it is hidden from screen readers.
-  const listed = snapshot.studios.length, opening = snapshot.studios.filter(studio => studioReadiness(studio).state === 'done').length;
-  const ring = $('#readiness-ring');
-  ring.hidden = !listed;
-  $('#readiness-count').textContent = listed ? `${opening}/${listed}` : '';
-  if (ring.style.setProperty) ring.style.setProperty('--ready-share', `${listed ? Math.round(opening / listed * 100) : 0}%`);
+function renderComputerSummary() {
   const look = snapshot.computer, needs = (look?.items || []).filter(item => !item.ready && !item.optional);
-  $('#ready-computer').replaceChildren(stateLine(!look ? 'none' : needs.length ? 'review' : 'done',
-    !look ? 'Not checked' : needs.length ? 'Needs setup' : 'Checked'));
   const when = look?.checked_at ? new Date(look.checked_at).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : '';
   $('#computer-summary').textContent = !look
     ? 'Git identity, Node.js and the other tools are checked only when you ask. A check reads this computer and changes nothing.'
     : needs.length ? `Missing: ${needs.map(item => item.name).join(', ')}. This computer says how to fix ${needs.length === 1 ? 'it' : 'each'}.`
       : `Checked${when ? ` at ${when}` : ''}: the tools every studio needs are here.`;
-  $('#go-check').textContent = look ? 'Check again' : 'Check this computer';
-  $('#ready-accounts').replaceChildren(stateLine('none', 'Checked when used'));
 }
 let homeRefreshing=false;
 async function refreshHomeStatus(){
@@ -856,17 +860,19 @@ async function refreshHomeStatus(){
     snapshot.work_overview=found.work_overview;
     workOverviewStale=false;
     renderWorkOverview();
-    if('computer' in found)snapshot.computer=found.computer;
+    if('computer' in found){snapshot.computer=found.computer;renderComputerSummary();}
     if(structural){renderHome(false);return;}
-    renderReadinessSummary();
     for(const studio of found.studios){
       const card=$(`#studio-list [data-studio="${studio.id}"]`);if(!card)continue;
       const line=card.querySelector('.studio-readiness');
       // Rebuilt only when it changed, so a focused recovery button keeps its focus.
-      if(line&&line.dataset.ready!==JSON.stringify(studioReadiness(studio)))line.replaceWith(readinessBlock(studio));
-      readinessDetails(card.querySelector('.studio-repository'),studioReadiness(studio));
-      const running=card.querySelector('.studio-running');if(running)running.textContent=`${studio.running?'Running · ':''}${studio.version||''}`;
-      const button=card.querySelector('.studio-open');if(studio.installed&&button&&!isBusy(button)){button.textContent=studio.running?'Return':'Open';button.setAttribute('aria-label',studio.running?`Return to ${studio.name}`:`Open ${studio.name}`);}
+      const ready=studioReadiness(studio);
+      if(line&&(line.dataset.ready!==JSON.stringify(ready) ||
+          (ready.state==='done'&&!ready.action&&line.dataset.activity!==studioActivity(studio)))) {
+        line.replaceWith(readinessBlock(studio));
+      }
+      readinessDetails(card.querySelector('.studio-repository'),ready);
+      const running=card.querySelector('.studio-running');if(running)running.textContent=`${studio.running?'Running · ':''}${studio.version||'Version not reported'}`;
       const pill=$(`#studio-verbs [data-studio="${studio.id}"]`);if(pill&&pill.dataset.words)pill.setAttribute('aria-label',pill.dataset.words+studioVerbSaid(studio));
     }
     sharedRecovery(found.studios);
@@ -1001,14 +1007,14 @@ function renderWorkOverview(){
   for(const group of groups.values())if(!usedGroups.includes(group))group.remove();
   usedGroups.forEach((group,index)=>{if(host.children[index]!==group)host.insertBefore(group,host.children[index]||null);});
   let status=host.querySelector('.work-coverage');if(!status){status=element('p','','quiet work-coverage');status.setAttribute('role','status');host.append(status);}
-  const values=coverage,unavailable=snapshot.studios.filter(studio=>snapshot.work_overview?.[studio.id]?.state==='unavailable');
+  const values=coverage,unavailable=included.filter(studio=>snapshot.work_overview?.[studio.id]?.state==='unavailable');
   status.textContent=workOverviewStale?'Connection interrupted. Saved work shown may be out of date; reconnecting.'
     :!rows.length?(unavailable.length?''
       :values.some(row=>row.limited)?'No recent work found. Open a studio to see all saved work.'
         :values.length?'No saved work yet. Choose a studio to get started.':'Open a studio to see your saved work.')
       :values.some(row=>row.limited)?'Recent saved work. Open a studio to see everything.'
         :'Saved work. Open an item to check its latest status.';
-  if(unavailable.length)status.textContent+=(status.textContent?' ':'')+'Couldn’t load recent work for '+unavailable.map(s=>s.name).join(', ')+'. Open the studio to check saved work.';
+  if(!workOverviewStale&&unavailable.length)status.textContent='Recent work unavailable for '+unavailable.map(s=>s.name).join(', ')+'. Open the studio to see saved work.';
   // Saved work that could not be read, or a lost connection, is a message: the kit's amber callout.
   const warn=Boolean(workOverviewStale||unavailable.length);status.className=warn?'paper callout work-coverage':'quiet work-coverage';
   if(warn)status.dataset.kind='yours';else delete status.dataset.kind;
@@ -1046,7 +1052,7 @@ async function openStudio(studio, button, back, shown = button) {
   finally { finish(); }
 }
 // Home's hero names the four studios by what they make. Each pill opens its studio as the
-// card's Open or Return does; one not installed says so and opens nothing.
+// card does; one not installed says so and opens nothing.
 const studioVerbs = [['blog', 'Write', 'Blog'], ['presentation', 'Present', 'Slides'],
   ['training', 'Teach', 'Training'], ['infographic', 'Explain', 'Infographic']];
 function studioVerbSaid(studio) {
@@ -1108,12 +1114,34 @@ function renderHome(refreshPaths = true) {
   for (const studio of snapshot.studios) {
     const card = element('article', '', 'card studio-card cult-launch-card');
     card.dataset.studio = studio.id;
-    card.append(studioSymbol(studio.id), element('h3', studio.name, 'studio-name'),
+    const title = element('h3', '', 'studio-name');
+    if (studio.installed) {
+      // The button's hit area fills the card. Details and recovery are separate controls.
+      const button = element('button', '', 'studio-open');
+      const name = element('span', studio.name);
+      const arrow = element('span', '', 'studio-arrow');
+      arrow.setAttribute('aria-hidden', 'true');
+      arrow.append(studioDrawing('launch'));
+      button.type = 'button';
+      button.setAttribute('aria-label', `Open ${studio.name}`);
+      button.setAttribute('aria-describedby', 'studio-state-' + studio.id);
+      button.append(name, arrow);
+      button.addEventListener('click', () => openStudio(studio, button, `#studio-list [data-studio="${studio.id}"] .studio-open`, name));
+      title.append(button);
+    } else title.textContent = studio.name;
+    card.append(studioSymbol(studio.id), title,
       element('p', studioPurposes[studio.id] || studio.description, 'studio-says'), studioPreview(studio.id));
-    card.append(readinessBlock(studio));
-    const footer = element('div','','studio-footer'), actions = element('div','','studio-actions');
+    const footer = element('div', '', 'studio-footer');
+    footer.append(readinessBlock(studio));
+    card.append(footer);
+    const actions = element('div','','studio-actions');
     const details = element('details','','studio-repository');
-    const summary = element('summary','Details'); summary.setAttribute('aria-label',`Details for ${studio.name}`);
+    const summary = element('summary','⋯');
+    summary.title = `Details for ${studio.name}`;
+    summary.setAttribute('aria-label', summary.title);
+    details.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && details.open) { details.open = false; summary.focus(); }
+    });
     details.append(summary,element('p',`${studio.running?'Running · ':''}${studio.version||'Version not reported'}`,'quiet studio-running'));
     readinessDetails(details, studioReadiness(studio));
     const link = studio.workspace;
@@ -1126,11 +1154,10 @@ function renderHome(refreshPaths = true) {
       else if (link.detail) line.append(element('span', link.detail, 'studio-link-detail quiet'));
       details.append(line);
       if (link.state === 'disconnected') {
-        const warning=stateLine('review',link.summary);warning.classList.add('studio-warning');card.append(warning);
+        const warning=stateLine('review',link.summary);warning.classList.add('studio-warning');footer.append(warning);
       }
     }
     footer.append(details);
-    footer.append(actions); card.append(footer);
     if (studio.installed && link?.connect) {
       const connect = element('button', 'Connect', 'button studio-connect button-filled'); connect.type = 'button';
       connect.setAttribute('aria-label', `Connect ${studio.name} to the shared storage`);
@@ -1141,22 +1168,18 @@ function renderHome(refreshPaths = true) {
           snapshot = await api('connect', {studio: studio.id});
           const done = snapshot.connected; renderHome();
           const message = $('#message'); message.textContent = connectedWords(done); message.hidden = false;
-          $(`#studio-list [data-studio="${studio.id}"] .button`)?.focus();
+          $(`#studio-list [data-studio="${studio.id}"] .studio-open`)?.focus();
         } catch (error) { problem(error); finish(); }
       });
       actions.append(connect);
     }
-    if (studio.installed) {
-      const label = studio.running ? `Return to ${studio.name}` : `Open ${studio.name}`;
-      const words = studio.running ? 'Return' : 'Open';
-      const button = element('button', words, (link?.connect ? 'button' : 'button button-filled')+' studio-open');
-      button.type = 'button';
-      button.setAttribute('aria-label',label);
-      button.addEventListener('click', () => openStudio(studio, button, `#studio-list [data-studio="${studio.id}"] .button`));
-      actions.append(button);
-    } else {
-      const link = element('a', 'Install', 'button studio-open'); link.setAttribute('aria-label',`Install ${studio.name}`);link.href = studio.repository; link.target = '_blank'; link.rel = 'noreferrer'; actions.append(link);
+    if (!studio.installed) {
+      const install = element('a', 'Install', 'button');
+      install.setAttribute('aria-label', `Install ${studio.name}`);
+      install.href = studio.repository; install.target = '_blank'; install.rel = 'noreferrer';
+      actions.append(install);
     }
+    if (actions.children.length) card.append(actions);
     list.append(card);
   }
   sharedRecovery(snapshot.studios);
@@ -1170,11 +1193,7 @@ function renderHome(refreshPaths = true) {
   if (!standalone && !remote && network?.url) void drawLinkCode(network.url);
   $('#where').textContent = remote ? 'On your local network' : 'On this computer';
   $('#nav-brands').hidden = remote || standalone;
-  const shared = snapshot.shared;
-  const assistant = shared.assistant?.agent === 'codex' ? 'Codex' : 'Claude Code';
-  const workspace = shared.team?.repository ? `Repository: ${shared.team.repository}` : `Local Git: ${shared.local?.root || '~/Studios'}`;
-  $('#summary-text').textContent = `${assistant}${shared.models?.mode === 'by_task' ? ' · Models by task' : ''}${shared.assistant?.model ? ` (${shared.assistant.model})` : ''}. ${workspace}.`;
-  renderReadinessSummary();
+  renderComputerSummary();
   if(!refreshPaths)return;
   const fields = $('#path-fields'); fields.replaceChildren();
   for (const studio of snapshot.studios) {
@@ -1619,14 +1638,13 @@ async function checkComputer(toResults = false) {
   if (problemView === 'computer') clearProblem();
   try {
     const result = await api('computer', {}); snapshot.computer = result.computer;
-    renderComputer(result.computer); renderReadinessSummary();
+    renderComputer(result.computer); renderComputerSummary();
     $('#announce').textContent = `Check finished. ${$('#computer-summary').textContent}`;
     if (toResults && view === 'computer') $('#computer-results-heading').focus();
   } catch (error) { problem(error); } finally { done(); }
 }
 $('#check').addEventListener('click', () => void checkComputer());
-// Its data-view shows This computer first; the look runs there, where its results are listed.
-$('#go-check').addEventListener('click', () => void checkComputer(true));
+
 // The private link as a QR code, drawn on this computer from qr.js, which is loaded only here.
 let drawnLink = '';
 // A script this page loads when first needed: each one is asked for once, and every caller

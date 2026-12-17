@@ -389,6 +389,52 @@ async function interact(p, studio) {
   }
 }
 
+async function checkLauncher(p) {
+  // Use the real card hit targets, but stop at the launch boundary in this fixture.
+  const original = p.viewportSize();
+  await p.evaluate(() => {
+    homeRefreshing = true;
+    window.launches = [];
+    openStudio = studio => window.launches.push(studio.id);
+    snapshot.studios = snapshot.studios.map(studio => ({
+      ...studio, installed: true, workspace: null,
+      readiness: { state: 'done', label: 'Can open', detail: 'Setup complete.' },
+    }));
+    renderHome(false);
+  });
+  const cards = p.locator('#studio-list .studio-card');
+  assert.equal(await cards.count(), 4);
+  for (const width of [1600, 1280, 390, 320]) {
+    await p.setViewportSize({ width, height: 850 });
+    if (process.env.LAUNCHER_SHOTS) {
+      const region = width < 600 ? cards.nth(1) : p.locator('#studio-list');
+      await region.evaluate(el => el.scrollIntoView({block: 'center', behavior: 'instant'}));
+      await region.screenshot({path: `${process.env.LAUNCHER_SHOTS}/home-${width}.png`});
+    }
+    for (const card of await cards.all()) {
+      const id = await card.getAttribute('data-studio');
+      const more = card.locator('summary');
+      await more.click();
+      await card.locator('.studio-running:visible').waitFor();
+      await more.press('Escape');
+      assert.equal(await more.evaluate(el => !el.parentElement.open && el === document.activeElement), true);
+      assert.equal(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
+      // A click at the illustration and one in the padding must each activate the title.
+      for (const [target, padding] of [[card.locator('.studio-preview'), false], [card, true]]) {
+        // Make the whole hit area visible between the sticky header and phone navigation.
+        await card.evaluate(el => el.scrollIntoView({block: 'center', behavior: 'instant'}));
+        const box = await target.boundingBox();
+        await p.mouse.click(box.x + box.width / 2, box.y + (padding ? 10 : box.height / 2));
+      }
+      const open = card.locator('.studio-open');
+      await open.press('Enter');
+      await open.press('Space');
+      assert.deepEqual(await p.evaluate(() => window.launches.splice(0)), [id, id, id, id], id + ' at ' + width);
+    }
+  }
+  await p.setViewportSize(original);
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath });
   try {
@@ -434,6 +480,7 @@ async function interact(p, studio) {
         if (studio === 'home') {
           await p.locator('#shared-recovery button:visible').waitFor();
           assert.equal(await p.locator('.studio-recover:visible').count(),0);
+          await checkLauncher(p);
           await p.evaluate(() => {
             const rows=snapshot.studios.slice(0,2).map(({id})=>[id,{state:'saved',items:[
               {id:'item',state:'needs-you',title:id,action:'Review',observed_at:'2026-01-01T12:00:00Z'}

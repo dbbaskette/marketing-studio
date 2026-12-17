@@ -633,7 +633,7 @@ class SharedLookTests(unittest.TestCase):
 
 
 class HomeLookTests(unittest.TestCase):
-    """Marketing Studio Home's hero, Needs you, launch cards and readiness ring (home.css):
+    """Marketing Studio Home's hero, Needs you and launch cards (home.css):
     nothing loops, reduced motion stills all of it, and "make" stays readable anywhere."""
 
     def css(self):
@@ -687,6 +687,7 @@ class HomeLookTests(unittest.TestCase):
 
     def test_the_hero_keeps_the_old_kicker_and_names_the_studios(self):
         html = (ROOT / 'core/studio_core/setup_web/index.html').read_text()
+        self.assertNotIn('id="readiness"', html)
         self.assertIn('<ul id="studio-verbs" class="studio-verbs" aria-label="Write. Present. Teach. Explain."></ul>', html)
         self.assertIn('<h2 class="large-title">What will you <span class="launch-word">make</span>?</h2>', html)
         self.assertIn('<button type="button" data-view="library" class="button">Open the Library</button>', html)
