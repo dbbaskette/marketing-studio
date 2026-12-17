@@ -70,6 +70,49 @@ class WorkflowContractTests(Isolated):
                 self.assertFalse(any('planning' in name or 'jobs/' in name for name in files))
                 self.assertEqual(sources.read(self.store, self.store.read(p['id']), p['sources'][0]), example['source'])
 
+    def test_old_count_in_words_recovers_locally_without_weakening_manual_checks(self):
+        _, p, reply = self.start('paraphrase')
+        quote = 'Failover requires at least one standby replica.'
+        p = sources.capture(self.store, p['id'], quote.encode(), expected_revision=p['revision'])
+        first = reply['facts'][0]
+        first.update(value=1, unit='standby replica', statement='A standby is required.',
+                     evidence=[{'source_id': p['sources'][-1]['id'], 'quote': quote}])
+        planning_responses.save(self.store, p, reply)
+        with self.assertRaises(Invalid):
+            evidence.verify(self.store, p, evidence.locate(self.store, p, [first]))
+        with mock.patch.object(evidence, 'read', wraps=evidence.read) as reads:
+            evidence.validated_proposal(self.store, p, reply)
+            self.assertEqual(reads.call_count, len(p['sources']))
+        engine = Engine(self.store)
+        result = api.action(engine, {'action': 'suggest', 'id': p['id'], 'saved_only': True,
+                                     'expected_revision': p['revision']})
+        self.assertEqual(result['facts'][0]['value'], quote)
+        self.assertEqual(len(result['stories']), 1)
+        self.assertIsNone(result['selected_story'])
+        self.assertIsNone(result['approval'])
+        evidence.verify(self.store, result, result['facts'])
+
+    def test_count_recovery_rejects_mismatches_compounds_and_chart_values(self):
+        _, p, reply = self.start('paraphrase')
+        for quote in ('Two nodes.', 'Twenty-one nodes.', 'Minus one node.', 'One node.', 'One worker.'):
+            with self.subTest(quote=quote):
+                current = sources.capture(self.store, p['id'], quote.encode(), expected_revision=p['revision'])
+                p = current
+                first = reply['facts'][0]
+                first.update(value=1, unit='node', statement='One node is enough.',
+                             evidence=[{'source_id': p['sources'][-1]['id'], 'quote': quote}])
+                reply['stories'][0]['blocks'][0]['quantitative'] = quote == 'One node.'
+                self.assertEqual([f['id'] for f in evidence.validated_proposal(self.store, p, reply)], ['f2'])
+
+    def test_saved_only_never_falls_back_to_an_assistant(self):
+        _, p, reply = self.start('paraphrase')
+        assistant = mock.Mock()
+        for flags in ({'saved_only': True}, {'saved_only': True, 'fresh': True}, {'saved_only': 'yes'}):
+            with self.assertRaises(Invalid):
+                api.action(Engine(self.store, assistant=assistant), {'action': 'suggest', 'id': p['id'],
+                           'expected_revision': p['revision'], **flags})
+        assistant.propose.assert_not_called()
+
     def test_validation_failure_is_retained_and_rechecked_without_an_assistant(self):
         example, p, reply = self.start('paraphrase')
         reply['facts'][0]['evidence'][0]['quote'] = 'This quotation is not in the source.'
@@ -80,7 +123,10 @@ class WorkflowContractTests(Isolated):
         engine = Engine(self.store, assistant=Assistant())
         with self.assertRaises(AssistantFailure): engine.propose(p['id'], expected_revision=p['revision'])
         self.assertEqual(self.store.read(p['id']), p)
-        self.assertTrue(Engine(self.store).inspect(p['id'])['planning_response']['available'])
+        status = Engine(self.store).inspect(p['id'])['planning_response']
+        self.assertTrue(status['available'] and status['blocked'])
+        self.assertIn(reply['facts'][0]['statement'], status['detail'])
+        self.assertIn('quotation', status['detail'])
         with self.assertRaises(AssistantFailure): Engine(self.store).propose(p['id'], expected_revision=p['revision'])
         self.assertEqual(calls, ['planning'])
         self.assertEqual(planning_responses.load(self.store, p), reply)

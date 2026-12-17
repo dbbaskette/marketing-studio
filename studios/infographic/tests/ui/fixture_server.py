@@ -97,6 +97,7 @@ def main():
     parser.add_argument('--research-runtime', type=Path)
     parser.add_argument('--editor', action='store_true')
     parser.add_argument('--copy', action='store_true')
+    parser.add_argument('--saved-plan', action='store_true')
     parser.add_argument('--suite', action='store_true')
     parser.add_argument('--recover-image', action='store_true')
     parser.add_argument('--remote',action='store_true')
@@ -144,6 +145,14 @@ def main():
             remote_sources.Client=google_delivery.Client=Google
         engine = Engine(store, executable=args.renderer, assistant=Assistant(slow=args.slow, visual=args.visual, scenario=args.scenario, art=args.recover_image))
         engine.configuration = {'image_provider': 'codex'}
+        if args.saved_plan:
+            from runner import planning_responses
+            example = case('paraphrase')
+            project = store.create('Saved plan')
+            project = sources.capture(store, project['id'], example['source'].encode(), expected_revision=0)
+            reply = captured_answer(example, project['sources'][0]['id'])
+            reply['facts'][0]['evidence'][0]['quote'] = 'Missing quote.'
+            planning_responses.save(store, project, reply)
         if args.editor or args.copy:
             from runner import scene
             from test_visual_pages import project

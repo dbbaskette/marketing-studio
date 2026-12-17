@@ -54,10 +54,13 @@ def quoted_span(source, quote):
 
 
 def locate(store, project, proposed):
+    return _locate({s['id']: read(store, project, s) for s in project['sources']}, proposed)
+
+
+def _locate(captured, proposed):
     """Resolve an assistant's exact unique quotation; never guess ambiguous evidence."""
     records(proposed, 'Facts')
     located = deepcopy(proposed)
-    captured = {source['id']: read(store, project, source) for source in project['sources']}
     for fact in located:
         points = fact.get('evidence', [])
         require(isinstance(points, list), 'Evidence locations must be a list.')
@@ -82,9 +85,39 @@ def locate(store, project, proposed):
     return located
 
 
+_COUNTS = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split()
+
+
+def _written_count(fact, quotes):
+    """Keep a count in prose as source text, never as a chart value or operand."""
+    value = fact['value']
+    unit = spaced(fact['unit']).casefold()
+    if (not number(value) or value not in range(len(_COUNTS)) or unit in UNKNOWN
+            or not unit or not unit[0].isalpha() or 'literal' in fact):
+        return None
+    word = _COUNTS[int(value)]
+    for quote in quotes:
+        words = spaced(quote).casefold()
+        # Only an unambiguous count immediately followed by its literal unit.
+        # Exclude compound numbers, signs, fractions and other quantities.
+        counts = re.findall(r'\b(?:' + '|'.join(_COUNTS) + r')\b', words)
+        if counts != [word] or any(c.isdigit() for c in words):
+            continue
+        if re.search(r'\b(?:minus|negative|point|hundred|thousand|million|billion|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b', words):
+            continue
+        if re.search(r'(?<![\w+−–—/-])' + word + ' ' + re.escape(unit) + r'(?![\w/-])', words):
+            return quote
+    return None
+
+
 def prepare_proposal(store, project, answer):
+    captured = {s['id']: read(store, project, s) for s in project['sources']}
+    return _prepare(captured, answer)
+
+
+def _prepare(captured, answer):
     """Canonicalize generated fields against located evidence, without changing claims."""
-    facts = locate(store, project, answer['facts'])
+    facts = _locate(captured, answer['facts'])
     records(answer['stories'], 'Stories')
     uses = {}
     for story in answer['stories']:
@@ -111,6 +144,11 @@ def prepare_proposal(store, project, answer):
         quotes = [point['quote'] for point in fact.get('evidence', [])]
         calculation = fact.get('calculation')
         if not isinstance(value, str):
+            choices = uses.get(fact['id'])
+            if calculation is None and choices and not any(choices):
+                wording = _written_count(fact, quotes)
+                if wording:
+                    fact['value'] = wording
             continue
         if (fact['id'] in quantitative_ids or isinstance(calculation, dict)) and len(value) <= 100 and NUMBERS.fullmatch(value):
             exact = Decimal(value)
@@ -131,26 +169,35 @@ def prepare_proposal(store, project, answer):
                         if Decimal(m.group()) == Decimal(str(fact['value']))}
             if len(literals) == 1:
                 fact['literal'] = literals.pop()
-    return locate(store, project, facts)
+    return facts
 
 
-def validated_proposal(store, project, answer):
+def validated_proposal(store, project, answer, *, rejected=None):
     """Only checked facts and reproducible dependent calculations reach story selection."""
     raw = records(answer['facts'], 'Facts')
     require(1 <= len(raw) <= 12, 'Select one to twelve relevant source-backed assertions for this page.')
-    prepared, valid, problems = {}, {}, []
+    # A captured research report can be expensive to validate. Use one checked
+    # snapshot for all facts in this proposal, never across requests or revisions.
+    captured = {s['id']: read(store, project, s) for s in project['sources']}
+    prepared, valid, problems = {}, {}, {} if rejected is None else rejected
+
+    def reject(key, reason):
+        claim = raw[key].get('statement')
+        label = spaced(claim)[:160] if text(claim) else key
+        problems[key] = f'“{label}” — {reason}'
+
     for key, fact in raw.items():
         try:
-            prepared[key] = prepare_proposal(store, project, {'facts': [fact], 'stories': answer['stories']})[0]
+            prepared[key] = _prepare(captured, {'facts': [fact], 'stories': answer['stories']})[0]
         except Invalid as failure:
-            problems.append(str(failure))
+            reject(key, failure)
     for key, fact in prepared.items():
         if fact.get('calculation') is not None:
             continue
         try:
-            valid[key] = verify(store, project, [fact])[0]
+            valid[key] = _verify(captured, project, [fact])[0]
         except Invalid as failure:
-            problems.append(str(failure))
+            reject(key, failure)
     pending = {key: fact for key, fact in prepared.items() if fact.get('calculation') is not None}
     while pending:
         progressed = False
@@ -158,7 +205,7 @@ def validated_proposal(store, project, answer):
             calc = fact['calculation']
             operands = calc.get('operands') if isinstance(calc, dict) else None
             if not isinstance(operands, list) or not all(isinstance(ref, str) for ref in operands):
-                problems.append('A calculation needs named numeric operands.')
+                reject(key, 'A calculation needs named numeric operands.')
                 del pending[key]; progressed = True; continue
             if not all(ref in valid for ref in operands):
                 continue
@@ -174,22 +221,26 @@ def validated_proposal(store, project, answer):
                 if fact.get(field, '') in UNKNOWN and len(contexts) == 1:
                     fact[field] = next(iter(contexts))
             try:
-                verify(store, project, [*valid.values(), fact])
+                _verify(captured, project, [*valid.values(), fact])
             except Invalid as failure:
-                problems.append(str(failure))
+                reject(key, failure)
             else:
                 valid[key] = fact
             del pending[key]; progressed = True
         if not progressed:
-            problems.append('Calculations refer to unsupported or circular operands.')
+            for key in pending:
+                reject(key, 'Calculations refer to unsupported or circular operands.')
             break
-    require(bool(valid), problems[0] if problems else 'No source-backed assertions were returned.')
-    return verify(store, project, [valid[key] for key in raw if key in valid])
+    require(bool(valid), next(iter(problems.values()), 'No source-backed assertions were returned.'))
+    return _verify(captured, project, [valid[key] for key in raw if key in valid])
 
 
 def verify(store, project: dict, proposed: list[dict]) -> list[dict]:
+    return _verify({s['id']: read(store, project, s) for s in project['sources']}, project, proposed)
+
+
+def _verify(source_text, project, proposed):
     facts = records(proposed, 'Facts')
-    source_text = {source['id']: read(store, project, source) for source in project['sources']}
     for fact in facts.values():
         require(fact.get('status') == 'supplied', 'Supplied-only work cannot claim independent corroboration.')
         require(text(fact.get('statement')), 'Describe the supplied assertion.')

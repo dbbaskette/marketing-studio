@@ -137,7 +137,12 @@ a conversation authors them directly, avoiding a nested planning job.
 An unsuccessful native planning response is saved privately, bound to the same
 source, brief and project revision. Repeating `suggest` revalidates that response
 locally; use `suggest ID --fresh --expected-revision N` only when you intend a new
-assistant request. The action JSON equivalent is `"fresh": true`. Manual `facts`
+assistant request. The action JSON equivalent is `"fresh": true`.
+**Use saved plan** sends `"saved_only": true` and can never start an assistant
+request. If the same check already failed, Story shows the reason and offers
+source review or an explicit new request. Descriptive blocks can keep a uniquely
+quoted small count in words as text when it matches the proposed number and
+unit. Charts and calculations still require literal numeric evidence. Manual `facts`
 and `stories` adoption remains strict: it requires literal values, exact captured
 locations or reproducible calculations rather than generated-field normalization.
 

@@ -3,6 +3,7 @@ from .contracts import MAX_RECORD_BYTES, basis, canonical, digest
 from .validation import require, sha
 from .workspace import _atomic, _json
 
+CHECK_VERSION = 2
 LIMIT = MAX_RECORD_BYTES + 16_384
 
 
@@ -21,7 +22,8 @@ def load(store, project):
     if not path.exists():
         return None
     ref = _json(store.root, path.relative_to(store.root).as_posix(), 8192)
-    require(isinstance(ref, dict) and set(ref) == {'schema', 'response', 'accepted', 'problem'}
+    require(isinstance(ref, dict) and set(ref) - {'checked_with'} == {'schema', 'response', 'accepted', 'problem'}
+            and type(ref.get('checked_with', 0)) is int
             and type(ref['schema']) is int and ref['schema'] == 1
             and sha(ref['response']) and type(ref['accepted']) is bool
             and (ref['problem'] is None or isinstance(ref['problem'], str) and len(ref['problem']) <= 1000),
@@ -62,7 +64,7 @@ def accepted(store, ident):
 def rejected(store, ident, problem):
     path = pointer(store, ident)
     ref = _json(store.root, path.relative_to(store.root).as_posix(), 8192)
-    _atomic(path, canonical({**ref, 'problem': str(problem)[:1000]}))
+    _atomic(path, canonical({**ref, 'problem': str(problem)[:1000], 'checked_with': CHECK_VERSION}))
 
 
 def status(store, project):
@@ -72,6 +74,7 @@ def status(store, project):
         if answer is not None:
             ref = _json(store.root, pointer(store, project['id']).relative_to(store.root).as_posix(), 8192)
             result['detail'] = ref['problem']
+            result['blocked'] = bool(ref['problem'] and ref.get('checked_with') == CHECK_VERSION)
         return result
     except (ValueError, OSError):
         return {'available': False, 'problem': 'The saved planning response cannot be read safely. Your source material is kept.'}
