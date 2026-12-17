@@ -10,6 +10,7 @@ const cases = {
   slides: ['tests/slide_review_fixture.py', 'training', '--rendered', '--review-fixes'],
   home: ['tests/library_visual_server.py'],
   copy: ['studios/infographic/tests/ui/fixture_server.py', '--renderer', executablePath, '--copy'],
+  savedPlan: ['studios/infographic/tests/ui/fixture_server.py', '--renderer', executablePath, '--saved-plan'],
   editor: ['studios/infographic/tests/ui/fixture_server.py', '--renderer', executablePath, '--editor'],
   info: ['studios/infographic/tests/ui/fixture_server.py', '--renderer', executablePath],
   stopped: ['studios/training/tests/ui/training_plan_fixture.py', '--desk', '--stopped-deck'],
@@ -441,6 +442,20 @@ async function checkLauncher(p) {
     const failed = [];
     for (const studio of process.argv.length > 2 ? process.argv.slice(2) : Object.keys(cases))
       await fixture(browser, studio, async (p, studio, meta) => {
+        if (studio === 'savedPlan') {
+          await p.getByText('Open Saved plan', {exact:true}).click();
+          await p.getByRole('button',{name:'Use saved plan'}).first().click();
+          await p.getByText('This story needs a correction').waitFor();
+          assert.match(await p.locator('main').innerText(), /Queues decouple senders/);
+          assert.equal(await p.getByRole('button',{name:'Use saved plan'}).count(), 0);
+          assert.deepEqual(await p.evaluate(async () => (await request('/api/fixture-calls')).calls), []);
+          await p.getByRole('button',{name:'Review source material'}).first().click();
+          await p.locator('[data-ig-part=sources][open]').waitFor();
+          await p.getByRole('button',{name:'Ask for a new plan'}).click();
+          await p.getByRole('button',{name:'Use this story'}).first().waitFor();
+          assert.deepEqual(await p.evaluate(async () => (await request('/api/fixture-calls')).calls), ['story']);
+          return;
+        }
         if (studio === 'copy') {
           await p.getByText('Open Explain detection and response', {exact:true}).click();
           await p.getByRole('button',{name:'Edit story copy'}).first().click();

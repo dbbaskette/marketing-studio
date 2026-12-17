@@ -68,7 +68,7 @@ def verify(project: dict, proposals: list[dict]) -> list[dict]:
     return deepcopy(proposals)
 
 
-def usable_proposals(project: dict, proposals: list[dict]) -> list[dict]:
+def usable_proposals(project: dict, proposals: list[dict], *, rejected=None) -> list[dict]:
     """Keep useful generated alternatives when another fails native validation.
 
     Manual authoring remains strict. Every accepted proposal passes the complete
@@ -81,6 +81,13 @@ def usable_proposals(project: dict, proposals: list[dict]) -> list[dict]:
     for proposal in proposals:
         try:
             proposal = generated_scope_notes(project, proposal)
+            if rejected:
+                for block in records(proposal.get('blocks'), 'Story blocks').values():
+                    refs = block.get('fact_ids')
+                    if isinstance(refs, list):
+                        for key in refs:
+                            if isinstance(key, str) and key in rejected:
+                                raise Invalid(f'{str(block.get("title") or "Story")[:100]} — {rejected[key]}')
             verified = verify(project, accepted + [proposal])
         except Invalid as failure:
             problems.append(str(failure))

@@ -95,17 +95,19 @@ class Engine:
                 and review_checked and sources_intact)
         return found
 
-    def propose(self, ident, *, expected_revision, automatic=False, fresh=False):
+    def propose(self, ident, *, expected_revision, automatic=False, fresh=False, saved_only=False):
         with file_lock(self.store._project(ident) / 'jobs/author.lock'):
-            return self._propose(ident, expected_revision=expected_revision, automatic=automatic, fresh=fresh)
+            return self._propose(ident, expected_revision=expected_revision, automatic=automatic, fresh=fresh, saved_only=saved_only)
 
-    def _propose(self, ident, *, expected_revision, automatic=False, fresh=False):
+    def _propose(self, ident, *, expected_revision, automatic=False, fresh=False, saved_only=False):
         """The page may request a confined author; a conversation supplies its own data."""
         project = self.store.read(ident)
         self.store.expect(project, expected_revision)
         require(bool(project['sources']), 'Add supplied information before asking for story suggestions.')
         require(type(fresh) is bool, 'A fresh planning request must be an explicit choice.')
         answer = planning_responses.load(self.store, project)
+        require(type(saved_only) is bool and not (saved_only and fresh), 'Choose either the saved plan or a new one.')
+        require(not saved_only or answer is not None, 'The saved plan changed. Reopen the infographic to see the current step.')
         if answer is None or fresh:
             require(self.assistant is not None, 'No planning assistant is configured. Use the conversation commands to author facts and stories.')
             captured = [{'id': source['id'], 'text': sources.read(self.store, project, source)}
@@ -126,10 +128,11 @@ class Engine:
             current = self.store.read(ident)
             self.store.expect(current, expected_revision)
             try:
-                facts = evidence.validated_proposal(self.store, current, answer)
+                rejected = {}
+                facts = evidence.validated_proposal(self.store, current, answer, rejected=rejected)
                 candidate = deepcopy(current)
                 candidate['facts'] = facts
-                proposals = stories.usable_proposals(candidate, answer['stories'])
+                proposals = stories.usable_proposals(candidate, answer['stories'], rejected=rejected)
                 changes = {'facts': facts, 'stories': proposals}
                 if automatic:
                     require(not proposals[0].get('omissions'), 'The recommended story omits required content. Choose a direction explicitly.')

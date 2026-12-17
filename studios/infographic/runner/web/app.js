@@ -330,7 +330,11 @@ async function recoverActivity(id,owner) {
 }
 // Said of the infographic: what research keeps is said on its own card (#379).
 const stoppedWords='Stopped. Nothing is running for it now, and your saved infographic is kept.';
+function inlinePlanIssue(result) {
+  return result?.reason==='proposal-review' && held?.planning_response?.blocked && !held.project.stories.length;
+}
 function recoveredNotice(result) {
+  if(inlinePlanIssue(result))return;
   if(result?.state==='stopped'){toast(stoppedWords);return;}
   if(result?.state==='interrupted'){error(result.problem+' '+result.next);return;}
   if(result?.state==='complete')toast('Finished. Your saved work is ready to review.');
@@ -829,7 +833,7 @@ async function openProject(id) {
     // Work this tab is already waiting on shows its own progress; work found running after a
     // reload, or started elsewhere, is followed without being started again.
     if(!running.has(id)&&held.activity?.state==='running')void resumeActivity(id,held.activity);
-    else if(!running.has(id)&&held.activity?.state==='failed'&&held.activity.problem)error(held.activity.problem);
+    else if(!running.has(id)&&held.activity?.state==='failed'&&held.activity.problem&&!inlinePlanIssue(held.activity))error(held.activity.problem);
   }
   catch(failure) {error(failure.message);}
 }
@@ -917,6 +921,25 @@ function followResearch(desk,toolbar,sourceLink,route,story,next,needs,first){
   desk.showResearch=update;
   update(desk.research);
 }
+function planRecovery(plan) {
+  const fresh=()=>action('suggest',{fresh:true});
+  const review=button('Review source material',reviewCapturedSources);
+  const request=button('Ask for a new plan',fresh);
+  if(plan.blocked){
+    const issue=card('This story needs a correction',make('p','',plan.detail),
+      make('p','quiet','Check the source or ask the assistant for a different story using the same material. Only a new plan uses assistant allowance.'),
+      add(make('div','bar'),review,request));
+    issue.setAttribute('role','status');
+    return {label:'Review source material',run:reviewCapturedSources,
+      needs:'One or more claims could not be verified. Your sources are saved.',card:issue};
+  }
+  const run=()=>action('suggest',{saved_only:true});
+  return {label:'Use saved plan',run,needs:'Check the saved plan on this computer, then choose a story. No assistant request.',
+    card:card('Your plan is saved',make('p','','You can continue with your existing research.'),
+      button('Use saved plan',run),detail('Other options',review,
+        make('p','quiet','A new plan starts another assistant request.'),request))};
+}
+
 function renderProject() {
   const p=held.project, selected=p.stories.find(s=>s.id===p.selected_story);
   const nativeReady=selected&&selected.blocks.every(b=>b.visual||b.kind==='numbers'||b.quantitative===true||(b.quantitative!==false&&b.fact_ids.every(id=>typeof p.facts.find(f=>f.id===id)?.value==='number'))||(b.fact_ids.length<=4&&b.fact_ids.every(id=>(p.facts.find(f=>f.id===id)?.statement||'').split(/\s+/).length<=8)));
@@ -934,7 +957,8 @@ function renderProject() {
     updates:()=>{const node=$('ig-stale');if(node){node.scrollIntoView({behavior:calm()?'auto':'smooth',block:'start'});node.querySelector('button')?.focus({preventScroll:true});}}};
   let next=[held.roadmap?.action||'Find the story',run[stage]||run.story],needs=held.roadmap?.needs||'Find the story: your assistant proposes source-backed explanations.';
   if(stage==='choose')needs=p.stories.length>1?'Pick the version that makes your point clearest.':'Use this story or ask for changes.';
-  if(savedPlan&&(!stage||stage==='story')){next=['Check saved proposal',()=>action('suggest')];needs='Check saved proposal: it is checked on this computer, without using assistant allowance.';}
+  const recovery=savedPlan&&!p.stories.length?planRecovery(held.planning_response):null;
+  if(recovery&&(!stage||stage==='story')){next=[recovery.label,recovery.run];needs=recovery.needs;}
   if(p.scene&&needsArtwork){next=['Build page',compose];needs='Build page: this page still needs its artwork.';}
   if(selected&&!nativeReady&&!held.editorial_available&&(!p.scene||!p.scene.visual_version)){next=['Make this story visual',()=>reviseStorySheet(selected,true)];needs='Make this story visual: its labels are too long for diagrams, so your assistant suggests a visual plan first.';}
   else if(selected&&p.scene&&!p.scene.visual_version){next=['Rebuild visual layout',()=>action('visual-layout')];needs='Rebuild visual layout: this page uses an older layout. Rebuilding runs on this computer.';}
@@ -964,7 +988,8 @@ function renderProject() {
       button('Make this story visual',()=>reviseStorySheet(selected,true)),
       nativeReady?button('Rebuild visual layout',()=>action('visual-layout')):make('p','quiet','This older plan uses sentence-length labels. Make a visual plan first so the diagrams remain readable.')));
   }
-  if(!p.stories.length&&(savedPlan||p.sources.length))parts.push(partAt('story',savedPlan?card('Planning response saved',make('p','','Check the saved response locally, without using assistant allowance. Asking for a new plan starts a new assistant request.'),held.planning_response.detail?detail('What needs attention',make('p','',held.planning_response.detail)):null,button('Check saved proposal',()=>action('suggest')),button('Review source material',reviewCapturedSources),button('Ask for a new plan',()=>action('suggest',{fresh:true}))):card('Your brief',make('p','',p.brief.purpose||p.brief.title),make('p','quiet',[p.brief.audience,p.sources.length+(p.sources.length===1?' source':' sources')].filter(Boolean).join(' · ')),button('Find the story',()=>action('suggest')),detail('Advanced: author in your conversation',make('p','','Your assistant can save located facts and story proposals directly from a conversation, using Infographic Studio’s action JSON, without this page or a nested planning assistant. See docs/conversation.md.')))));
+  if(recovery)parts.push(partAt('story',recovery.card));
+  else if(!p.stories.length&&p.sources.length)parts.push(partAt('story',card('Your brief',make('p','',p.brief.purpose||p.brief.title),make('p','quiet',[p.brief.audience,p.sources.length+(p.sources.length===1?' source':' sources')].filter(Boolean).join(' · ')),button('Find the story',()=>action('suggest')),detail('Advanced: author in your conversation',make('p','','Your assistant can save located facts and story proposals directly from a conversation, using Infographic Studio’s action JSON, without this page or a nested planning assistant. See docs/conversation.md.')))));
   if(held.planning_response?.problem)parts.push(card('Saved planning response needs attention',make('p','problem',held.planning_response.problem)));
   let chosenStory=null;
   if(p.stories.length){
@@ -1132,7 +1157,7 @@ function workbench(p,delivery){
   if(bench.project!==p.id){keepBench();bench={project:p.id,element:String(benchStore.elements[p.id]||''),drafts:{...(benchStore.drafts[p.id]||{})},saved:null,failed:'',unchanged:false,focus:false,scroll:null};}
   const names=held.elements||[],n=held.page_revision;
   // With no current page there is nothing to update: say which page this is and the next step.
-  const stage=held.roadmap?.stage,again=stage==='build'?'Build the page again to edit or approve it.':(stage==='choose'?'Choose a story':held.planning_response?.available?'Check the saved proposal':'Find the story')+' and build the page again to edit or approve it.';
+  const stage=held.roadmap?.stage,again=stage==='build'?'Build the page again to edit or approve it.':(stage==='choose'?'Choose a story':held.planning_response?.blocked?'Review source material':held.planning_response?.available?'Use saved plan':'Find the story')+' and build the page again to edit or approve it.';
   const kept=delivery&&!delivery.current&&p.approval;      // a rename kept the approval
   const view=make('section','card stack ig-view');view.append(make('h2','card-title',!delivery?'Page preview':!p.scene?'Earlier page (revision '+pageOf(delivery)+')':kept?'Approved revision '+n+': prepare its files':!delivery.current?'Earlier preview: update it to see your changes':delivery.draft&&p.approval?'Approved revision '+n+': prepare its files':delivery.draft?'Draft page':delivery.approved_current?'Approved delivery':pageOf(delivery)===n?'Approval withdrawn: approve revision '+n+' again':'Earlier approval: review the current revision'));
   const mark=make('div','ig-mark');mark.hidden=true;mark.setAttribute('aria-hidden','true');

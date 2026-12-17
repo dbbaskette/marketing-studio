@@ -75,7 +75,7 @@ FIELDS = {
     'layout': {'arrangement'}, 'visual-layout': set(), 'image-brief': {'data', 'edit'},
     'image-start': {'brief_id', 'provider', 'request_id', 'operation', 'parent'},
     'image-cancel': {'request_id'}, 'image-recover': {'request_id'}, 'art-direct': set(), 'build': {'request_id', 'art_mode'}, 'compose-image': {'asset_id'},
-    'suggest': {'automatic', 'fresh'}, 'edit-text': {'element_id', 'text'},
+    'suggest': {'automatic', 'fresh', 'saved_only'}, 'edit-text': {'element_id', 'text'},
     'preview': set(), 'check': set(), 'review': {'export_id', 'observations', 'then_check', 'copy_checked'}, 'approve': {'then_export'},
     'export': {'draft'}, 'restore': {'revision', 'sha256'},
     'inspect-images': {'then_check'}, 'revise-art': {'change', 'preserve', 'request_id'},
@@ -195,7 +195,8 @@ def action(found, sent):
     if verb == 'compose-image': return found.compose_asset(ident, sent.get('asset_id'), expected_revision=revision)
     if verb == 'suggest':
         require(type(sent.get('automatic', False)) is bool, 'Automatic draft must be an explicit boolean choice.')
-        return found.propose(ident, expected_revision=revision, automatic=sent.get('automatic', False), fresh=sent.get('fresh', False))
+        return found.propose(ident, expected_revision=revision, automatic=sent.get('automatic', False), fresh=sent.get('fresh', False),
+                             saved_only=sent.get('saved_only', False))
     if verb == 'edit-text': return found.edit_text(ident, sent.get('element_id'), sent.get('text'), expected_revision=revision)
     if verb == 'preview': return found.preview(ident, expected_revision=revision)
     if verb == 'check': return found.check(ident, expected_revision=revision)

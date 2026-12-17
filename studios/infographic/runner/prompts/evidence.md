@@ -15,6 +15,8 @@ exact substring of one evidence quote; do not repeat the paraphrase there. For
 example quote="A queue buffers messages.", statement="Queues decouple senders",
 value="buffers messages". Numeric values must be JSON numbers, without unit text
 or formatting; keep the source's exact display spelling in its evidence quote.
+For counts written in words, keep the exact phrase as a text value in a
+descriptive block. Use digits from the source for charts and calculations.
 Preserve numeric period, denominator, conditions and uncertainty
 as separate strings; unknown context stays empty and must be surfaced to the user.
 Derived values need calculation {operator, operands}; never round away mismatches.
