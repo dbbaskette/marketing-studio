@@ -260,7 +260,7 @@ class PageLayoutTests(unittest.TestCase):
             {'run': tab + self.pill('training') + ".fire('click');"}, {'wait': True},
             {'run': self.pill('presentation') + ".fire('click');"}, {'wait': True},
             {'snapshot': 'pill', 'read': []},
-            {'press': 'Open', 'within': '#studio-list'}, {'snapshot': 'card', 'read': []}],
+            {'press': 'Blog Studio', 'within': '#studio-list'}, {'snapshot': 'card', 'read': []}],
             responses={'open': {'link': 'http://127.0.0.1:2/#token=x'}, 'home': self.SHOWN})
         pills = json.loads(shots['drawn']['read']['#probe']['text'])
         self.assertEqual(pills, [
@@ -273,7 +273,7 @@ class PageLayoutTests(unittest.TestCase):
         self.assertEqual(shots['pill']['focused'], 'studio-verbs [data-studio="presentation"]')
         # The card's Open makes the same request, and its focus goes back to its card.
         self.assertEqual(opened('card'), [{'studio': 'presentation'}, {'studio': 'blog'}])
-        self.assertEqual(shots['card']['focused'], 'studio-list [data-studio="blog"] .button')
+        self.assertEqual(shots['card']['focused'], 'studio-list [data-studio="blog"] .studio-open')
 
     def test_a_busy_pill_says_it_is_opening_and_keeps_its_mark(self):
         shots = self.page([
@@ -312,10 +312,23 @@ class PageLayoutTests(unittest.TestCase):
     def test_a_card_that_needs_connect_fills_connect(self):
         cards = {card['studio']: card for card in self.page([{'home': self.SHOWN}, {'snapshot': 'home'}])['home']['cards']}
         self.assertEqual(cards['blog']['filled'], ['Connect'])
-        self.assertEqual(cards['blog']['plain'], ['Open'])
-        self.assertEqual(cards['blog']['actions'], ['Connect', 'Open'])
-        self.assertEqual(cards['presentation']['filled'], ['Return'])
-        self.assertEqual(cards['presentation']['plain'], [])
+        self.assertEqual(cards['blog']['plain'], ['Blog Studio'])
+        self.assertEqual(cards['blog']['actions'], ['Blog Studio', 'Connect'])
+        self.assertEqual(cards['presentation']['filled'], [])
+        self.assertEqual(cards['presentation']['plain'], ['Presentation Studio'])
+
+    def test_ready_cards_use_recent_work_and_keep_unavailable_and_missing_distinct(self):
+        ready = {'state': 'done', 'label': 'Can open', 'detail': 'Setup complete.'}
+        home = {**self.SHOWN, 'studios': [{**studio, 'readiness': ready, 'workspace': None}
+                                          if studio['installed'] else studio for studio in self.SHOWN['studios']],
+                'work_overview': {'blog': {'state': 'saved', 'pending_omitted': 2, 'pending_more_possible': True,
+                                           'items': [{'state': 'needs-you', 'id': '1', 'title': 'Post'},
+                                                     {'state': 'draft', 'id': '2', 'title': 'Post idea'}]},
+                                  'presentation': {'state': 'unavailable'}}}
+        cards = self.page([{'home': home}, {'snapshot': 'home'}])['home']['cards']
+        self.assertEqual([card['status'][1] for card in cards],
+                         ['3+ to review · 1 draft', 'Recent work unavailable', 'Not installed'])
+        self.assertEqual(cards[2]['actions'], ['Install'])
 
     def test_the_studio_status_is_a_state_with_a_bead(self):
         cards = self.page([{'home': self.SHOWN}, {'snapshot': 'home'}])['home']['cards']
@@ -323,7 +336,7 @@ class PageLayoutTests(unittest.TestCase):
         for card in cards:
             with self.subTest(studio=card['studio']):
                 self.assertEqual(card['order'][0], 'studio-symbol')
-                self.assertIn('studio-readiness', card['order'])
+                self.assertIn('studio-footer', card['order'])
                 self.assertIsNotNone(card['status'])
                 self.assertFalse(any('studio-status' in name or 'studio-icon' in name for name in card['order']))
         # A card that the server said nothing about is not called ready.
@@ -664,7 +677,7 @@ class SharedSetupJourneyTests(PageLayoutTests):
             {'name': 'Codex', 'ready': False, 'optional': True, 'detail': 'Not found'}]}
         walk = "const walk = node => [node, ...(node.children || []).flatMap(walk)];"
         shots = self.page([
-            {'home': home}, {'snapshot': 'cards', 'ids': ['ready-computer', 'computer-summary', 'go-check']},
+            {'home': home}, {'snapshot': 'cards', 'ids': ['computer-summary']},
             {'responses': {'computer': {'computer': look}}},
             {'run': '(async () => {' + walk + " walk($('#studio-list')).find(node => /studio-recover/"
                     ".test(node.className || '')).fire('click');"
@@ -675,9 +688,8 @@ class SharedSetupJourneyTests(PageLayoutTests):
         self.assertEqual(cards['blog']['detail'], 'Git was not found on this computer.')
         self.assertEqual(cards['blog']['recover'], 'Check this computer')
         self.assertEqual((cards['presentation']['status'], cards['presentation']['recover']),
-                         (['done', 'Can open'], None))
+                         (['done', 'Ready to start'], None))
         self.assertIn('checked only when you ask', shots['cards']['words']['computer-summary'])
-        self.assertEqual(shots['cards']['words']['go-check'], 'Check this computer')
         # The recovery is a local look at this computer, and the summary then says what it found.
         urls = [request['url'] for request in shots['checked']['requests']]
         self.assertEqual([url.split('/api/')[1] for url in urls], ['computer'])

@@ -3954,15 +3954,25 @@ input.desk-text {
 .work-recent[open] > .work-recent-heading::after { content: '−'; }
 .launch-intro { margin-bottom: .3rem; }
 .studio-card { background: linear-gradient(120deg, var(--studio-wash), var(--card) 68%); border-inline-start: 3px solid var(--studio-color); }
-.studio-card .studio-open.button-filled { background: var(--studio-color); color: var(--on-studio); border-color: var(--studio-color); }
 .studio-readiness .bead,
 .studio-link .bead { width: .5rem; height: .5rem; box-shadow: none; vertical-align: 0; }
 .studio-readiness .bead .icon,
 .studio-link .bead .icon { display: none; }
-.studio-repository > summary { color: var(--quiet); }
-.studio-repository[open] > summary { color: var(--ink); }
-.studio-repository > summary::after { content: '+'; margin-left: .6rem; }
-.studio-repository[open] > summary::after { content: '−'; }
+.studio-repository > summary {
+  display: grid;
+  place-items: center;
+  list-style: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--quiet);
+  font-size: 1.35rem;
+  line-height: 1;
+}
+.studio-repository > summary::-webkit-details-marker { display: none; }
+.studio-repository > summary:is(:hover, :focus-visible),
+.studio-repository[open] > summary { background: var(--studio-wash); color: var(--studio-color); }
 
 /* Infographic Studio: a paper preview on its own quiet ground, and the story outline drawn
    in the studio's colour. */

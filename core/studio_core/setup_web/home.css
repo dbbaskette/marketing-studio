@@ -20,13 +20,14 @@
 
 .studio-list {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 1fr;
   gap: 1rem;
 }
 
 .studio-card {
   display: grid;
   grid-template-columns: 2.5rem minmax(0, 1fr) 8rem;
+  grid-template-rows: auto 1fr auto;
   gap: 0.5rem 0.8rem;
   align-items: start;
   min-height: 0;
@@ -35,32 +36,49 @@
 .studio-card > * + * { margin-top: 0; }
 .studio-card > .studio-symbol { grid-column: 1; grid-row: 1; width: 2.5rem; height: 2.5rem; }
 .studio-card > .studio-symbol > .icon { width: 1.3rem; height: 1.3rem; }
-.studio-name { grid-column: 2; grid-row: 1; align-self: center; font-size: 1.2rem; font-weight: 650; letter-spacing: -0.025em; line-height: 1.25; overflow-wrap: normal; text-wrap: balance; }
+.studio-name { grid-column: 2 / -1; grid-row: 1; align-self: center; font-size: 1.2rem; font-weight: 650; letter-spacing: -0.025em; line-height: 1.25; overflow-wrap: anywhere; text-wrap: balance; }
 .studio-says { grid-column: 1 / 3; grid-row: 2; color: var(--quiet); font-size: 0.93rem; line-height: 1.5; max-width: 42ch; }
-.studio-preview { grid-column: 3; grid-row: 1 / 4; align-self: center; color: var(--studio-color); min-width: 0; }
+.studio-preview { grid-column: 3; grid-row: 2; align-self: center; color: var(--studio-color); min-width: 0; }
 .studio-preview > svg { width: 100%; height: auto; display: block; }
-.studio-readiness { grid-column: 1 / 3; grid-row: 3; display: flex; flex-direction: column; align-items: flex-start; gap: 0.45rem; font-size: 0.8rem; font-weight: 550; min-width: 0; }
+.studio-readiness { min-height: 44px; padding-inline-end: 3.25rem; justify-content: center; display: flex; flex-direction: column; align-items: flex-start; gap: 0.45rem; font-size: 0.8rem; font-weight: 550; min-width: 0; }
 .studio-readiness-detail { font-size: 0.8rem; font-weight: 400; line-height: 1.4; max-width: 46ch; }
 .studio-warning { grid-column: 1 / -1; font-size: 0.85rem; }
-.studio-footer { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.9rem; border-top: 1px solid var(--hair); padding-top: 0.6rem; margin-top: 0.2rem; }
-.studio-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-left: auto; }
+/* Stretch the native title button over the card. Only the separate controls and
+   expanded details sit above its hit area, so blank space opens the studio too. */
+.studio-open {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  scroll-margin-block: 6rem;
+  text-align: start;
+  cursor: pointer;
+}
+.studio-open::after { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: var(--card-round); }
+.studio-open:focus-visible { outline: none; box-shadow: none; }
+.studio-open:focus-visible::after { outline: 3px solid var(--focus); outline-offset: 2px; box-shadow: 0 0 0 7px var(--focus-halo); }
+.studio-open:active::after { background: color-mix(in srgb, var(--studio-color) 7%, transparent); }
+.studio-open[data-busy="true"] { cursor: progress; }
+.studio-arrow { display: grid; place-items: center; flex: none; width: 1.75rem; height: 1.75rem; border-radius: 50%; color: var(--studio-color); background: var(--studio-wash); }
+.studio-arrow .icon { width: 1.1rem; height: 1.1rem; }
+.studio-open:is(:hover, :focus-visible) .studio-arrow { background: var(--studio-color); color: var(--on-studio); }
+.studio-footer { position: relative; grid-column: 1 / -1; border-top: 1px solid var(--hair); padding-top: 0.5rem; margin-top: 0.2rem; }
+.studio-actions { grid-column: 1 / -1; justify-self: end; }
+.studio-actions, .studio-recover, .studio-repository[open] > :not(summary) { position: relative; z-index: 2; }
 .studio-actions > .button { white-space: normal; text-align: center; }
 .studio-repository { min-width: 0; font-size: 0.82rem; }
-.studio-repository > summary { min-height: 2.75rem; display: flex; align-items: center; }
-.studio-repository[open] { flex-basis: 100%; }
+.studio-repository > summary { position: absolute; inset-block-start: 0.5rem; inset-inline-end: 0; z-index: 2; }
 .studio-link { display: flex; flex-direction: column; align-items: flex-start; gap: 0.4rem; font-size: 0.85rem; padding: 0.4rem 0; }
 .studio-link-detail { font-size: 0.8rem; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; }
 .studio-repository .studio-link-detail { padding: 0.2rem 0 0.5rem; }
 .studio-running { font-size: 0.75rem; font-variant-numeric: tabular-nums; padding-top: 0.4rem; }
-
-/* The readiness card: what "Can open" covers, the look at this computer, and account checks,
-   each a ui-kit .state beside its sentence, readable without a tooltip. */
-.readiness-summary > * + * { margin-top: 0.6rem; }
-.readiness-list { display: grid; gap: 0.6rem; margin: 0; }
-.readiness-row { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 0.25rem 1rem; align-items: start; }
-.readiness-row > dt { font-weight: 600; font-size: 0.85rem; }
-.readiness-row > dt .bead { width: 0.75rem; height: 0.75rem; }
-.readiness-row > dd { margin: 0; color: var(--quiet); font-size: 0.9rem; line-height: 1.5; }
 
 .copy-row {
   display: flex;
@@ -245,10 +263,6 @@ body:has(#settings:not([hidden]) .save-bar) .toasts { bottom: calc(5.5rem + env(
     grid-template-columns: 1fr;
   }
 
-  .readiness-row {
-    grid-template-columns: 1fr;
-  }
-
 }
 
 /* --- research sites: ui-kit's table, one row a site, its Remove button at the end ------- */
@@ -258,20 +272,16 @@ body:has(#settings:not([hidden]) .save-bar) .toasts { bottom: calc(5.5rem + env(
   overflow-wrap: anywhere;
 }
 
-/* Format illustrations stay inside opaque object cards; no extra material layer. */
-.studio-list {
-  grid-template-columns: 1fr;
-}
 @media (min-width: 64rem) {
   .studio-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (min-width: 100rem) {
   .studio-list { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .studio-card { grid-template-columns: 2.5rem minmax(0, 1fr); }
+  .studio-card { grid-template-columns: 2.5rem minmax(0, 1fr); grid-template-rows: auto auto 1fr auto; }
+  .studio-name { min-height: 3rem; display: grid; align-items: center; }
   .studio-preview { grid-column: 1 / -1; grid-row: 2; width: 9rem; justify-self: center; }
   .studio-says { grid-column: 1 / -1; grid-row: 3; }
-  .studio-readiness { grid-column: 1 / -1; grid-row: 4; }
-  .studio-actions { flex: 1; }
+  .studio-actions { justify-self: stretch; }
   .studio-actions > .button { width: 100%; }
 }
 @media (max-width: 37.5rem) {
@@ -279,7 +289,7 @@ body:has(#settings:not([hidden]) .save-bar) .toasts { bottom: calc(5.5rem + env(
   .studio-card > .studio-symbol { width: 2.25rem; height: 2.25rem; }
   .studio-name { font-size: 1.08rem; }
   .studio-says { font-size: 0.9rem; }
-  .studio-actions { flex: 1; }
+  .studio-actions { justify-self: stretch; }
   .studio-actions > .button { width: 100%; }
 }
 
@@ -344,7 +354,7 @@ body:has(#settings:not([hidden]) .save-bar) .toasts { bottom: calc(5.5rem + env(
 /* A studio that cannot open now: its state's tag sits at the start of its card. */
 .library-continue .pick-card .tag { align-self: flex-start; }
 
-/* --- Home's hero, Needs you, the launch cards and the readiness ring ------------------- */
+/* --- Home's hero, Needs you and the launch cards ------------------- */
 /* One raised banner with a still wash of the four studio colours and a faint dot grid; the
    four studios as pills that open them; "make" in the four colours. Nothing here loops:
    Needs you's dot pulses three times, Home rises into view once (.home-enter, added by
@@ -520,43 +530,15 @@ body:has(#settings:not([hidden]) .save-bar) .toasts { bottom: calc(5.5rem + env(
 .studio-preview > svg { width: 100%; height: 100%; transition: transform 450ms var(--ease); }
 .studio-card:is(:hover, :focus-within) .studio-preview > svg { transform: translateY(-3px) scale(1.02); }
 
-/* The readiness card: the ring beside the heading and its summary only; the legend below
-   starts at the card's own content edge, as the heading and the buttons do. */
-.readiness-head { display: flex; align-items: center; gap: 1rem; min-width: 0; }
-.readiness-words { flex: 1 1 auto; min-width: 0; }
-.readiness-words > * + * { margin-top: 0.3rem; }
-/* A long workspace folder wraps inside the card, in the quiet words under the heading. */
-#summary-text { color: var(--quiet); font-size: 0.9rem; overflow-wrap: anywhere; }
-.readiness-summary > .readiness-list { margin-top: 1.1rem; }
-.readiness-ring {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 3.5rem;
-  height: 3.5rem;
-  border-radius: 50%;
-  background: conic-gradient(var(--done-fill) var(--ready-share), var(--well) 0);
-  flex: none;
-  font-size: 0.9rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.readiness-ring[hidden] { display: none; }
-.readiness-ring::after { content: ''; position: absolute; inset: 6px; border-radius: 50%; background: var(--card); }
-.readiness-ring > span { position: relative; z-index: 1; }
-
-/* Home rises into view once, a part at a time. */
 @keyframes home-rises { from { opacity: 0; transform: translateY(14px); } }
 .home-enter > .launch-intro,
 .home-enter [data-work-group="needs-you"],
-.home-enter .studio-card,
-.home-enter > #readiness { animation: home-rises 600ms var(--ease) both; }
+.home-enter .studio-card { animation: home-rises 600ms var(--ease) both; }
 .home-enter [data-work-group="needs-you"] { animation-delay: 70ms; }
 .home-enter .studio-card:nth-child(1) { animation-delay: 140ms; }
 .home-enter .studio-card:nth-child(2) { animation-delay: 210ms; }
 .home-enter .studio-card:nth-child(3) { animation-delay: 280ms; }
 .home-enter .studio-card:nth-child(n + 4) { animation-delay: 350ms; }
-.home-enter > #readiness { animation-delay: 420ms; }
 
 @media (max-width: 52rem) {
   .launch-intro { padding: 1.5rem 1.5rem 1.4rem; }
@@ -572,8 +554,7 @@ body:has(#settings:not([hidden]) .save-bar) .toasts { bottom: calc(5.5rem + env(
   .work-pulse,
   .home-enter > .launch-intro,
   .home-enter [data-work-group="needs-you"],
-  .home-enter .studio-card,
-  .home-enter > #readiness { animation: none; }
+  .home-enter .studio-card { animation: none; }
   .studio-verb,
   .studio-card,
   .studio-card::after,

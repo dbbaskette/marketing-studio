@@ -38,16 +38,6 @@
         <section id="work-overview" class="stack" aria-label="Saved work across studios"></section>
         <div id="shared-recovery" class="stack" hidden></div>
         <div id="studio-list" class="studio-list"></div>
-        <section id="readiness" class="card readiness-summary" aria-labelledby="readiness-heading">
-          <div class="readiness-head"><div id="readiness-ring" class="readiness-ring" aria-hidden="true" hidden><span id="readiness-count"></span></div>
-            <div class="readiness-words"><h3 id="readiness-heading" class="card-title">Ready when you are</h3><p id="summary-text"></p></div></div>
-          <dl class="readiness-list">
-            <div class="readiness-row"><dt id="ready-open"></dt><dd>Each card says whether it <strong>can open</strong>: shared setup is finished and the assistant and Git are on this computer. A card that <strong>needs setup</strong> says what is missing and how to fix it.</dd></div>
-            <div class="readiness-row"><dt id="ready-computer"></dt><dd><span id="computer-summary"></span></dd></div>
-            <div class="readiness-row"><dt id="ready-accounts"></dt><dd>Assistant sign-in, and Google access when you deliver to Google, are checked by each studio when a task needs them. Looking at this page or checking this computer never signs in, installs studios, prepares workspaces or starts paid work.</dd></div>
-          </dl>
-          <div class="bar"><button type="button" id="go-check" data-view="computer" class="button">Check this computer</button><button type="button" data-view="settings" class="button">Change settings</button></div>
-        </section>
         <section id="network-access" class="card" hidden aria-labelledby="network-heading">
           <h3 id="network-heading" class="card-title">Continue on your phone</h3>
           <p>Connect to the same trusted Wi-Fi and open this private link. Your work and assistant stay on this computer.</p>
@@ -215,7 +205,7 @@
       </section>
       <section id="computer" class="stack" hidden>
         <div class="intro"><h2 class="large-title">This computer</h2><p class="lede">Check the tools your studios need on this computer.</p></div>
-        <section class="card"><h3 id="computer-results-heading" class="card-title" tabindex="-1">Tools</h3><ul id="computer-results" class="computer-items"><li class="quiet">Run a check to see what is installed.</li></ul><p class="field-hint quiet">Each studio checks sign-in when you use it. A check looks for commands on this computer and reads Git’s own settings: it signs in to nothing, installs nothing and starts no work.</p></section>
+        <section class="card"><h3 id="computer-results-heading" class="card-title" tabindex="-1">Tools</h3><p class="quiet" id="computer-summary"></p><ul id="computer-results" class="computer-items"><li class="quiet">Run a check to see what is installed.</li></ul><p class="field-hint quiet">Each studio checks sign-in when you use it. A check looks for commands on this computer and reads Git’s own settings: it signs in to nothing, installs nothing and starts no work.</p></section>
       </section>
     </main>
   </div>

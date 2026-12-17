@@ -35,7 +35,7 @@ bash install.sh
 marketing-studio
 ```
 
-**3. Choose a studio on Home.** To go directly to the lesson example below, run `marketing-studio open training`. Individual installations have their own launch commands in the studio READMEs above.
+**3. Open a studio from Home.** Click or tap its card to launch it. Choose **⋯** for version and workspace details. To go directly to the lesson example below, run `marketing-studio open training`. Individual installations have their own launch commands in the studio READMEs above.
 
 <details>
 <summary><strong>Install the current source or choose a subset of studios</strong></summary>
