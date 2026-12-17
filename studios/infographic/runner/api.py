@@ -72,7 +72,7 @@ FIELDS = {
     'team-share': {'export_id', 'include_editable', 'source_ids', 'asset_ids','inventory_digest','expected_head','expected_claim','expected_connection','confirm_private'},
     'google-deliver': {'export_id', 'request_id', 'account', 'folder', 'reconcile'},
     'facts': {'data'}, 'stories': {'data'}, 'select': {'story_id'}, 'story-copy': {'story_id', 'copy'}, 'brand': {'data'},
-    'fit-story': set(), 'layout': {'arrangement'}, 'visual-layout': set(), 'image-brief': {'data', 'edit'},
+    'fit-story': set(), 'layout': {'arrangement'}, 'visual-layout': {'poster'}, 'image-brief': {'data', 'edit'},
     'image-start': {'brief_id', 'provider', 'request_id', 'operation', 'parent'},
     'image-cancel': {'request_id'}, 'image-recover': {'request_id'}, 'art-direct': set(), 'build': {'request_id', 'art_mode'}, 'compose-image': {'asset_id'},
     'suggest': {'automatic', 'fresh', 'saved_only'}, 'edit-text': {'element_id', 'text'},
@@ -161,7 +161,10 @@ def action(found, sent):
         return {'removed': fit['omitted_captions']}
     if verb == 'layout': return scene.adopt(store, ident, expected_revision=revision, arrangement=sent.get('arrangement', 'infographic'))
     if verb == 'visual-layout':
-        project = scene.adopt(store, ident, expected_revision=revision, arrangement='infographic')
+        if _then(sent, 'poster'):
+            project = scene.tall_poster(store, ident, expected_revision=revision)
+        else:
+            project = scene.adopt(store, ident, expected_revision=revision, arrangement='infographic')
         return found.preview(ident, expected_revision=project['revision'])
     if verb == 'art-direct': return found.prepare_art(ident, expected_revision=revision)
     if verb == 'inspect-images':

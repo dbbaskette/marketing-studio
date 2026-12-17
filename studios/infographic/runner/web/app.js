@@ -47,7 +47,7 @@ async function pageSizes(){
   if(!PAGE_SIZES.length){const found=await request('/api/status');PAGE_SIZES=(found.sizes||[]).map(s=>[s.id,s.label,s.detail,s.suits||'']);}
   return PAGE_SIZES;
 }
-const emptyIntake = () => ({research_first:false, materials: [], library: [], imported: [], step: 0, title: '', text: '', direction: 'suggest', audience: '', purpose: '', must: '', locked: '', exclusions: '', preset: 'a4'});
+const emptyIntake = () => ({research_first:false, materials: [], library: [], imported: [], step: 0, title: '', text: '', direction: 'suggest', audience: '', purpose: '', must: '', locked: '', exclusions: '', preset: 'poster'});
 const draft = emptyIntake();
 let intakeLoaded=false, missingCaptures=[];
 const privateIntake = new Drafting.Intake(async sent => {
@@ -1036,7 +1036,9 @@ function renderProject() {
   if(delivery||p.scene){const page=workbench(p,delivery);if(page&&page.dataset){page.dataset.zone='work';page.dataset.igPart='page';}parts.push(page);}
   parts.push(chosenStory);
   if(p.scene) {
-    parts.push(detail('Layout alternatives',button('Visual infographic',()=>nativeReady?action('visual-layout'):reviseStorySheet(selected,true)),button('Stacked blocks',()=>action('layout',{arrangement:'stack'})),button('Two columns',()=>action('layout',{arrangement:'columns'}))));
+    parts.push(detail('Layout alternatives',
+      !p.scene.page_count&&p.brief.preset!=='poster'&&nativeReady&&!Object.keys(p.stale||{}).length?button('Make a tall poster',()=>posterSheet(p)):null,
+      button('Visual infographic',()=>nativeReady?action('visual-layout'):reviseStorySheet(selected,true)),button('Stacked blocks',()=>action('layout',{arrangement:'stack'})),button('Two columns',()=>action('layout',{arrangement:'columns'}))));
     if(p.scene.art_regions?.length)parts.push(partAt('artwork',detail('Artwork and image brief',card('Explanatory artwork',button('Revise this artwork',reviseArtSheet),make('p','',p.scene.art_mode==='editorial'?'The whole poster is one image. Revise it to correct printed text or artwork.':'Labels and chart marks stay editable alongside the illustration.'),...p.assets.map(a=>button('Compose saved image '+a.id,()=>action('compose-image',{asset_id:a.id}))),button('Suggest precise art direction',()=>action('art-direct')),detail('Advanced: write the art direction yourself',button('Describe subjects and relationships',artSheet)),...p.image_briefs.map(b=>detail('Saved image brief',make('pre','ig-csv-preview',b.prompt),button('Generate artwork using selected provider',()=>startImage(b))))))));
     if(delivery?.current)parts.push(partAt('review',finishCard(p,delivery,checked,approved)));
   }
@@ -1180,6 +1182,14 @@ function ledgerItem(name,words,state,detail){
   const bead=make('span','bead');bead.dataset.state=state;bead.setAttribute('aria-hidden','true');
   return add(make('div','ig-ledger-item'),make('span','quiet',name),add(make('strong','state'),bead,document.createTextNode(words)),detail?make('span','quiet ig-ledger-detail',detail):null);
 }
+function posterSheet(p){
+  if(Object.keys(bench.drafts).length){error('Save or discard your unsaved words before changing the layout.');return;}
+  sheet('Make a tall poster?',make('p','','Fit the saved story on one editable page. Keep every section, caption and source. No image request.'),
+    make('p','quiet','This replaces the current layout and clears approval. Page-only edits and artwork stay in History.'),
+    add(make('div','bar'),button('Create tall poster',async()=>{
+      if(await rendererReady()&&here(p.id))await action('visual-layout',{poster:true},p.revision);
+    },true),button('Cancel',closeSheet)));
+}
 function workbench(p,delivery){
   if(bench.project!==p.id){keepBench();bench={project:p.id,element:String(benchStore.elements[p.id]||''),drafts:{...(benchStore.drafts[p.id]||{})},saved:null,failed:'',unchanged:false,focus:false,scroll:null};}
   const names=held.elements||[],n=held.page_revision;
@@ -1202,6 +1212,7 @@ function workbench(p,delivery){
     const zooming=add(make('div','ig-page-tools ig-zoom'),fit,actual);
     if(delivery.current&&p.scene?.page_count){
       const count=p.scene.page_count;
+      if(!Object.keys(p.stale||{}).length)zooming.append(button('Make a tall poster',()=>posterSheet(p)));
       view.append(make('p','quiet',count+' pages · PDF keeps page breaks. PNG and SVG scroll as one image.'));
       for(let i=0;i<count;i++)zooming.append(free(button('Page '+(i+1),()=>{
         const jump=()=>{scroll.scrollTop=img.clientHeight*i/count;};
@@ -1622,7 +1633,7 @@ async function fitStory(story,r){
       if(await rendererReady())await action('build',{request_id:requestId(),art_mode:'shorten'},r.revision);
     },true);
     sheet(complete?'Fit on one page':'Choose another layout',
-      make('p','',result.problem||(cuts.length?'Review the captions that would be left off the page.':'Everything fits with tighter spacing. All wording stays.')),
+      make('p','',result.problem||(cuts.length?'Review the captions that would be left off the page.':'Everything fits on one page. All wording stays.')),
       cuts.length?list(cuts.map(c=>c.section+' · '+c.label+' — '+c.caption)):null,
       make('p','quiet','Your original story stays saved. No assistant or image request.'),
       add(make('div','bar'),complete?build:null,multiplePages(story,r),button('Edit story copy',()=>storyCopy(story)),button('Cancel',closeSheet)));
@@ -1682,15 +1693,18 @@ async function compose(){
     };
     if(!p.scene){
       if(held.editorial_available&&canDraw)option('editorial','Editorial poster');
+      if(held.local_design==='data')option('data','Data graphic · exact values');
+      else option('technical','Technical poster · editable');
       if(canDraw&&(planned||held.editorial_available))option('illustrated','Editable with illustration');
       option('diagram','Editable graphics');
       if(story.blocks.length>1)option('multipage','Multiple pages · keep all text');
-      format.input.value=held.editorial_available&&canDraw?'editorial':planned&&canDraw?'illustrated':'diagram';
+      format.input.value=held.editorial_available&&canDraw?'editorial':held.local_design||'diagram';
     }
     const note=make('p','quiet');note.setAttribute('aria-live','polite');
     const explain=()=>{
       const mode=p.scene?(p.scene.art_mode==='editorial'?'editorial':planned?'illustrated':'diagram'):format.input.value;
-      note.textContent=mode==='multipage'?'Split at section boundaries. Download a multipage PDF or a continuous PNG or SVG. No image request.':mode==='editorial'?
+      note.textContent=mode==='technical'?'Draw the story on this computer. You can edit the labels and keep each connection intact.':
+        mode==='data'?'Chart marks use the saved values and units. No image request.':mode==='multipage'?'Split at section boundaries. Download a multipage PDF or a continuous PNG or SVG. No image request.':mode==='editorial'?
         'Your image provider receives the page copy and source names. Check the printed words before approval. '+capability.disclosure:
         mode==='illustrated'?'Edit the words separately from the illustration. '+capability.disclosure:
         (canDraw?'':'Image generation is unavailable. ')+'Build with editable text and graphics on this computer. No image request.';
@@ -1698,12 +1712,11 @@ async function compose(){
     format.input.addEventListener('change',explain);
     explain();
     sheet('Build this page',make('h3','card-title',story.headline),make('p','',story.takeaway),
-      p.scene?null:add(make('div','stack'),...story.blocks.map(block=>add(make('div','stack'),
+      p.scene?null:detail('Review story copy',...story.blocks.map(block=>add(make('div','stack'),
         make('strong','',block.title),make('p','',block.text),
         ...(block.visual?.nodes||[]).map(node=>make('p','quiet',[node.label,node.caption].filter(Boolean).join(' — '))))),
         story.qualifications.length?list(story.qualifications):null,button('Edit story copy',()=>storyCopy(story))),
       p.scene?null:format.wrap,
-      !p.scene&&!held.editorial_available?make('p','field-hint','This story uses precise wording, dates, links or measurements. Keep those elements editable.'):null,
       note,add(make('div','bar'),button('Create draft',async()=>{
       if(held.project.id!==p.id||held.project.revision!==p.revision){error('The page changed. Open Build page again to review the current copy.');return;}
       const art_mode=p.scene?'story':format.input.value;

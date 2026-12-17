@@ -12,6 +12,8 @@ ICONS = (
     "users",
     "network",
     "cycle",
+    "clock",
+    "archive",
     "check",
     "chart",
 )
@@ -77,6 +79,8 @@ def icon_for(text):
     for words, icon in (
         (("secur", "protect", "threat"), "shield"),
         (("database", "storage", "data service"), "database"),
+        (("archived", "archive", "log files"), "archive"),
+        (("point in time", "point-in-time", "recovery point", "deadline"), "clock"),
         (("restart", "cycle", "refresh"), "cycle"),
         (("cloud",), "cloud"),
         (("server", "instance", "runtime"), "server"),

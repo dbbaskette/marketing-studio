@@ -5,7 +5,10 @@ specific to the supplied takeaway. Plan connected illustrated moments with
 expressive scale, asymmetric open spaces for the copy and a clear path from
 headline to conclusion. For a lifecycle, a ribbon can carry one recognizable
 subject through changing stages. For a system, use a cutaway or exploded view.
-Vary the visual language to fit the subject. Avoid panels, stock icons, boxed
+Choose a distinctive art medium for this subject. Give yourself artistic freedom.
+Use expressive color, contrasting warm and cool accents, and one dramatic focal
+point. Carry the same subject through a change of state. Use color consistently
+for roles, plus position or silhouette so that meaning survives grayscale. Avoid panels, stock icons, boxed
 sections and decorative charts. Use the selected brand's palette and imagery.
 Return style, reading_order, acceptance, reference_assets (empty unless provided)
 and objects. Each object needs id, region_id "poster", count (positive integer),

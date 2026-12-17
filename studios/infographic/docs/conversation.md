@@ -60,7 +60,7 @@ replaced or removed source drops only the facts that quote it, named with why un
 kept and marked. Earlier revisions remain.
 
 Page sizes come from one table (`contracts.PRESETS`, served to the page by `/api/status`
-as `sizes`): `a4`, `letter` and `digital` (1080 × 1350) are portrait; `widescreen`
+as `sizes`): `a4`, `letter`, `digital` (1080 × 1350) and `poster` (1200 × 2160) are portrait; `widescreen`
 (1920 × 1080, 16:9) and `social` (1200 × 628) are landscape and laid out across the page.
 A social card suits one or two short blocks at the brand's smallest readable type; the page
 says so where the size is chosen, and a longer story is refused as too dense.
@@ -163,6 +163,8 @@ block output. No font, brand or companion is automatically installed.
 `build ID --request-id UNIQUE_ID --expected-revision N` performs explicit layout,
 renderer preflight, precise art direction and selected-provider generation when the
 story calls for artwork. Read `computer` and disclose the account usage first.
+
+Use `--preset poster` for a tall page. This is the default in the new project form. The CLI keeps A4 when no preset is supplied. Use `--art-mode technical` for illustrated, editable systems and processes, or `--art-mode data` for exact native charts. Neither sends an image request. A saved page can be reflowed locally with `visual-layout` and `"poster":true` after confirming the layout change with its creator. This creates a new draft from the saved story and retains the earlier revision in History.
 
 The desk defaults to **Editorial poster** for eligible explainers. Use `--art-mode editorial` for that full-page image, including the copy and source names. On the CLI, omitting the option uses editorial for eligible illustrated proposals and keeps local proposals local. Explicit `--art-mode story` follows the proposal. The editorial poster requires human comparison with the transcript and `review --copy-checked` before approval.
 Use `--art-mode diagram` to skip generation, or `--art-mode illustrated` to request a

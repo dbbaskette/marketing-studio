@@ -109,7 +109,11 @@ def compose(store, project: dict, *, draft=False) -> str:
                 ET.SubElement(group, 'polygon', {'points': ' '.join(f'{a},{b}' for a, b in corners), 'fill': element['color']})
         elif element['kind'] == 'shape':
             from .pictograms import PATHS, draw
-            if element.get('glyph') in PATHS:
+            if element.get('motif'):
+                from . import print_art
+                group = ET.SubElement(root, 'g', common)
+                print_art.draw(group, element, project['brand'])
+            elif element.get('glyph') in PATHS:
                 group = ET.SubElement(root, 'g', common)
                 ET.SubElement(group, 'title').text = element.get('alt', 'Illustrative ' + element['glyph'] + ' symbol')
                 draw(group, NS, element['glyph'], element['bounds'], element['color'])
@@ -140,8 +144,11 @@ def accessible_text(project: dict, *, draft=False) -> str:
     output = [project['brief']['title'], 'DRAFT — not approved' if draft else 'Approved infographic', '']
     if scene.get('art_mode') == 'editorial':
         output.extend([scene['transcript'], '', scene['source_line'], ''])
+    arrow_labels = {e['verb_id'] for e in elements.values() if 'verb_id' in e}
     page = None
     for key in scene['reading_order']:
+        if key in arrow_labels:
+            continue
         item = elements.get(key)
         if item is None:
             if key in regions:
@@ -158,7 +165,12 @@ def accessible_text(project: dict, *, draft=False) -> str:
         elif item['kind'] == 'artwork':
             output.append('Raster illustration: ' + item.get('alt', 'Artwork'))
         elif item['kind'] == 'connector':
-            output.append('Relationship: ' + item.get('meaning', 'Conceptual connection, not a measured quantity.'))
+            if 'endpoints' in item:
+                left, right = (elements[k]['text'] for k in item['endpoints'])
+                verb = elements[item['verb_id']]['text'] + ' → ' if 'verb_id' in item else ''
+                output.append(left + ' → ' + verb + right)
+            else:
+                output.append('Relationship: ' + item.get('meaning', 'Conceptual connection, not a measured quantity.'))
         output.append('')
     output.extend(['Source identities (supplied, not independently corroborated):',
                    *[s.get('name', s['id']) + ' — SHA256 ' + s['sha256'] for s in project['sources']]])

@@ -4,7 +4,9 @@ and objects. Every object has id, region_id, count (positive integer), descripti
 relationships and preserve. Cover every scene.art_regions entry. These regions reflect the creator’s final
 artwork choice and take precedence over illustration flags in the original story. State concrete
 subjects, exact connections, scale, spacing, coherent visual treatment, focal point,
-reading order and label clearance. Use the selected brand colors and imagery rules.
+reading order and label clearance. Use the selected brand colors and imagery rules. Explore color boldly within
+those constraints. Choose a visual medium and a palette that express the idea.
+Show what changes through scale, position and repeated objects.
 For one focal image, direct one integrated editorial scene with a strong silhouette,
 a clear subject and connected supporting objects. Compose for the actual region
 aspect ratio. Make the relationship understandable at thumbnail size. Reserve

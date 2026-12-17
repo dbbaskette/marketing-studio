@@ -2,7 +2,7 @@
 from copy import deepcopy
 from itertools import combinations
 
-from . import evidence, stories, visual_scene
+from . import evidence, stories, technical, visual_scene
 from .contracts import Invalid, PRESETS, digest, require_current
 from .validation import require, validate_project
 
@@ -20,10 +20,10 @@ def selected(project):
     return story
 
 
-def _layout(project, story, *, compact=False):
+def _layout(project, story, *, compact=False, start=0):
     # Use the native evidence-linked layout. No new proposal, image or source request.
-    return visual_scene.plan({**project, 'stories': [story], 'selected_story': story['id']},
-                             art_mode='diagram', compact=compact)
+    return technical.plan({**project, 'stories': [story], 'selected_story': story['id']},
+                          compact=compact, start=start)
 
 
 def shorter(project):
@@ -81,7 +81,7 @@ def _pages(project):
                     cache[key] = None
                     for compact in (False, True):
                         try:
-                            cache[key] = _layout(project, part, compact=compact)
+                            cache[key] = _layout(project, part, compact=compact, start=start)
                             break
                         except Invalid:
                             continue
@@ -103,6 +103,10 @@ def multiple(project):
         for element in page['elements']:
             placed = deepcopy(element)
             placed.update(id=ids[element['id']], local_id=element['id'], page=index+1)
+            if 'endpoints' in placed:
+                placed['endpoints'] = [ids[key] for key in placed['endpoints']]
+                if 'verb_id' in placed:
+                    placed['verb_id'] = ids[placed['verb_id']]
             placed['bounds'][1] += height * index
             for point in placed.get('points', []):
                 point[1] += height * index

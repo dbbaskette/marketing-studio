@@ -466,6 +466,12 @@ async function checkLauncher(p) {
           }
           await p.locator('.ig-preview').evaluate(img=>img.decode());
           assert.equal(await p.locator('.ig-preview').evaluate(img=>img.naturalHeight),studio==='shorten'?1350:2700);
+          if(studio==='crowded'){
+            await main.getByRole('button',{name:'Make a tall poster'}).click();
+            await modal.getByRole('button',{name:'Create tall poster'}).click();
+            await p.waitForFunction(()=>document.querySelector('.ig-preview')?.naturalHeight===2160,null,{timeout:30000});
+            assert.equal(await main.getByRole('button',{name:'Page 2',exact:true}).count(),0);
+          }
           assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
           assert.deepEqual(await p.evaluate(async () => (await request('/api/fixture-calls')).calls), []);
           return;
@@ -492,7 +498,11 @@ async function checkLauncher(p) {
           await p.locator('#sheet').waitFor({state:'hidden'});
           await p.getByRole('button',{name:'Build page',exact:true}).first().click();
           await p.locator('#sheet').getByText('Revised headline',{exact:true}).waitFor();
-          await p.locator('#sheet').getByText('Collection, analysis, review and approved action.',{exact:true}).waitFor();
+          const sheet=p.locator('#sheet');
+          assert.equal(await sheet.getByLabel('Page design').inputValue(),'technical');
+          assert.ok(await sheet.getByRole('button',{name:'Create draft'}).isVisible());
+          await sheet.getByText('Review story copy',{exact:true}).click();
+          await sheet.getByText('Collection, analysis, review and approved action.',{exact:true}).waitFor();
           return;
         }
         if (studio === 'story') {
