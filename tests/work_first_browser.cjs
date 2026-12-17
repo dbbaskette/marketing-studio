@@ -514,6 +514,19 @@ async function checkLauncher(p) {
         if (studio === 'editor') {
           await p.getByText('Open Explain detection and response', { exact: true }).click();
           await pause(350);
+          const pulse = p.locator('#ig-pulse');
+          const initial = await pulse.getAttribute('data-state');
+          for (const state of ['working', 'yours', 'still']) {
+            await pulse.evaluate((el, value) => { el.dataset.state = value; }, state);
+            assert.equal((await pulse.boundingBox()).height, 6);
+            assert.equal(await pulse.evaluate(el => getComputedStyle(el).animationName), 'none');
+            assert.equal(await pulse.evaluate(el => getComputedStyle(el).backgroundImage), 'none');
+          }
+          await p.emulateMedia({ reducedMotion: 'no-preference' });
+          await pulse.evaluate(el => { el.dataset.state = 'working'; });
+          assert.equal(await pulse.evaluate(el => getComputedStyle(el).animationName), 'pulse-travels');
+          await pulse.evaluate((el, value) => { el.dataset.state = value; }, initial);
+          await p.emulateMedia({ reducedMotion: 'reduce' });
         }
         if (studio === 'slides') {
           await p.locator('.parts-item').filter({ hasText: 'Deck' }).first().click();

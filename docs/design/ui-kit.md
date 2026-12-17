@@ -89,7 +89,7 @@ See the
 | A desk as a workbench | A page part says its zone in `data-zone`: `top`, `parts`, `work-top`, `work`, `rail` or `foot`. From 72rem the parts list sits beside the work. A third column holds status when space permits. Narrower, parts follow one another |
 | A rail as tall as its own parts | `.workbench-rail` gathers the rail's parts into one. The work and its parts then share a row, `foot` parts follow directly under them, and the rail runs beside all of it (Training Studio) |
 | The one arc | `StudioShell.arc({at, yours, finished})`: Brief, Plan, Make, Ship, the same four in every studio; Blog Studio, Presentation Studio and Training Studio draw it from the kit, never by hand |
-| A line of light | `.workbench-pulse`, from `StudioShell.pulse('working' \| 'yours' \| 'still')` |
+| A line of light | `.workbench-pulse`, from `StudioShell.pulse('working' \| 'yours' \| 'still')`, stays 6px high in every state. A studio-colored sweep travels over a tinted track while work runs. Amber asks for attention. Reduced motion keeps both colors steady. |
 | The one move | `.move-card`, from `StudioShell.move`: the question, what it sets going, one amber action; `calm` where nothing waits. It animates (`.move-card-new`) only when it is a different move, never when it is drawn again |
 | A band instead of a rail | `.workbench-top` holding `.workbench-head`, where a desk already pairs its work with a side panel (Blog Studio, a deck's slides) |
 | The parts of a project | `StudioShell.parts({label, groups, chosen, choose, key})`, the one list of an open project's parts down the left of its workbench; see [The parts of a project](#the-parts-of-a-project) |
