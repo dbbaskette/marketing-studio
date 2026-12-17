@@ -71,7 +71,7 @@ FIELDS = {
     'team-preview': {'export_id', 'include_editable', 'source_ids', 'asset_ids'},
     'team-share': {'export_id', 'include_editable', 'source_ids', 'asset_ids','inventory_digest','expected_head','expected_claim','expected_connection','confirm_private'},
     'google-deliver': {'export_id', 'request_id', 'account', 'folder', 'reconcile'},
-    'facts': {'data'}, 'stories': {'data'}, 'select': {'story_id'}, 'brand': {'data'},
+    'facts': {'data'}, 'stories': {'data'}, 'select': {'story_id'}, 'story-copy': {'story_id', 'copy'}, 'brand': {'data'},
     'layout': {'arrangement'}, 'visual-layout': set(), 'image-brief': {'data', 'edit'},
     'image-start': {'brief_id', 'provider', 'request_id', 'operation', 'parent'},
     'image-cancel': {'request_id'}, 'image-recover': {'request_id'}, 'art-direct': set(), 'build': {'request_id', 'art_mode'}, 'compose-image': {'asset_id'},
@@ -145,6 +145,8 @@ def action(found, sent):
                             expected_revision=revision, acknowledge_warnings=sent.get('acknowledge_warnings', False))
     if verb == 'facts': return evidence.adopt(store, ident, sent.get('data'), expected_revision=revision)
     if verb == 'stories': return stories.adopt(store, ident, sent.get('data'), expected_revision=revision)
+    if verb == 'story-copy':
+        return stories.edit_copy(store, ident, sent.get('story_id'), sent.get('copy'), expected_revision=revision)
     if verb == 'select': return stories.select(store, ident, sent.get('story_id'), expected_revision=revision)
     if verb == 'brand': return brand.adopt(store, ident, sent.get('data'), expected_revision=revision)
     if verb == 'layout': return scene.adopt(store, ident, expected_revision=revision, arrangement=sent.get('arrangement', 'infographic'))

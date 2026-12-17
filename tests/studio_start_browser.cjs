@@ -40,6 +40,8 @@ async function check(browser, studio, width, height, colorScheme) {
     if (width === 320) await input.press('Enter');
     else await page.locator('.studio-start button[type=submit]').click();
     if (studio === 'presentation') {
+      await page.locator('#new-title').waitFor();
+      await page.getByRole('button', {name: 'Back', exact: true}).click();
       await page.getByRole('button', {name: 'Next', exact: true}).click();
     }
     const title = page.locator(studio === 'blog' ? '#desk-title' : '#new-title');

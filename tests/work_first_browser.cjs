@@ -5,9 +5,11 @@ const executablePath = process.env.CHROMIUM || chromium.executablePath();
 const cases = {
   training: ['studios/training/tests/ui/training_plan_fixture.py', '--desk', '--yoodli'],
   blog: ['tests/blog_browsing_fixture.py'],
+  story: ['studios/presentation/tests/ui/story_fixture.py'],
   presentation: ['studios/presentation/tests/ui/intake_fixture.py', '--selected'],
   slides: ['tests/slide_review_fixture.py', 'training', '--rendered', '--review-fixes'],
   home: ['tests/library_visual_server.py'],
+  copy: ['studios/infographic/tests/ui/fixture_server.py', '--renderer', executablePath, '--copy'],
   editor: ['studios/infographic/tests/ui/fixture_server.py', '--renderer', executablePath, '--editor'],
   info: ['studios/infographic/tests/ui/fixture_server.py', '--renderer', executablePath],
   stopped: ['studios/training/tests/ui/training_plan_fixture.py', '--desk', '--stopped-deck'],
@@ -235,6 +237,12 @@ async function interact(p, studio) {
       const top = (await paper.boundingBox()).y;
       assert.throws(() => upper(top, 900), /First content/);
       await paper.evaluate((node) => node.style.removeProperty('transform'));
+      await p.locator('.review-index button').last().click();
+      await p.locator('.review-part:focus').filter({ hasText: 'Second part' }).waitFor();
+      await p.setViewportSize({width: 390, height: 844});
+      const jump = p.getByLabel('Jump to section');
+      await jump.selectOption({label:'Opening'});
+      await p.locator('.review-part[data-part=opening]:focus').waitFor();
       const words = 'Saved in the disposable manuscript.';
       await click('An opening paragraph.');
       await p.locator('.review-editor').fill(words);
@@ -244,16 +252,33 @@ async function interact(p, studio) {
         .waitFor();
       await p.reload();
       await p.getByText(words, { exact: true }).first().waitFor();
+      const url = new URL(p.url());
+      url.search = '';
+      await p.goto(url.href);
+      await p.locator('.studio-start').getByText('Open Google Doc').click();
+      await p.locator('#desk-google').waitFor();
+      for (const width of [320,390,768,1280,1440]) {
+        await p.setViewportSize({width,height:850});
+        assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Google Doc intake overflows at '+width);
+      }
+      await p.locator('.desk-start button[type=submit]').filter({hasText: 'Open Google Doc'}).waitFor();
       break;
     }
     case 'presentation': {
+      const original = p.locator('.slide-original');
+      assert.equal(await original.locator('img').count(),0);
+      await original.locator('summary').click();
+      await original.locator('img').waitFor();
+      await original.locator('summary').click();
       await p.setViewportSize({ width: 768, height: 720 });
+      await pause(250); // Let the desktop navigator switch to the tablet picker.
       const picker = p.locator('.slide-picker');
       await focusVisible(picker);
       const y = (await picker.boundingBox()).y;
       await picker.selectOption({ index: 1 });
       await pause(400);
-      assert(Math.abs((await picker.boundingBox()).y - y) < 2);
+      const after = (await picker.boundingBox()).y;
+      assert(Math.abs(after - y) < 2, 'Slide picker shifted from '+y+' to '+after);
       break;
     }
     case 'slides': {
@@ -303,6 +328,11 @@ async function interact(p, studio) {
       break;
     }
     case 'info':
+      await click('Research first');
+      await click('Add a note');
+      await p.locator('.ig-sheet textarea:focus').fill('A retained source note');
+      await p.locator('.ig-mode').getByText('Use my material').click();
+      assert.equal(await p.locator('.ig-sheet textarea').first().inputValue(),'A retained source note');
       await focusVisible(p.locator('.ig-source-options summary'));
       await p.keyboard.press('Enter');
       await p.locator('.ig-source-options[open]').waitFor();
@@ -322,8 +352,11 @@ async function interact(p, studio) {
         );
       }
       break;
-    case 'editor':
-      await p.locator('[data-key=ig-inspector-toggle]').click();
+    case 'editor': {
+      const line = p.locator('.ig-copy-row').nth(1);
+      const copy = await line.locator('span').last().innerText();
+      await line.click();
+      assert.equal(await p.locator('#ig-words:focus').inputValue(),copy);
       for (const width of [1280, 1440, 390]) {
         await p.setViewportSize({ width, height: 844 });
         await pause(200);
@@ -335,6 +368,7 @@ async function interact(p, studio) {
       await p.keyboard.press('Escape');
       await p.locator('[data-key=ig-inspector-toggle]:focus').waitFor();
       break;
+    }
     case 'stopped':
       await p.locator('[data-key=problem-settings]').click();
       await p.locator('#sheet:visible').waitFor();
@@ -361,9 +395,69 @@ async function interact(p, studio) {
     const failed = [];
     for (const studio of process.argv.length > 2 ? process.argv.slice(2) : Object.keys(cases))
       await fixture(browser, studio, async (p, studio, meta) => {
+        if (studio === 'copy') {
+          await p.getByText('Open Explain detection and response', {exact:true}).click();
+          await p.getByRole('button',{name:'Edit story copy'}).first().click();
+          await p.getByLabel('Headline',{exact:true}).fill('Revised headline');
+          await p.getByRole('button',{name:'Save copy'}).click();
+          await p.locator('#sheet').waitFor({state:'hidden'});
+          await p.getByRole('button',{name:'Build page',exact:true}).first().click();
+          await p.locator('#sheet').getByText('Revised headline',{exact:true}).waitFor();
+          await p.locator('#sheet').getByText('Collection, analysis, review and approved action.',{exact:true}).waitFor();
+          return;
+        }
+        if (studio === 'story') {
+          await p.evaluate(path => show('deck',{path}),meta.path);
+          await p.locator('.story-index input[type=checkbox]').first().waitFor();
+          await p.getByRole('button',{name:'Clear research choices'}).click();
+          await p.getByRole('button',{name:'Research all sections'}).waitFor();
+          assert.equal(await p.locator('.story-index input:checked').count(),0);
+          await p.getByRole('button',{name:'Approve & write slide text'}).waitFor();
+          await p.locator('.story-index input[type=checkbox]').first().check();
+          await p.getByRole('button',{name:'Approve story & research'}).waitFor();
+          const section=p.locator('.story-section').first();
+          const title=section.locator('input');
+          await section.locator('summary').click();
+          await title.fill('Edited section');
+          await section.locator('summary').click();
+          assert.match(await section.innerText(),/Edited section/);
+          await p.locator('[data-key=story-add]').click();
+          await p.locator('.story-section input:focus').waitFor();
+          await p.locator('.story-section input:focus').fill('');
+          await p.locator('.story-section summary').last().click();
+          await p.locator('[data-key=story-save]').click();
+          await p.locator('.story-section input[aria-invalid=true]:focus').waitFor();
+          return;
+        }
         if (['training', 'presentation', 'slides'].includes(studio))
           await p.getByText('Review', { exact: true }).first().click();
-        if (studio === 'home') await p.getByText('Open the Library', { exact: true }).first().click();
+        if (studio === 'home') {
+          await p.locator('#shared-recovery button:visible').waitFor();
+          assert.equal(await p.locator('.studio-recover:visible').count(),0);
+          await p.evaluate(() => {
+            const rows=snapshot.studios.slice(0,2).map(({id})=>[id,{state:'saved',items:[
+              {id:'item',state:'needs-you',title:id,action:'Review',observed_at:'2026-01-01T12:00:00Z'}
+            ]}]);
+            snapshot.work_overview=Object.fromEntries(rows);renderWorkOverview();
+          });
+          const filter=p.locator('#work-studio');
+          await filter.selectOption({index:1});
+          const id=await filter.inputValue();
+          assert.equal(await p.locator('.work-summary').count(),1);
+          assert.equal(await p.locator('.work-summary').getAttribute('data-studio'),id);
+          await filter.selectOption({index:0});
+          assert.equal(await p.locator('.work-summary').count(),2);
+          await p.evaluate(()=>{
+            const group=Object.values(snapshot.work_overview)[0];
+            for(let n=0;n<7;n++)group.items.push({...group.items[0],id:'saved-'+n,title:'Saved '+n});
+            renderWorkOverview();
+          });
+          await p.locator('.work-more').click();
+          assert.equal(await p.locator('.work-summary').count(),9);
+          await p.locator('.work-more').click();
+          assert.equal(await p.locator('.work-summary').count(),6);
+          await p.getByText('Open the Library', { exact: true }).first().click();
+        }
         if (studio === 'info') await p.getByText('New infographic', { exact: true }).first().click();
         await pause(550);
         if (['stopped', 'completed'].includes(studio)) {

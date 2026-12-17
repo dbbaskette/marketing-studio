@@ -10,7 +10,7 @@ from unittest import mock
 
 import runner_support
 from runner import decks, desk_chat
-from runner.steps import build
+from runner.steps import build, existing
 from workspace import WorkspaceError
 
 
@@ -1032,7 +1032,6 @@ class ReadyTests(runner_support.DeskCase):
             deck.write_bytes(original)
 
     def test_selected_missing_preview_plan_checker_and_changed_basis_refuse(self):
-        from runner.steps import existing
         root = self.selected_migrated()
         for path in (root / existing.PLAN, root / existing.ALLOW, next(build.shots(root).glob('*.png'))):
             original = path.read_bytes()
@@ -1186,9 +1185,14 @@ class ReadyTests(runner_support.DeskCase):
         from runner import desk
         folders = (root / desk.last_round(state)['preview'], build.shots(root))
         for folder in folders:
-            image = next(folder.glob('*.png'))
+            # A contact sheet is not an individual slide. Follow the same
+            # recorded slide identities as the readiness check on every filesystem.
+            manifest = 'preview.json' if folder == folders[0] else existing.SHOTS
+            listed = json.loads((folder / manifest).read_text())['slides']
+            image = folder / Path(listed[0]['image']).name
             original = image.read_bytes()
-            other = next(path for path in folder.glob('*.png') if path != image)
+            other = next(path for row in listed
+                         if (path := folder / Path(row['image']).name).read_bytes() != original)
             for changed in (None, other.read_bytes(), b'\x89PNG\r\n\x1a\ntruncated'):
                 if changed is None:
                     image.unlink()

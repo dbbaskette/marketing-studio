@@ -453,14 +453,15 @@ class SettingsPageJourneyTests(unittest.TestCase):
             {'run': self.SHOWN + " setup = false; fill(); renderHome(); show('settings');"},
             {'run': "form.elements['person.name'].value = 'Bea';"
                     " $('#path-fields').children[0].children[1].value = '/srv/blog'; view = 'home';"},
-            {'responses': {'home': {'studios': [{'id': 'blog', 'name': 'Blog Studio',
+            {'responses': {'home-status': {'studios': [{'id': 'blog', 'name': 'Blog Studio',
                 'configured_path': '', 'path': '/new/location', 'installed': True}]}}},
-            {'run': "refreshHomeStatus()"},
-            {'run': "$('#probe-0').textContent = JSON.stringify({name: form.elements['person.name'].value, "
+            {'run': "refreshHomeStatus()"}, {'wait': True},
+            {'run': "$('#probe-0').textContent = JSON.stringify({refreshed: snapshot.studios[0].path, name: form.elements['person.name'].value, "
                     "path: $('#path-fields').children[0].children[1].value, "
                     "shared: snapshot.shared, changes: changesForStep()});"},
             {'snapshot': 'held', 'read': ['#probe-0']}])
         held = json.loads(shots['held']['read']['#probe-0']['text'])
+        self.assertEqual(held['refreshed'], '/new/location')
         self.assertEqual((held['name'], held['path']), ('Bea', '/srv/blog'))
         self.assertEqual(held['shared']['person']['name'], 'Ana')
         self.assertEqual(held['shared']['review']['level'], 'balanced')

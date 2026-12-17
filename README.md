@@ -71,7 +71,7 @@ Use `--companions skip` to leave those tools untouched. [Companion installation 
 
 ## Pick up where you left off
 
-Home lists unfinished projects. On a desk, **Your move** shows the next decision and **Working now** shows what the assistant is doing.
+Home groups saved work by the decision it needs. Filter by studio or choose **Show more** to reach additional saved items. A saved timestamp shows when the studio recorded progress. Open the project to see live activity. On a desk, **Your move** shows the next decision and **Working now** shows what the assistant is doing.
 
 ![Brief, Plan, Make and Ship with the review steps for each studio.](docs/assets/marketing-studio-roadmap.svg)
 

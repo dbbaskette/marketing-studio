@@ -45,7 +45,7 @@ When `ask_person` is not offered, nobody can answer: leave such a slide as it is
 
 ## Hand back
 
-1. Write the whole outline as one JSON object, with your corrections in it. Check it with `check_outline` and put right what comes back, until nothing is left.
-2. Call `submit_outline` with the whole outline, also when you changed nothing.
+1. Call `submit_outline` directly with JSON formatted as `{"changed_slides":[]}`. Put only complete corrected slide objects in the list with their original IDs. Leave the list empty if nothing needs changing.
+2. The tool applies your list to the original outline and validates the complete deck. If refused, correct the problem and include all intended replacements in the next submission.
 3. When it is accepted, call `submit_review` with a plain sentence for each finding: what you changed, or why you left it.
 4. Then stop. Your last message can be one line.

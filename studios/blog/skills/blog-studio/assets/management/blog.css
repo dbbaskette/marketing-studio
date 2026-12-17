@@ -341,3 +341,34 @@
   .writing-layout .desk-start > .studio-option { margin-top:.25rem; }
   .writing-layout .desk-start > .form-foot:has(button[type=submit]) { margin-top:0; }
 }
+
+/* Pair the draft with the first pass. The choice grid has complete rows at
+   each width, and leaves the action beneath both sets of fields. */
+.desk-start.polish-start { max-width:none; display:grid; gap:1rem; }
+.polish-start > * { min-width:0; margin:0; }
+.polish-actions > * + * { margin-top:.65rem; }
+.polish-actions .segmented[data-count="6"] { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.polish-actions .segmented[data-count="6"] .seg-option { min-width:0; overflow-wrap:anywhere; }
+@media (min-width:72rem) {
+  .desk-start.polish-start { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; }
+  .polish-start > :not(.polish-inputs,.polish-actions) { grid-column:1/-1; }
+}
+@media (max-width:37.5rem) {
+  .polish-actions .segmented[data-count="6"] { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+.review-paper .review-title {
+  font-family:ui-serif,"Iowan Old Style",Georgia,serif;
+  font-size:clamp(1.6rem,3vw,2.4rem); letter-spacing:-.035em; line-height:1.14; text-wrap:balance;
+}
+.review-part { scroll-margin-top:9rem; }
+.review-part:focus { outline:2px solid var(--studio-color); outline-offset:.45rem; }
+.review-mast { display:flex; gap:.5rem; align-items:center; justify-content:space-between; flex-wrap:wrap; min-width:0; }
+.review-mast .review-jump { max-width:100%; width:13rem; min-width:0; }
+.review-map { display:none; }
+@media (min-width:72rem) {
+  .review-map { display:block; margin-top:.65rem; padding:.9rem; border-radius:1rem; background:var(--studio-wash); }
+  .review-mast .review-jump { display:none; }
+  .review-map .folio-label { display:block; margin-bottom:.4rem; }
+  .review-map .review-index { display:grid; gap:.25rem; }
+  .review-index .button { text-align:left; justify-content:start; white-space:normal; overflow-wrap:anywhere; }
+}

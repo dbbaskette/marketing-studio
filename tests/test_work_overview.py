@@ -61,6 +61,19 @@ class OverviewTests(unittest.TestCase):
         self.assertNotIn('Never read',json.dumps(rows))
         self.assertEqual({row['id'] for row in rows},{'outline','running','done'})
 
+    def test_assistant_work_and_only_reported_spending_are_summarized(self):
+        item = self.item('draft')
+        for product, key in [('training', 'attempts'), ('presentation', 'tries')]:
+            attempts = [{'assistant': True, 'seconds': 5, 'dollars': 0.23, 'error': 'private'},
+                        {'assistant': True, 'seconds': 7}, {'seconds': 90}]
+            work_summary.native(product, item, {'steps': {'writing': {key: attempts}}})
+            row = work_summary.read(item)
+            self.assertEqual(row['assistant_seconds'], 12)
+            self.assertEqual(row['reported_dollars'], 0.23)
+            self.assertNotIn('private', str(row))
+            work_summary.native(product, item, {'steps': {'writing': {key: attempts[1:]}}})
+            self.assertNotIn('reported_dollars', work_summary.read(item))
+
     def test_pending_decisions_precede_newer_recent_work_before_truncation(self):
         self.item('old-decision')
         for number in range(12): self.item(f'recent-{number}', 'recent')

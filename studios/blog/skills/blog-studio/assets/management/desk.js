@@ -265,7 +265,9 @@ function sDeskHave(held){
   const go=sNode('button','button button-filled','Next · Writing preferences');go.type='submit';go.disabled=!access.actions.edit;
   form.append(...parts,sAdd(sNode('div','form-foot'),problem,sAdd(sNode('div','bar'),go)),sGeoInstead());
   form.addEventListener('submit',event=>{event.preventDefault();if(studio.busy)return;const said=sDeskHaveProblem(held);if(said){problem.textContent=said;
-    if(held.have==='topic'&&(!held.title.trim()||!held.point.trim()))$(held.title.trim()?'desk-point':'desk-title')?.focus();
+    if(said===DESK_NEED_RESEARCH){
+      extra.open=true;policy.open=true;policy.firstElementChild.focus();
+    }else if(held.have==='topic'&&(!held.title.trim()||!held.point.trim()))$(held.title.trim()?'desk-point':'desk-title')?.focus();
     return;}held.step=1;sTop();sDeskStart();});
   return form;
 }
@@ -293,10 +295,11 @@ function sDeskSettings(held){
     const mode=blogResearchMode(held);
     order.hidden=held.brief||shape||mode==='Off'||mode==='Loading choices';
     describe.textContent=held.researchOrder==='first'?'Wait for a report and independent review. If changes are needed, you decide whether to revise or start writing.':'Open the draft first. Review claims and source passages as you edit. Suggestions never change your words automatically.';
-    const outcome=held.brief?'Write a solution brief':shape?'Prepare an outline for your review':held.have==='topic'?'Outline and write the first draft':'Write from your outline';
+    const outcome=held.brief?'Write a solution brief':shape?'Prepare an outline for your review':held.have==='topic'?(held.length==='deep'||(!order.hidden&&held.researchOrder==='first')?'Outline and write the first draft':'Write in one pass and turn the headings into an editable outline'):'Write from your outline';
     plan.textContent=outcome+'. Research · '+blogResearchMode(held);
   };
   order.append(sChoice('When to check sources',[['draft','Draft, then check'],['first','Research first']],held,'researchOrder',explain),describe);
+  form.addEventListener('change',explain);
   held._showResearch=explain;explain();
   form.append(plan,order);
   const kinds=(studio.options?.styles||[]).filter(kind=>kind.status!=='retired');
@@ -361,9 +364,18 @@ function sDeskPolish(held){
   const facts=fold(held.first_pass==='facts'?'Sources for the fact check':'Check facts against your sources (optional)',held.factsOpen??(held.files.length>0),open=>{held.factsOpen=open;},sNode('p','quiet','Finishing’s fact check reads these. They stay with this blog unless you keep them in the team library.'),...[...sFilesCard(held,problem,again,locked=>{go.disabled=locked||!access.actions.edit;}).children].slice(1));
   const instead=sButton('Writing something new? Start from a topic or an outline',()=>{held.have='topic';if(held.kind===null)held.step=0;else{held.style=held.kind;sStyleSamples(held);}sTop();sDeskStart();});instead.className+=' desk-instead';
   const linked=held.linkedRun;delete held.linkedRun;const run=linked?sButton('Open its run',()=>sRoute('run',linked)):null;
-  sAdd(form,...sDeskDraftIn(held),first,tone,facts,held.first_pass==='geo'?null:sDeskGeoStart(held),sAdd(sNode('div','form-foot'),problem,sAdd(sNode('div','bar'),go,run)),['saved','upload','collection'].includes(held.source)?null:instead,['saved','upload','collection'].includes(held.source)?null:sGeoInstead());
+  form.classList.add('polish-start');
+  const inputs=sAdd(sNode('div','polish-inputs'),...sDeskDraftIn(held));
+  const actions=sAdd(sNode('div','polish-actions'),first,tone,facts,held.first_pass==='geo'?null:sDeskGeoStart(held));
+  sAdd(form,inputs,actions,sAdd(sNode('div','form-foot'),problem,sAdd(sNode('div','bar'),go,run)),['saved','upload','collection'].includes(held.source)?null:instead,['saved','upload','collection'].includes(held.source)?null:sGeoInstead());
   form.addEventListener('submit',async event=>{
-    event.preventDefault();if(!access.actions.edit||studio.busy||held.starting)return;const said=sDeskHaveProblem(held);if(said){problem.textContent=said;return;}
+    event.preventDefault();if(!access.actions.edit||studio.busy||held.starting)return;
+    const said=sDeskHaveProblem(held);
+    if(said){
+      problem.textContent=said;
+      if(said===DESK_NEED_FACTS){facts.open=true;$('desk-facts-web')?.focus();}
+      return;
+    }
     // A read that fails again says so as a new answer, so pressing the button visibly reads.
     const failed=problem.textContent,needsRead=['google','link','collection'].includes(held.source)&&!held.preview;problem.textContent='';
     held.starting=true;const reading=needsRead?sDeskReadingSheet(held):null,unlock=sFreezeControls(form);
@@ -371,13 +383,15 @@ function sDeskPolish(held){
     // A read that was refused leaves the reason on the form and the focus on its button.
     finally{if(reading)reading.close();held.starting=false;unlock();if(reading&&problem.textContent&&go.isConnected&&typeof go.focus==='function')go.focus();}
   });
-  sPage(sNode('p','lede','Bring your draft and choose what happens first. No kind of post needed.'),form);
+  sPage(form);
 }
 // Include a GEO review on New blog: off by default, kept with the post, changeable on its desk.
 function sDeskGeoStart(held){return sCard('GEO review (optional)',sCheck('desk-geo-review','Include a GEO review',held,'geoReview',DESK_GEO_SAYS));}
+const DESK_NEED_FACTS='Add a factual source or turn on Find public sources.';
+const DESK_NEED_RESEARCH='Add a factual source, turn on external search, or turn off the supplied source check.';
 function sDeskHaveProblem(held){
-  if(held.have!=='draft'&&held.researchOn&&held.sourceEditor?.value&&!held.sourceEditor.value.external&&!held.sourceEditor.value.sources?.some(source=>source.status==='ready')&&!held.files.some(file=>file.state==='ready'&&!['example','inspiration','messaging'].includes(file.role)))return 'Add a factual source, turn on external search, or turn off the supplied source check.';
-  if(held.have==='draft'&&held.first_pass==='facts'&&!held.factsWeb&&!held.files.some(file=>file.state==='ready'&&!['example','inspiration','messaging'].includes(file.role)))return 'Add a factual source or turn on Find public sources.';
+  if(held.have!=='draft'&&held.researchOn&&held.sourceEditor?.value&&!held.sourceEditor.value.external&&!held.sourceEditor.value.sources?.some(source=>source.status==='ready')&&!held.files.some(file=>file.state==='ready'&&!['example','inspiration','messaging'].includes(file.role)))return DESK_NEED_RESEARCH;
+  if(held.have==='draft'&&held.first_pass==='facts'&&!held.factsWeb&&!held.files.some(file=>file.state==='ready'&&!['example','inspiration','messaging'].includes(file.role)))return DESK_NEED_FACTS;
   if(held.have==='draft'&&held.first_pass==='copyedit'&&held.voiceOn&&!held.voiceGuide)return 'Choose a voice guide, or turn Use a voice guide off.';
   if(held.have!=='draft'&&!held.sourceEditor&&held.searchSites&&!sChosenSites(held.from).length)return sResearchWord('no_sites')||'Choose at least one of your sites, or untick Search my sites.';
   if(held.have==='topic'&&!(held.title.trim()&&held.point.trim()))return 'Add a working title and the point to make, or pick an angle.';
@@ -690,6 +704,7 @@ async function sDeskGo(held){
     const research=wantsResearch?{research_inputs:held.sourceEditor.spec()}:!held.sourceEditor&&(held.searchSites||held.searchWeb)?{research_from:{sites:held.searchSites?sChosenSites(held.from):[],web:!!held.searchWeb}}:{};
     const writing={...common,way:held.brief?'brief':held.have==='topic'?'topic':held.outlineWay,length:held.brief?'style':held.length||'style',...research,...(held.have==='topic'&&held.angleOp?{angles:held.angleOp}:{})};
     if((research.research_inputs||research.research_from)&&['topic','outline'].includes(writing.way)&&held.researchOrder!=='first')writing.draft_first=true;
+    if(writing.way==='topic'&&writing.length!=='deep'&&(writing.draft_first||!(research.research_inputs||research.research_from)))writing.one_pass=true;
     if(held.have==='topic')made=await api('desk-create',{...writing,point:held.point.trim(),...(held.audience.trim()?{audience:held.audience.trim()}:{})});
     else if(held.outlineFrom==='paste')made=await api('desk-create',{...writing,outline:held.outline});
     else{
@@ -2153,6 +2168,50 @@ function sReviewDoing(job){
   if(job.status==='queued')return sDeskQueued(job);
   return job.kind==='finish-humanize'?REVIEW_HUMAN:REVIEW_CHECKING;
 }
+// The map follows the rendered manuscript, including fixes that still need a decision.
+// Only an explicit jump moves the page. An activity refresh never moves the reader.
+function sReviewMap(held,state){
+  const r=held.review;
+  const sections=new Map(held.view.sections.map(section=>[section.id,section]));
+  const counts=new Map();
+  for(const item of state.shown)counts.set(item.part,(counts.get(item.part)||0)+1);
+  const rows=r.order.map(part=>{
+    const section=sections.get(part);
+    return [part,section?deskHeading(section.heading):part==='title'?'Title':'Opening',counts.get(part)||0];
+  });
+  // No full-manuscript word scan on an activity tick or filter change.
+  if(r.metricsRevision!==held.view.revision||!r.metrics.textContent){
+    const words=r.order.reduce((n,part)=>{
+      const text=sections.get(part)?.text||held.view[part]||'';
+      return n+(text.match(/\S+/g)||[]).length;
+    },0);
+    r.metrics.textContent=words+' '+(words===1?'word':'words')+' · '+Math.max(1,Math.ceil(words/220))+' min read';
+    r.metricsRevision=held.view.revision;
+  }
+  const key=JSON.stringify(rows);
+  if(r.mapKey===key)return;
+  r.mapKey=key;
+  const picker=r.picker;
+  picker.setAttribute('aria-label','Jump to section');
+  const prompt=sNode('option','','Jump to section');prompt.value='';picker.replaceChildren(prompt);
+  const list=sNode('div','review-index');
+  async function jump(part){
+    if(!part)return;
+    await sReviewFlush(held);
+    if(!sDeskCurrent(held)||held.review?.editing)return;
+    const target=held.review?.parts[part];
+    if(!target)return;
+    target.tabIndex=-1;target.focus({preventScroll:true});target.scrollIntoView({block:'start'});
+  }
+  picker.onchange=()=>{const part=picker.value;picker.value='';void jump(part);};
+  for(const [part,title,count] of rows){
+    const text=title+(count?' · '+count+' to review':'');
+    const option=sNode('option','',text);option.value=part;picker.append(option);
+    list.append(sButton(text,()=>jump(part),''));
+  }
+  r.map.replaceChildren(sNode('p','folio-label','In this draft'),list);
+  picker.hidden=r.map.hidden=rows.length<2;
+}
 function sDeskReview(held,keep=null){
   sReviewOn(held);const state=sReviewState(held);sReviewToolbar(held,state,true);held.layout=sDeskLayout();held.cards=null;held.wholeCard=null;held.wholeGo=null;
   const status=sNode('p','quiet desk-save-state');status.setAttribute('role','status');status.setAttribute('aria-live','polite');held.status=status;
@@ -2163,7 +2222,10 @@ function sDeskReview(held,keep=null){
   // One set of activity lines: the check's status box holds them while a check runs (sReviewHead),
   // the page the rest of the time (sReviewActivitySync).
   held.review.activity=state.working?null:sActivityNow(held.view.activity,{id:held.id});
-  const side=sAdd(sNode('aside','review-tools'),held.review.activity,held.review.head);
+  const r=held.review;
+  r.map=sNode('nav','review-map');r.map.setAttribute('aria-label','Draft sections');r.mapKey=null;
+  sReviewMap(held,state);
+  const side=sAdd(sNode('aside','review-tools'),r.activity,r.head,r.map);
   side.setAttribute('aria-label','Review tools');
   const board=sAdd(sNode('div','review-board'),side,held.review.paper);
   sPage(held.bench,status,board,held.review.lede,held.view.sections.length?null:sDeskKeptNotes(held.view),sActivityLog({id:held.id}));
@@ -2233,7 +2295,7 @@ function sReviewFindTag(node,tag){return sReviewAll(node,tag)[0]||null;}
 function sReviewFilter(held){const box=sReviewMarks(sChoice('Show',REVIEW_SHOW,held.review,'filter',value=>sReviewShown(held,value)),'show:');box.className+=' review-filter';return box;}
 function sReviewShown(held,value){
   const r=held.review,label=(REVIEW_SHOW.find(([key])=>key===value)||[])[1];r.focusNext='show:'+label;
-  const state=sReviewState(held);sReviewHeadReplace(held,state);
+  const state=sReviewState(held);sReviewHeadReplace(held,state);sReviewMap(held,state);
   for(const part of state.parts)if(r.parts[part]&&r.editing?.part!==part)sReviewPartShow(held,part);
 }
 function sReviewDone(held,state){
@@ -2329,6 +2391,10 @@ function sReviewMark(node,key){if(node)node.dataset.focus=key;return node;}
 // fixes marked, opaque like any document.
 function sReviewPaper(held,state){
   const paper=sNode('article','paper review-paper');paper.setAttribute('aria-label','Your draft with its fixes marked');held.review.parts={};held.review.order=[];
+  const r=held.review;
+  r.metrics=sNode('p','folio-label');
+  r.picker=sNode('select','input review-jump');
+  paper.append(sAdd(sNode('div','review-mast'),r.metrics,r.picker));
   for(const part of state.parts){const box=sReviewPart(held,part,state);if(box){held.review.parts[part]=box;held.review.order.push(part);paper.append(box);}}
   return paper;
 }
@@ -2443,6 +2509,7 @@ function sDeskReviewRefresh(held,before,state=sReviewState(held)){
     const box=sReviewPart(held,part,state);if(!box)continue;
     old.replaceWith(box);held.review.parts[part]=box;
   }
+  sReviewMap(held,state);
   sDeskImagesLoad(held);sReviewProof(held);sReviewFocusAfter(held,keep);
 }
 function sReviewEditor(held,editing){

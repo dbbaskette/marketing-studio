@@ -148,7 +148,9 @@ def _read_jobs(root, ident, names):
             continue  # Removed with a deleted blog, or never written.
         if value.get('kind') in KINDS and (value.get('metadata') or {}).get('article') == ident:
             found.append(value)
-    return sorted(found, key=lambda value: value.get('created_at') or '')
+    # _note appends under the workspace lock. A clock adjustment between
+    # jobs must never move a canceled check ahead of its replacement.
+    return found
 
 
 def jobs(root, ident):
@@ -266,7 +268,7 @@ def _piece(draft, part):
     return _opening_part(draft) if part == 'opening' else desk._part(draft, part)
 
 
-def _context(root, draft, length=False):
+def _context(root, draft, length=False, *, writing_only=False):
     """The kind of post, sources with their stance, examples and gaps for a desk job, and
     the guidance runs share (blog_runner.shared_guidance). Tone only: no voice."""
     import styles
@@ -289,14 +291,19 @@ def _context(root, draft, length=False):
         directory, _ = studio.item(root, 'articles', draft['id'])
         brand = studio.read_json(studio.inside(directory, blog_runner.STATE)).get('brand')
     record['author'] = pinned.get('author', '')
-    found = blog_runner.inputs(root, record, {'brief': {}, 'brand': brand})
+    # Edits to phrasing need tone and style, without loading the author's library.
+    found = (
+        {'sources': []}
+        if writing_only
+        else blog_runner.inputs(root, record, {'brief': {}, 'brand': brand})
+    )
     extra = {
         'style': style,
         'author': pinned.get('author', ''),
         **({'brand': brand} if brand else {}),
         'tone': draft.get('tone', ''),
         'sources': found['sources'],
-        'gaps': draft.get('gaps', []),
+        'gaps': [] if writing_only else draft.get('gaps', []),
         'response_kind': 'writing-with-notes',
     }
     if found.get('examples'):
@@ -425,8 +432,21 @@ def selection(root, ident, seen, part, text, action, instruction='', start=None)
         line = prompts.ASK
     else:
         line = ACTIONS[action]
-    extra, shared = _context(root, draft)
-    payload = {'passage': text[:12_000], 'around': whole[:20_000], 'action': line, **extra}
+    if len(text) > 12_000:
+        raise ValueError('Select up to 12,000 characters to edit at once.')
+    local = action in ('rephrase', 'shorten', 'fix')
+    extra, shared = _context(root, draft, writing_only=local)
+    at = start if start is not None else whole.index(text)
+    radius = 1200 if local else (20_000 - len(text)) // 2
+    around = whole[max(0, at - radius) : at + len(text) + radius]
+    if len(text) > 1200:
+        # The passage is already supplied in full. Keep only the neighboring prose.
+        around = (
+            whole[max(0, at - radius) : at]
+            + '[…]'
+            + whole[at + len(text) : at + len(text) + radius]
+        )
+    payload = {'passage': text, 'around': around, 'action': line, **extra}
     guidance = prompts.edit_rule('blog draft') + prompts.passage_task(line) + shared + '\n' + RETURN
     if action == 'ask':
         guidance += _request('INSTRUCTION FOR THE PASSAGE', instruction, prompts.ONLY_PASSAGE)
@@ -848,11 +868,13 @@ def outline_job(root, ident, start=False):
 def draft_job(root, ident, seen, start=False):
     """Write the whole draft from the outline: the opening and every section."""
     draft = desk.read(root, ident)
-    if not draft['sections']:
+    begun = desk.read_start(root, ident) or {}
+    direct = bool(start and begun.get('one_pass') and not draft['sections'])
+    if not draft['sections'] and not direct:
         raise ValueError(
             'Make the outline first: add its sections under Outline in the parts list.'
         )
-    extra, shared = _writing_context(root, ident, draft, desk.read_start(root, ident) or {})
+    extra, shared = _writing_context(root, ident, draft, begun)
     research, said = _research_extra(root, ident)
     payload = {
         'title': draft['title'],
@@ -865,7 +887,17 @@ def draft_job(root, ident, seen, start=False):
         **research,
     }
     brief = _is_brief(root, ident)
-    guidance = _guide('desk-write.md') + '\n\n' + (BRIEF_DRAFT if brief else DRAFT_TASK) + '\n\n'
+    task = BRIEF_DRAFT if brief else DRAFT_TASK
+    if direct:
+        task = (
+            'Plan and write the complete article in one pass. Derive a tight structure from '
+            'the reader, point and evidence. Lead with the reader’s problem and the answer. '
+            'Use one specific example and end with a practical next step. Return only the '
+            'article Markdown in content, an opening then ## headings each followed by prose. '
+            'The headings become the editable outline. Do not repeat a plan or add filler. '
+            'Keep unverified specifics out of the article and record them in gaps.'
+        )
+    guidance = _guide('desk-write.md') + '\n\n' + task + '\n\n'
     guidance += _guide('solution-brief.md' if brief else 'blog-write.md') + '\n\n' + shared + said
     guidance += '\n' + RETURN + '\n' + blog_runner.GAPS_OPEN
     return _queue(
@@ -879,6 +911,7 @@ def draft_job(root, ident, seen, start=False):
         {
             'part': 'sections',
             'action': 'draft',
+            'one_pass': direct,
             'basis': _outline_basis(draft),
             'opening': fingerprint(draft['opening']),
             'start': start,
@@ -941,6 +974,12 @@ def _apply_draft(root, ident, draft, job, result):
     found = desk.split(text)
     if not found['sections']:
         raise ValueError('The draft came back without its ## sections. Write it again.')
+    if job['metadata']['desk'].get('one_pass') and (
+        not found['opening'].strip()
+        or len(found['sections']) > desk.SECTIONS
+        or any(not row['text'].strip() for row in found['sections'])
+    ):
+        raise ValueError('The response was an incomplete draft. Retry writing from your topic.')
     images = {**(draft.get('images') or {}), **found['images']}
     outline, taken = draft['sections'], {s['id'] for s in draft['sections']}
     # Each written section goes with the outline section of the same heading, then with the
@@ -1293,6 +1332,29 @@ def conversation_owned(root, ident):
     return studio.item(root, 'articles', ident)[1].get('execution') == 'conversation'
 
 
+def _home_step(root, ident, start, stopped=False):
+    """Only a next action goes to Home. Errors stay in the private job record."""
+    from studio_core import work_summary
+
+    # A Hub tracks the summary alongside the article. A private job event,
+    # especially a team takeover, must not dirty someone else's checkout.
+    if (Path(root) / 'hub.json').is_file():
+        return
+    try:
+        directory, article = studio.item(root, 'articles', ident)
+        part = start.get('step') if start.get('step') in STEP_WORDS else 'step'
+        if stopped:
+            state, action = 'needs-you', 'Review stopped ' + part
+        elif start.get('ended_at'):
+            state = 'needs-you'
+            action = 'Review outline' if start.get('open') == 'outline' else 'Review draft'
+        else:
+            state, action = 'in-progress', 'Check ' + part + ' progress'
+        work_summary.save(directory, article.get('title'), state, action)
+    except (OSError, ValueError, KeyError):
+        pass
+
+
 def _queue_step(root, ident, step):
     """Queue one step of a start and say so on it."""
     if conversation_owned(root, ident):
@@ -1309,6 +1371,7 @@ def _queue_step(root, ident, step):
     start['job'] = job['id']
     desk.write_start(root, ident, start)
     _keep_transient(root, ident, phase='', problem='')
+    _home_step(root, ident, start)
     return job
 
 
@@ -1316,6 +1379,7 @@ def _start_problem(root, ident, problem):
     start = desk.read_start(root, ident)
     if start and not start.get('ended_at'):
         _keep_transient(root, ident, problem=(problem or 'This step did not finish.')[:1000])
+        _home_step(root, ident, start, stopped=True)
 
 
 def begin(root, ident):
@@ -1505,6 +1569,7 @@ def _advance(root, job):
         start.update(step=None, ended_at=studio.now())
         desk.write_start(root, ident, start)
         _keep_transient(root, ident, phase='', problem='')
+        _home_step(root, ident, start)
         if start.get('draft_first') and job['kind'] == 'desk-draft':
             # Opening the desk must never depend on another provider call.
             try:

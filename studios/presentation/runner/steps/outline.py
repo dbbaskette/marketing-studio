@@ -21,7 +21,7 @@ What a caller needs to know
   the check's own keep (`checked=True`), or `show` where the check was not kept, opens it.
   `text_checked` records the outline a check was kept for, so no text is checked twice.
   `fix_work` is the job that puts right what a deck's review found in the wording: it hands
-  the whole outline back, and only the slides it was given to change are taken from it.
+  changed slides or a full outline. Only requested corrections are kept.
 - A rule crosses into the worker-tools process, so a rule is a top-level function or a
   functools.partial of one with JSON arguments: `verbatim` and `same_slides`.
 - Verbatim covers the words a slide shows (title, subtitle, detail, points' label and text,
@@ -322,7 +322,7 @@ def one_line_titles(outline) -> list[str]:
 
 
 def _job(root, run, request, error, brand, slides, brief_kind, level, inputs, rules, intro,
-         ask, role=None):
+         ask, role=None, editable_ids=None):
     """One job that hands an outline back. `role` names a job that is not the writer's own
     ('text-check', 'review-fix'), kept with its artifact so the two are told apart."""
     root = Path(root)
@@ -358,6 +358,8 @@ def _job(root, run, request, error, brand, slides, brief_kind, level, inputs, ru
     # held to it, whatever the writer put.
     spec = {'kind': 'outline', 'brand': str(brand), 'rules': [r for r in rules if r],
             'delivery': build.delivery(run), **({'role': role} if role else {})}
+    if editable_ids is not None:
+        spec['editable_ids'] = editable_ids
     return Work(guidance=briefs.guidance(brief_kind, level=level), task='\n\n'.join(lines),
                 profile='write', name=NAME,
                 prepared={'inputs': inputs, 'artifacts': {NAME: spec}, 'ask': ask})
@@ -430,16 +432,14 @@ CHECK_ROLE = 'text-check'
 FIX_ROLE = 'review-fix'
 CHECK_SAYS = ('A writer drafted the outline in your input "The current outline" from the '
               'inputs listed below. Check what every slide says against them and against '
-              'the questions in your guidance, and correct what is wrong yourself. Hand the '
-              'whole outline back, corrected, with every slide you did not need to change '
-              'exactly as it is, its id included.')
+              'the questions in your guidance. Return changed_slides only unless the '
+              'structure needs correction.')
 CHECK_NOTE = ('\n\nThe writer drafted it again to meet this note from the person. Keep what the '
               'note asked for:\n\n{note}')
 FIX_SAYS = ('The deck was built from the outline in your input "The current outline", and '
             'its review found fault with what some slides say: your input "what the review '
             'found" lists each one. Put right every one you can from the inputs listed below. '
-            'Change only these slides: {slides}. Hand the whole outline back, with every '
-            'other slide exactly as it is.')
+            'Change only these slides: {slides}. Return changed_slides.')
 
 
 def _plain(run: dict) -> dict:
@@ -470,7 +470,7 @@ def fix_work(root, run: dict, error: str | None, brand: Path, found: str, ids: l
     # The outline's own request for changes was met before the deck was drawn.
     return _job(root, _plain(run), None, error, brand, slides, 'review-fix', None,
                 {**inputs, 'what the review found': found}, _rules(root),
-                FIX_SAYS.format(slides=', '.join(ids)), True, role=FIX_ROLE)
+                FIX_SAYS.format(slides=', '.join(ids)), True, role=FIX_ROLE, editable_ids=ids)
 
 
 def extract_work(root, run: dict, request: dict | None, error: str | None, brand: Path,

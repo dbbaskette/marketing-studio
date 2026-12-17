@@ -2122,10 +2122,9 @@ class LeadCardTests(DeskPageCase):
 
 
 class ExistingDeskTests(DeskPageCase):
-    """Task 3.4: an existing deck on the desk. Its cards show each slide as it was in your
-    deck beside the slide now; at Brand only and Polish the words are read, not edited, with
-    the reason; at Selected changes the words of each part of your own slide are the boxes,
-    and there is no speaker notes box."""
+    """An existing deck shows the current slide first, with its original on demand.
+    Brand only and Polish explain why the slide text is read-only.
+    Selected changes exposes editable text boxes and keeps the original notes."""
 
     def existing(self, level: str, **more) -> tuple[str, dict]:
         self.workers.queued['outline'] = [runner_support.read_word_for_word(self)]
@@ -2139,25 +2138,22 @@ class ExistingDeskTests(DeskPageCase):
         self.assertEqual(view['gate']['name'], 'gate:build', view['sentence'])
         return path, view
 
-    def test_an_existing_deck_s_cards_show_before_and_after(self):
+    def test_an_existing_deck_fetches_the_original_only_for_comparison(self):
         path, view = self.existing('polish')
         card = next(card for card in cards_of(view['desk']) if card['number'] == 2)
         self.assertEqual(card['before'], {'kind': 'original', 'ref': 2})
         result = self.open_deck(path, view, [
-            to(2), {'snapshot': 'desk'}, {'see': 'Slide 2 as it was in your deck'},
-            {'see': 'Slide 2'}, {'snapshot': 'seen'}])
+            to(2), {'snapshot': 'desk'}, {'disclose': 'compare-slide-2'},
+            {'see': 'Slide 2 as it was in your deck'}, {'see': 'Slide 2'}, {'snapshot': 'seen'}])
         shot = result['snapshots']['desk']
-        lines = shot['text'].split('\n')
-        self.assertIn('Before', lines)
-        self.assertIn('After', lines)
-        self.assertIn('Slide 2 as it was in your deck. ', shot['text'])
+        self.assertIn('Compare with original', shot['text'])
+        self.assertNotIn('Slide 2 as it was in your deck', shot['text'])
+        self.assertIn('Slide 2 as it was in your deck',
+                      [image['alt'] for image in result['snapshots']['seen']['pictures']])
         kinds = sorted(picture['of'].split('kind=')[1].split('&')[0]
                        for picture in result['snapshots']['seen']['pictures'])
         self.assertIn('original', kinds)
         self.assertIn('build', kinds)
-        # Before comes first, then the slide now.
-        text = shot['text']
-        self.assertLess(text.index('Before'), text.index('After'))
 
     def test_brand_only_cards_show_words_read_only_with_the_reason(self):
         path, view = self.existing('brand-only')
@@ -2205,7 +2201,7 @@ class ExistingDeskTests(DeskPageCase):
         self.assertNotIn('Outline', shot['buttons'])
         # The slide navigator is enough when there is no outline or second group.
         self.assertEqual(shot['partsList'], [])
-        self.assertIn('Before', shot['text'].split('\n'))
+        self.assertIn('Compare with original', shot['text'].split('\n'))
         (address, body), = self.posts(result)
         self.assertEqual(address, '/api/desk-words')
         self.assertEqual((body['number'], body['field'], body['text']),

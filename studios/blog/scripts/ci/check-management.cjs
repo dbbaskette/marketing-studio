@@ -1487,7 +1487,7 @@ function pageDefinesEveryElement(){
   for(const prefix of ['upload','import'])for(const m of script.matchAll(/\$\(prefix\+'(-[a-z-]+)'\)/g))wanted.add(prefix+m[1]);
   for(const name of ['folder','export','url','links','scope','collection','name'])wanted.add('import-'+name+'-field');
   const created=new Set([...script.matchAll(/\.id='([a-z0-9-]+)'/g)].map(m=>m[1]));
-  for(const match of script.matchAll(/sField\('([a-z0-9-]+)'/g))created.add(match[1]);
+  for(const match of script.matchAll(/s(?:Field|Check)\('([a-z0-9-]+)'/g))created.add(match[1]);
   const missing=[...wanted].filter(id=>!defined.has(id)&&!created.has(id));
   assert.deepEqual(missing,[],'app.js uses ids that index.html does not define');
 }
@@ -6487,8 +6487,10 @@ async function blogReadingAndUnifiedSources(){
   t.f.run('policyStart.researchOn=true');await t.f.run('sDeskGo(policyStart)');
   assert.deepEqual(JSON.parse(t.f.run('JSON.stringify(capturedPolicyStart.research_inputs)')),{id:'policy',expected:'r1'});
   assert.equal(t.f.run('capturedPolicyStart.draft_first'),true);
+  assert.equal(t.f.run('capturedPolicyStart.one_pass'),true);
   t.f.run("policyStart.researchOrder='first'");await t.f.run('sDeskGo(policyStart)');
   assert.equal(t.f.run('capturedPolicyStart.draft_first'),undefined);
+  assert.equal(t.f.run('capturedPolicyStart.one_pass'),undefined);
   assert.equal(t.f.run('capturedPolicyStart.sources.length'),2,'the shared policy uses the existing source inventory once');
 
 }

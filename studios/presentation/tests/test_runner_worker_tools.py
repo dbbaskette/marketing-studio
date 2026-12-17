@@ -1296,6 +1296,19 @@ class OutlineToolTests(ToolCase):
         return self.tools(artifacts={'outline': {'kind': 'outline', 'brand': self.contract,
                                                  'rules': list(rules)}})
 
+    def test_empty_and_scoped_review_updates_validate_the_reconstructed_outline(self):
+        slide = OUTLINE['slides'][2]
+        tools = self.tools(inputs={'The current outline': json.dumps(OUTLINE)},
+                           artifacts={'outline': {'kind': 'outline', 'brand': self.contract,
+                               'role': 'review-fix', 'editable_ids': [slide['id']], 'rules': [no_word]}})
+        for changes in ([slide, slide], [OUTLINE['slides'][0]], [{'id': 'missing'}], None):
+            self.refused(tools.submit_outline({'changed_slides': changes}))
+        invalid = dict(slide, title='Rolling is faster')
+        self.assertIn('title says faster', self.ok(tools.check_outline({'changed_slides': [invalid]})))
+        self.ok(tools.submit_outline({'changed_slides': []}))
+        handed = worker_tools.collect(self.job)['artifacts']['outline']
+        self.assertEqual(json.loads(handed['text']), OUTLINE)
+
     def test_an_outline_job_has_its_own_tools_and_no_others(self):
         self.assertEqual(self.offered(self.writer()), [
             'list_inputs', 'read_input', 'submit_review', 'check_outline', 'submit_outline',

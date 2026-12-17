@@ -2192,7 +2192,7 @@ class Engine(Jobs, Researching, DeskActions):
         if gate == slide_story.GATE:
             if not isinstance(extra, dict):
                 raise WorkspaceError('Send the edited story with the decision.')
-            return slide_story.decide(self, root, expected, decision, (extra or {}).get('outline'))
+            return slide_story.decide(self, root, expected, decision, extra.get('outline'), extra.get('research_ids'))
         if not deck_content.checkpoint(saved, gate):
             desk.refuse_on_desk(saved)   # other desk decisions stay on their own routes
         if decision == 'approve' and saved.get('research_contract') and (saved.get('steps', {}).get('research-report') or {}).get('done'):

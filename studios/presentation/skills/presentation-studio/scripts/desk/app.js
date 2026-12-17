@@ -752,6 +752,8 @@ async function openNew(route, resume=false, control=null, title='') {
   if (!view.draft) view.draft = newDraft();
   if (title && !view.draft.title) view.draft.title = title;
   if (route) chooseRoute(route);
+  // A typed topic already answers Source. Back still lets the author switch routes.
+  if (!resume && title && route === 'scratch') view.draft.step = 1;
   view.sheet = 'new';
   view.opener = 'new';
   drawSheet();
@@ -4359,7 +4361,7 @@ function begin() {
     const saved = await restoreIntake();
     if (fromLibrary) await openFromLibrary(fromLibrary);
     else if(new URLSearchParams(location.hash.slice(1)).get('resume-intake')==='1'){show('home');openNew(undefined,true);}
-    else if(view.screen==='home'&&!view.sheet){if(saved?.intakeOpen)openNew(undefined,true);else drawHome(true);}
+    else if(view.screen==='home'&&!view.sheet){if(saved?.intakeOpen)openNew(undefined,true);else if(saved)drawHome(false);}
   });
   window.addEventListener('beforeunload', event => {
     if (privateIntake && (privateIntake.pending || privateIntake.writing || privateIntake.problem)

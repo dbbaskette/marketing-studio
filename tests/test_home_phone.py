@@ -80,6 +80,9 @@ class HomePhoneTests(BrandFolders):
 
         # Reads and lookups that take no folder.
         self.assertEqual(self.ask(route('/api/home'))[0], 200)
+        status, poll = self.ask(route('/api/home-status'))
+        self.assertEqual(status, 200)
+        self.assertEqual(set(poll), {'studios', 'computer', 'work_overview'})
         self.assertEqual(self.ask(route('/api/computer'))[0], 200)
         self.assertEqual(self.ask('/api/computer', {})[0], 200)
         with mock.patch.object(self.page.models, 'get', return_value={'models': []}):
@@ -320,7 +323,7 @@ class HomePhoneTests(BrandFolders):
             self.assertEqual(self.ask('/api/computer', {}, network=False)[0], 200)   # one look taken here
         signature = self.ask('/api/library-existing', {}, network=False)[1]['signature']
         asked = [
-            ('/api/home', None), ('/api/computer', {}), ('/api/models', {'agent': 'claude'}),
+            ('/api/home', None), ('/api/home-status', None), ('/api/computer', {}), ('/api/models', {'agent': 'claude'}),
             ('/api/shared', {'changes': {'person': {'name': 'Ana'}}, 'seen': {}}),
             ('/api/setup', {'done': True}), ('/api/setup', {'done': True, 'prepare': True}),
             ('/api/open', {'studio': 'blog'}), ('/api/connect', {'studio': 'blog'}),

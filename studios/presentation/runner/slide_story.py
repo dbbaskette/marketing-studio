@@ -43,7 +43,7 @@ def valid(record):
     try:
         budget(value.get('limits'))
         if value.get('outline') is not None:
-            checked(value['outline'])
+            scoped(value['outline'], value.get('research_ids'))
         return type(value.get('revision', 0)) is int and value.get('revision', 0) >= 0
     except WorkspaceError:
         return False
@@ -82,6 +82,7 @@ def signature(engine, root, record):
                 files[str(path.relative_to(root))] = scope_scan.digest(path)
     return review_policy.fingerprint({'form': record.get('form'), 'files': files,
         'sources': sources, 'inputs': record.get('research_inputs'),
+        **({'research_ids': record['slide_story']['research_ids']} if 'research_ids' in record['slide_story'] else {}),
         'story': record['slide_story'].get('outline'), 'revision': record['slide_story'].get('revision', 0)})
 
 
@@ -107,12 +108,31 @@ def scan(engine, root, run, step):
     value['personal_questions'] = list((record.get('form') or {}).get('research_questions') or [])
     with engine.files:
         record = engine._load(root)
+        record['slide_story'].pop('research_ids', None)
         record['slide_story'].update(outline=value, scan={'ending': outcome.reason or 'finished',
             'inputs': coverage, 'fallback': not bool(accepted), 'seconds': outcome.seconds, 'searches': 0})
         engine._tried(record, 'scan', started, outcome.seconds, 'kept', **engine._cost(outcome))
         engine._finish(record, 'scan')
         engine._store(root, record)
         engine._commit(root, 'keep the provisional slide story for review')
+
+
+def scoped(outline, ids):
+    value = checked(outline)
+    if ids is None:
+        return value
+    if not isinstance(ids, list) or any(not isinstance(key, str) for key in ids):
+        raise WorkspaceError('Choose research sections from this story.')
+    chosen = set(ids)
+    selected = [section for section in value['sections'] if section['id'] in chosen]
+    if len(selected) != len(ids):
+        raise WorkspaceError('Choose each research section once from this story.')
+    return {**value, 'sections': selected}
+
+
+def research_outline(record):
+    story = record['slide_story']
+    return scoped(story['outline'], story.get('research_ids'))
 
 
 def items(value):
@@ -132,7 +152,7 @@ def plan(engine, root, record):
     looks = engine._research_from(root, record)
     value = {'topic': record['title'], 'purpose': 'planning', 'scope': research_sites.plan_scope(looks),
         'sources': engine._source_plan(root) if looks['documents'] else [],
-        'items': items(record['slide_story']['outline'])}
+        'items': items(research_outline(record))}
     problems = worker_tools.check_research_plan(value, most=worker_tools.PLAN_MOST)['problems']
     if problems:
         raise WorkspaceError(problems[0])
@@ -140,19 +160,22 @@ def plan(engine, root, record):
 
 
 def view(engine, root, record):
-    return {'outline': copy.deepcopy(record['slide_story']['outline']),
+    return {'research_ids': [item['id'] for item in research_outline(record)['sections']],
+        'outline': copy.deepcopy(record['slide_story']['outline']),
         'expected': signature(engine, root, record), 'scan': record['slide_story'].get('scan') or {},
         'limits': {**budget(record['slide_story'].get('limits')), 'searches': 0},
         'source_policy': engine._research_from(root, record)}
 
 
-def decide(engine, path, expected, decision, outline):
+def decide(engine, path, expected, decision, outline, research_ids=None):
     root = engine._held(path)
     if decision not in ('save', 'approve'):
         raise WorkspaceError('Save the story or approve it for research.')
     value = checked(outline)
-    if decision == 'approve':
-        items(value)
+    research = scoped(value, research_ids)
+    ids = [section['id'] for section in research['sections']]
+    if decision == 'approve' and ids:
+        items(research)
     with engine.files:
         record = engine._load(root)
         from runner import stages
@@ -166,14 +189,16 @@ def decide(engine, path, expected, decision, outline):
             raise WorkspaceError('Wait for the work in progress to finish.')
         if decision == 'approve' and (record.get('halted') or record.get('question')):
             raise WorkspaceError('Resume this deck before approving the story. You can still save edits.')
-        if record['slide_story']['outline'] != value:
+        if record['slide_story']['outline'] != value or record['slide_story'].get('research_ids') != ids:
+            record['slide_story']['research_ids'] = ids
             record['slide_story']['outline'] = value
             record['slide_story']['revision'] += 1
         if decision == 'approve':
             record['slide_story']['approved'] = signature(engine, root, record)
             record['gates'][GATE].update(state='approved', by='page', at=home.now())
         engine._store(root, record)
-        engine._commit(root, 'approve the slide story for research' if decision == 'approve' else 'save slide story edits without assistant work')
+        message = 'approve the slide story for research' if ids else 'approve the story for slide text without research'
+        engine._commit(root, message if decision == 'approve' else 'save slide story edits without assistant work')
     if decision == 'approve':
         engine.wake(root)
     return engine.view(root)

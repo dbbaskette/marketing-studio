@@ -49,6 +49,7 @@ CREATE = frozenset(
         'research_from',
         'research_inputs',
         'draft_first',
+        'one_pass',
         # Include a GEO review: one review once the full draft is written (desk_jobs.geo_due).
         'geo_review',
         # A published post brought by its link, or from a team collection, as it was read and
@@ -333,6 +334,10 @@ def _make(root, data):
         data.get('draft_first') and way not in ('topic', 'outline')
     ):
         raise ValueError('Draft first is for a topic or an outline you want written.')
+    if type(data.get('one_pass', False)) is not bool or (
+        data.get('one_pass') and (way != 'topic' or length == 'deep')
+    ):
+        raise ValueError('One writing pass is for a short or standard topic.')
     if way not in WAYS:
         raise ValueError('Choose a topic, an outline or notes, a draft or a solution brief.')
     if way == 'brief' and not brand:
@@ -592,8 +597,9 @@ def _start(root, data, way, title, tone, length, style, author, brand):
     if style:
         record['style'] = studio.style_pin(root, style)
     draft_first = bool(found and data.get('draft_first'))
+    one_pass = data.get('one_pass') and (not found or draft_first)
     steps = (['research'] if found and not draft_first else []) + {
-        'topic': ['outline', 'draft'],
+        'topic': ['draft'] if one_pass else ['outline', 'draft'],
         'brief': ['outline', 'draft'],
         'outline': ['draft'] if parsed else ['outline', 'draft'],
         'shape': ['outline'],
@@ -633,6 +639,8 @@ def _start(root, data, way, title, tone, length, style, author, brand):
     }
     directory = studio.inside(root, 'articles', ident)
     directory.mkdir()
+    if one_pass:
+        start['one_pass'] = True
     if draft_first:
         start['draft_first'] = True
     if found:

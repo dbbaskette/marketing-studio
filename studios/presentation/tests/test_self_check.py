@@ -53,6 +53,15 @@ class TextCheckTests(DeskCase):
         self.assertTrue(record['steps']['outline-check']['done'])
         self.assertEqual(shown['sentence'], 'Waiting for you to approve the slide text.')
 
+    def test_only_changed_slides_cross_the_review_boundary(self):
+        self.workers.checked_said = {'changed_slides': [corrected()['slides'][1]]}
+        root = self.start_desk(look='default')
+        slides = self.view(root)['gate']['slides']
+        self.assertEqual(len(slides), len(LONG_OUTLINE['slides']))
+        self.assertEqual(slides[1]['title'], CORRECTED)
+        self.assertEqual(slides[0]['title'], LONG_OUTLINE['slides'][0]['title'])
+        self.assertTrue(outlines.text_checked(root, self.record(root)))
+
     def test_the_page_says_the_text_is_being_checked(self):
         said = []
 

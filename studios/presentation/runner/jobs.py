@@ -404,10 +404,13 @@ class Jobs:
         work = self._noted(root, name, doing, work)
         record = self._load(root)
         from runner import slide_story
-        if name == 'outline' and slide_story.applies(record):
+        if name in ('outline', 'outline-check') and slide_story.applies(record):
+            evidence = ('Use the brief and supplied material only. Omit unsupported specifics.'
+                        if record['slide_story'].get('research_ids') == []
+                        else 'Use checked research where available. Do not invent support for other sections.')
             work = replace(work, prepared={**work.prepared, 'inputs': {**work.prepared.get('inputs', {}),
                 'approved-slide-story': json.dumps(record['slide_story']['outline'], ensure_ascii=False)}},
-                task=work.task + '\n\nFollow approved-slide-story for the section sequence and messages. Use checked research for factual claims; the scan supplies no evidence.')
+                task=work.task + '\n\nFollow approved-slide-story for the section sequence and messages. The scan supplies no evidence. ' + evidence)
         if hasattr(self, '_confined'):
             # A job that saves pages keeps to where the deck's research may look.
             work = self._confined(root, record, work)

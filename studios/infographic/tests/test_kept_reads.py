@@ -184,6 +184,7 @@ class KeptReadsTests(Isolated):
         self.approve()
         path = self.current_file()
         original = path.read_bytes()
+        saved = path.stat()
         tampered = original.replace(b'Restart one instance', b'Restart ten instance')
         self.assertEqual(len(tampered), len(original))
         self.assertNotEqual(tampered, original)
@@ -202,7 +203,10 @@ class KeptReadsTests(Isolated):
             self.assertIn('problem', self.store.listing()[0])
             with self.assertRaises(Invalid):
                 self.engine.inspect(self.ident)
-            path.write_bytes(original)              # restored: its own bytes are accepted again
+            path.write_bytes(original)
+            # History displays the revision file's mtime. Restore that input too,
+            # even when the test crossed a whole second or recreated the file.
+            os.utime(path, ns=(saved.st_atime_ns, saved.st_mtime_ns))
             for route in SHOWN:
                 self.assertEqual(self.shown(self.page, route), before[route])
 
