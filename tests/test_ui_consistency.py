@@ -48,7 +48,7 @@ COMPONENTS = ('.pick-card', '.pick-cards', '.workflow-steps', '.workflow-step', 
               'label.seg-option', '.input-typed', '.filter-bar', '.more-filters', '.filters-toggle',
               '.panel-heading', '.select-page', '.selection-bar', '.selection-count',
               '.selection-actions', '.create-flow', '.create-step', '.create-foot',
-              '.sheet-heading', '.stack', '.page-head', '.research-choices', '.site-choices',
+              '.sheet-heading', '.intake-outcome', '.intake-advanced', '.stack', '.page-head', '.research-choices', '.site-choices',
               '.check', '.parts', '.parts-toggle', '.parts-list', '.parts-group',
               '.parts-group-title', '.parts-items', '.parts-item', '.parts-name', '.parts-state')
 SHARED = frozenset({

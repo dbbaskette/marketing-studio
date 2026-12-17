@@ -22,6 +22,33 @@ class OverviewTests(unittest.TestCase):
         patch=mock.patch.object(work_overview.workspaces,'remembered',return_value={'root':str(self.root)})
         patch.start();self.addCleanup(patch.stop)
 
+    def test_blog_overview_before_the_first_article_keeps_a_saved_brief(self):
+        from studio_core import intake_drafts
+        self.assertEqual(work_overview.listing('blog')['state'], 'empty')
+        scope = {'kind': 'blog-intake', 'workspace': str(self.root)}
+        intake_drafts.dispatch(self.root/'.private', scope, {
+            'action': 'save', 'expected': 0, 'patch': {'title': 'Unfinished title', 'step': 1}})
+        found = work_overview.cached('blog')
+        self.assertEqual(found['state'], 'saved')
+        self.assertEqual([item['kind'] for item in found['items']], ['intake'])
+        articles = self.root / 'articles'
+        self.assertFalse(articles.exists())
+        articles.mkdir()
+        self.item('articles/first')
+        self.assertIn('first', [item['id'] for item in work_overview.cached('blog')['items']])
+
+    def test_blog_overview_does_not_hide_workspace_or_article_folder_errors(self):
+        missing = self.root / 'missing'
+        self.assertEqual(work_overview.listing('blog', {'root': str(missing)})['state'], 'unavailable')
+        with mock.patch.object(work_overview.os, 'access', return_value=False):
+            self.assertEqual(work_overview.listing('blog')['state'], 'unavailable')
+        articles = self.root / 'articles'
+        articles.symlink_to(missing, target_is_directory=True)
+        self.assertEqual(work_overview.listing('blog')['state'], 'unavailable')
+        articles.unlink()
+        articles.touch()
+        self.assertEqual(work_overview.listing('blog')['state'], 'unavailable')
+
     def test_private_intake_summary_is_bounded_and_resumes_without_content_reads(self):
         from studio_core import intake_drafts
         scope={'kind':'blog-intake','workspace':str(self.root)}

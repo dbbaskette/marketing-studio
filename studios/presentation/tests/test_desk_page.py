@@ -127,7 +127,7 @@ class StartTests(DeskPageCase):
             {'click': 'An idea'}, {'fill': 'A short title', 'value': 'Rolling restarts'},
             {'fill': 'What should they take away?', 'value': 'When capacity holds.'},
             {'fill': 'What should it cover? (optional)', 'value': ' Rollback first. '},
-            {'intakePage': 2}, {'click': 'Pick it when the samples are drawn'}, {'click': 'Start'}])
+            {'intakePage': 2}, {'click': 'Advanced · Design'}, {'click': 'Pick it when the samples are drawn'}, {'click': 'Start'}])
         (address, body), = self.posts(result)
         self.assertEqual(address, '/api/decks')
         form = body['form']
@@ -144,7 +144,7 @@ class StartTests(DeskPageCase):
         self.assertEqual(shown['gate']['name'], 'gate:look')
 
     def test_the_look_choice_is_offered_with_the_default_named_second(self):
-        result = self.new_deck([{'click': 'An idea'}, {'intakePage': 2}, {'snapshot': 'idea'},
+        result = self.new_deck([{'click': 'An idea'}, {'intakePage': 2}, {'click': 'Advanced · Design'}, {'snapshot': 'idea'},
                                 {'click': 'Use the brand’s default look'},
                                 {'fill': 'A short title', 'value': 'Rolling restarts'},
                                 {'intakePage': 2}, {'snapshot': 'default'}, {'click': 'Start'}], intake_title=True)
@@ -219,7 +219,7 @@ class StartTests(DeskPageCase):
         result = self.new_deck([{'click': 'An idea'}, {'snapshot': 'source'},
             {'click': 'Next'}, {'snapshot': 'goal'},
             {'fill': 'A short title', 'value': 'Synthetic deck'}, {'click': 'Next'},
-            {'snapshot': 'settings'}, {'click': 'Brand, output and assistant'}, {'snapshot': 'options'}], strictIntake=True)
+            {'snapshot': 'settings'}, {'click': 'Advanced · Design, output and assistant'}, {'snapshot': 'options'}], strictIntake=True)
         shots = result['snapshots']
         self.assertIn('What should it cover? (optional)', shots['source']['fields'])
         self.assertNotIn('A short title', shots['source']['fields'])
@@ -249,10 +249,11 @@ class StartTests(DeskPageCase):
 
     def test_an_idea_is_researched_whatever_a_document_was_marked(self):
         result = self.new_deck([
-            {'click': 'A document'}, {'click': 'It lays out the slides'},
-            {'tick': 'Research the approved story'}, {'intakePage': 2}, {'snapshot': 'script'},
+            {'click': 'A document'}, {'tick': 'Research the approved story'},
+            {'click': 'It lays out the slides'}, {'intakePage': 2}, {'snapshot': 'script'},
             {'click': 'An idea'}, {'intakePage': 2}, {'snapshot': 'idea'}], intake_title=True)
-        self.assertNotIn('Research.', self.plan_of(result['snapshots']['script']))
+        self.assertNotIn('Research the approved story', result['snapshots']['script']['buttons'])
+        self.assertNotIn('Targeted research.', self.plan_of(result['snapshots']['script']))
         plan = self.plan_of(result['snapshots']['idea'])
         self.assertIn('Targeted research. Only the approved sections and questions', plan)
         self.assertLess(plan.index('Approve the slide story.'), plan.index('Approve the slide text.'))
@@ -262,9 +263,9 @@ class StartTests(DeskPageCase):
         other = 'Google Slides' if default == 'pptx' else 'PowerPoint (.pptx)'
         result = self.new_deck([
             {'click': 'An existing deck'}, {'click': 'Redesign, keep content'},
-            {'intakePage': 2}, {'click': 'Pick it when the samples are drawn'},
+            {'intakePage': 2}, {'click': 'Advanced · Design'}, {'click': 'Pick it when the samples are drawn'},
             {'intakePage': 2}, {'snapshot': 'pick'}, {'click': 'Use the brand’s default look'},
-            {'intakePage': 2}, {'snapshot': 'default'}, {'click': 'Brand, output and assistant'},
+            {'intakePage': 2}, {'snapshot': 'default'},
             {'click': other}, {'intakePage': 2}, {'snapshot': 'changed'}], intake_title=True)
         shots = result['snapshots']
         # The runner reads the deck, draws the looks, waits for the pick, then changes it.
@@ -282,13 +283,25 @@ class StartTests(DeskPageCase):
         self.assertLess(default_plan.index('The brand’s default look.'),
                         default_plan.index('The changes are made.'))
         # The defaults line says when this deck no longer uses them.
-        self.assertIn('These start as your defaults.', shots['default']['sheet'])
-        self.assertIn('Changed for this deck.', shots['changed']['sheet'])
-        self.assertNotIn('These start as your defaults.', shots['changed']['sheet'])
+        self.assertNotIn('Changed for this deck', shots['default']['sheet'])
+        self.assertIn('Changed for this deck', shots['changed']['sheet'])
+        self.assertIn(other, shots['changed']['sheet'])
+
+    def test_a_finished_script_skips_research_even_after_changing_the_route(self):
+        result = self.new_deck([
+            {'click': 'A document'}, {'tick': 'Research the approved story'},
+            {'fill': 'What should the research answer? (optional)', 'value': 'Why?'},
+            {'click': 'It lays out the slides'}, {'click': 'Start'}], intake_title=True)
+        (_, body), = self.posts(result)
+        self.assertEqual(body['form']['reading'], 'spec')
+        self.assertFalse(body['form']['research'])
+        self.assertNotIn('research_from', body['form'])
+        self.assertEqual(body['form']['research_questions'], [''])
+        self.assertNotIn('research_inputs', body)
 
     def test_what_happens_after_start_follows_the_choices(self):
         result = self.new_deck([
-            {'click': 'An idea'}, {'intakePage': 2}, {'click': 'Pick it when the samples are drawn'},
+            {'click': 'An idea'}, {'intakePage': 2}, {'click': 'Advanced · Design'}, {'click': 'Pick it when the samples are drawn'},
             {'intakePage': 2}, {'snapshot': 'idea'},
             {'click': 'Use the brand’s default look'}, {'intakePage': 2}, {'snapshot': 'default'},
             {'click': 'A document'}, {'click': 'Paste the text'}, {'fill': 'The text', 'value': 'Notes'},
@@ -330,7 +343,7 @@ class StartTests(DeskPageCase):
             {'fill': 'Who is it for?', 'value': 'Operators'},
             {'fill': 'What should they take away?', 'value': 'When capacity holds.'},
             {'fill': 'About how long, in minutes (optional)', 'value': '20'},
-            {'click': 'A handout'}, {'click': 'Use the brand’s default look'},
+            {'click': 'A handout'}, {'click': 'Advanced · Design'}, {'click': 'Use the brand’s default look'},
             {'tick': 'Research the approved story'}, {'tick': 'your sites'},
             {'fill': 'What should the research answer? (optional)', 'value': 'Why now?'},
             {'click': 'A document'},
@@ -755,7 +768,7 @@ class NamesTests(DeskPageCase):
 
     def test_the_start_names_the_brand_as_the_look_does(self):
         result = self.new_deck([{'click': 'An idea'}, {'fill':'A short title','value':'Synthetic deck'}, {'intakePage':2}, {'snapshot':'idea'}])
-        self.assertIn('Made in Example Co (light), delivered as',
+        self.assertIn('Example Co (light) · ',
                       result['snapshots']['idea']['sheet'])
 
 

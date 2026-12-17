@@ -16,7 +16,7 @@ For a first install, download the suite or Training Studio, unzip it, and run `b
 
 ## Your first training
 
-Type a topic like **Postgres basics** and choose **New training**. The title follows your topic. Adjust the default audience (beginners), duration (30 minutes) or level (101) if needed. You can also describe a specific task.
+Type a topic like **Postgres basics** and choose **New training**. The title follows your topic. Confirm the audience or change it from beginners. Open **Advanced · Title, time and purpose** to rename the training or change the 30-minute target. **Advanced · Research** lets you add questions or adjust depth. Review the level (101 by default) and materials before creating the outline. You can also describe a specific task.
 
 > Teach new support engineers when to escalate a ticket. They know the ticketing system. Use the escalation policy and handoff template for a 25-minute workshop. Show one worked ticket, then give them a different ticket to try.
 

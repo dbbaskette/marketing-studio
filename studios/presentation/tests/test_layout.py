@@ -625,7 +625,7 @@ class LayoutTests(test_desk.ScriptedPage, test_runner_page.PageCase):
 
     def test_no_two_parts_of_the_new_deck_sheet_share_a_key(self):
         result = self.run_page(self.answers(), [
-            {'click': 'New deck'}, {'click': 'An idea'}, {'fill': 'A short title', 'value': 'Synthetic deck'}, {'intakePage': 2}, {'click': 'Brand, output and assistant'},
+            {'click': 'New deck'}, {'click': 'An idea'}, {'fill': 'A short title', 'value': 'Synthetic deck'}, {'intakePage': 2}, {'click': 'Advanced · Design, output and assistant'},
             {'snapshot': 'options'}])
         self.assertEqual(result['snapshots']['options']['keyedTwice'], [])
 

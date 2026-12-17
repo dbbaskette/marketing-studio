@@ -314,6 +314,7 @@
 
 /* Keep the question and the next action together, with room for a cover on desktop. */
 .page:has(.writing-layout) { padding-top:1rem; }
+.writing-layout .desk-start > .studio-option.intake-advanced { margin-top:.85rem; }
 .writing-layout .studio-proof { position:sticky; top:6rem; }
 .writing-layout .desk-start { min-width:0; max-width:none; }
 .writing-layout .desk-start > .field:first-child .field-label { display:none; }
@@ -325,7 +326,6 @@
 .writing-layout .form-foot .bar { justify-content:flex-end; }
 .writing-layout .form-foot .problem:empty + .bar { margin:0; }
 .writing-layout .form-foot:last-child { border-top:1px solid var(--hair); padding-top:1rem; }
-.writing-plan { font-size:1.1rem; font-weight:600; text-wrap:pretty; }
 @media (max-width:37.5rem) {
   .writing-layout .desk-start > .card { padding:1rem; }
   .writing-layout .desk-start > * + * { margin-top:.7rem; }

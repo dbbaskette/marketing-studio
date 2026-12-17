@@ -186,16 +186,19 @@
     const told = () => { drafted.textContent = 'Drafted by ' + h.words.AGENT_NAMES[draft.agent]
       + h.draftModelWords(draft) + '.'; };
     told();
-    const nextStep = make('p', 'intake-outcome');
+    const outcome = make('strong'), review = make('p'), format = make('p','intake-scope');
+    const nextStep = h.add(make('div', 'intake-outcome'), outcome, review, format);
     const plan = make('details','new-plan'); plan.dataset.key = 'new-roadmap';
     const retell = () => {
-      const story = draft.route && draft.route !== 'existing' && draft.research
-        && !(draft.route === 'document' && draft.readAs === 'spec');
-      nextStep.textContent = story && draft.route === 'document' && !draft.readAs
-        ? 'Scripts go straight to slide text. For notes, approve the story before research.'
-        : story ? 'Approve the story, then review the slide text before design.'
+      const story = useResearch(draft);
+      const decide = story && draft.route === 'document' && !draft.readAs;
+      outcome.textContent = decide ? 'First, read the document' : story ? 'First, a slide story'
+        : outlined(draft) ? 'First, editable slide text' : 'First, a working copy';
+      review.textContent = decide ? 'Scripts go straight to slide text. For notes, approve the story before research.'
+        : story ? 'Approve the story before research, then review the slide text before design.'
           : outlined(draft) ? 'You approve the slide text before design starts.'
           : 'Changes are made on a copy. Your original stays intact.';
+      format.textContent = defaultsSays(draft);
       plan.replaceChildren(make('summary','','What happens after Start'),...roadmapParts(draft));
     };
     retell();
@@ -211,7 +214,7 @@
       if(index === 2 && !final)return true;
       const name = index === 0 ? (draft.route === 'existing' ? 'Your deck and what changes' : 'Your document') : 'What it is about';
       const missing = index === 0 && draft.route === 'scratch' ? []
-        : index === 2 ? (draft.research && draft.route !== 'existing' ? h.missingIn(draft,'Research sources') : [])
+        : index === 2 ? (useResearch(draft) ? h.missingIn(draft,'Research sources') : [])
           : h.missingIn(draft,name,false);
       if (missing.length) {h.say(h.byId('new-problem'),'Complete this step before continuing.');h.focusKey(missing[0]);return false;}
       h.say(h.byId('new-problem'),'');return true;
@@ -220,8 +223,8 @@
     const summaries = index => {
       if (index === 0) return (KINDS_OF_DECK.find(([route]) => route === draft.route) || [])[1] || 'Choose a start';
       if (index === 1) return (draft.title || '').trim() || 'Title and audience';
-      return (draft.research && draft.route !== 'existing' ? 'With research' : 'No research')
-        + ' · ' + (draft.look === 'pick' ? 'pick the look' : 'brand’s look');
+      return (useResearch(draft) ? 'With research' : 'No research')
+        + (looked(draft) ? ' · ' + (draft.look === 'pick' ? 'pick the look' : 'brand’s look') : '');
     };
     h.intakeStore().pages(form,{draft,steps,names:['Source','Audience','Review'],validate,summaries,
       preview:{studio:'presentation',label:'Presentation',placeholder:'Your new deck'},
@@ -306,8 +309,7 @@
     const picks = looked(draft) && draft.look !== 'default';
     const steps = [];
     // How the document is read is kept when the kind changes, and matters only for one.
-    const script = draft.route === 'document' && draft.readAs === 'spec';
-    if (!existing && draft.research && !script) {
+    if (useResearch(draft)) {
       steps.push(['Approve the slide story.', (draft.route === 'document' && !draft.readAs
         ? 'Only if your document turns out to be material to build from. ' : '')
         + 'One bounded Quick scan proposes the story. Edit its sections and research questions, '
@@ -342,7 +344,7 @@
     steps.push(['Review the deck.', 'It opens on the desk, a card for each slide: change its '
       + 'words, or note a slide to redraw it.'],
     ['Deliver.', 'Always yours, when the deck is right.']);
-    const waits = [!existing && draft.research && !script ? 'approve the slide story' : '',
+    const waits = [useResearch(draft) ? 'approve the slide story' : '',
       text ? 'approve the slide text' : '', picks ? 'pick the look' : '']
       .filter(Boolean);
     return { steps, says: waits.length ? 'Before the desk, it waits for you '
@@ -382,16 +384,22 @@
     ];
   }
 
-  // The brand and variant and how it is delivered, as the draft has them: "Made in Acme
-  // (dark), delivered as Google Slides.", then whether those are the defaults still.
+  // A finished slide script follows its own text. Retain research choices for
+  // switching back to notes without applying them to the script.
+  function canResearch(draft) {
+    return draft.route !== 'existing' && !(draft.route === 'document' && draft.readAs === 'spec');
+  }
+  function useResearch(draft) { return canResearch(draft) && draft.research; }
+
+  // Show the format and any departure from the saved defaults before starting.
   function defaultsSays(draft) {
     const found = h.brandsFound();
     const named = found.some((one) => one.brand === draft.brand)
       ? h.madeIn(draft.brand, draft.variant) : '';
     const output = h.words.OUTPUTS[draft.output][1];
-    return (named ? 'Made in ' + named + ', delivered as ' : 'Delivered as ') + output
-      + (changedFromDefaults(draft, found) ? '. Changed for this deck.'
-        : '. These start as your defaults.');
+    const design = looked(draft) && draft.look === 'pick' ? ' · Review design samples' : '';
+    return [named,output].filter(Boolean).join(' · ') + design
+      + (changedFromDefaults(draft,found) ? ' · Changed for this deck' : '');
   }
 
   // Whether the brand, its variant or the output differ from what Settings starts a deck
@@ -408,8 +416,7 @@
   function settingsStep(draft, told, retell) {
     const limits = (h.view.setup && h.view.setup.limits) || {};
     const words = h.words;
-    // An existing deck has no research: what it says is the deck's own.
-    const researched = draft.route !== 'existing';
+    const researched = canResearch(draft);
     // An independent choice, so a native checkbox in label.check (ui-kit.md).
     const research = researched ? StudioLists.tick({ id: 'research-first',
       label: 'Research the approved story', on: draft.research, flip: (on) => {
@@ -417,15 +424,20 @@
         h.paintNew(false);
       } }) : null;
     const branded = h.brandsFound().length > 0;
-    const defaults = make('p', 'quiet', defaultsSays(draft));
     // The brand, the output and the assistant start as the defaults, and change for this
     // deck alone under one disclosure, which the line above it keeps up with.
-    const options = make('details', 'new-options');
+    const options = make('details', 'new-options intake-advanced');
     options.dataset.key = 'new-options';
-    options.addEventListener('change', () => { defaults.textContent = defaultsSays(draft); });
-    const summary = make('summary', '', 'Brand, output and assistant');
+    options.addEventListener('change', retell);
+    const summary = make('summary', '', 'Advanced · Design, output and assistant');
     summary.dataset.key = 'new-options-summary';
     h.add(options, summary,
+      looked(draft) ? h.choice('The look', LOOKS.map((one) => one[1]),
+        Math.max(0, LOOKS.findIndex((one) => one[0] === draft.look)), (index) => {
+          draft.look = LOOKS[index][0];
+          retell();
+        }, 'new-look', 'Choosing samples adds a review before the rest of the deck is drawn.')
+        : null,
       branded ? h.brandFields(draft, 'new') : null,
       ...h.explained('Delivered as', words.OUTPUTS.map((one) => one[1]), words.OUTPUT_SAYS,
         draft.output, (index) => {
@@ -440,25 +452,19 @@
         + 'Settings.'));
     const asked = researched && draft.research;
     return [
-      researched ? h.add(make('div', 'field'), research, make('p', 'quiet field-hint',
+      researched ? h.add(make('div', 'field'), research, asked ? make('p', 'quiet field-hint',
         (draft.route === 'document' ? 'Only where your document turns out to be material to '
           + 'build from. ' : '') + 'One Quick scan proposes a story. Edit and approve it before '
-          + 'targeted research, which is independently checked and kept with the deck.')) : null,
+          + 'targeted research, which is independently checked and kept with the deck.') : null)
+        : draft.route === 'document' ? make('p','quiet','A slide script uses your text directly. Choose material on the Source step to add research.') : null,
       asked ? h.researchFromField(draft) : null,
       asked ? h.field('research-questions', 'What should the research answer? '
         + '(optional)', draft, 'researchQuestions', { long: true, rows: 4,
         hint: 'One question a line, at most 8.' }) : null,
-      looked(draft) ? h.choice('The look', LOOKS.map((one) => one[1]),
-        Math.max(0, LOOKS.findIndex((one) => one[0] === draft.look)), (index) => {
-          draft.look = LOOKS[index][0];
-          retell();
-        }, 'new-look', 'Choosing samples adds a review before the rest of the deck is drawn.')
-        : null,
       // With no brand skill to choose from, what to do about it is said in the open.
       branded ? null : h.brandFields(draft, 'new'),
       words.OUTPUTS[draft.output][0] === 'google' && !h.googleReady()
         ? make('p', '', words.NOT_CONNECTED) : null,
-      defaults,
       options,
     ];
   }
@@ -488,7 +494,7 @@
     const names = ['What it is about', ...(draft.route === 'document' ? ['Your document']
       : draft.route === 'existing' ? ['Your deck and what changes'] : [])];
     const rank = (key) => (GAPS.includes(key) ? GAPS.indexOf(key) : GAPS.length);
-    const missing = names.flatMap((name) => h.missingIn(draft, name))
+    const missing = names.flatMap((name) => h.missingIn(draft, name, useResearch(draft)))
       .sort((one, other) => rank(one) - rank(other));
     h.say(h.byId('new-problem'), missing.length ? 'Something above is missing.' : '');
     if (missing.length && !h.focusKey(missing[0]) && h.byId(missing[0])) {
@@ -500,7 +506,7 @@
   // The form as the runner takes a desk deck: its flow, its look and, for a document, how it
   // is read when that was said. A desk deck has no review level and no first-draft choice.
   function formFor(draft) {
-    const [form, uploads] = h.formOf(draft);
+    const [form, uploads] = h.formOf(useResearch(draft) ? draft : {...draft, research:false, researchQuestions:''});
     form.flow = 'desk';
     form.look = draft.look === 'default' ? 'default' : 'pick';
     if (draft.route === 'document' && draft.readAs) form.reading = draft.readAs;

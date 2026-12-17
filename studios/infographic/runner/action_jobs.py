@@ -116,7 +116,14 @@ class Actions:
     def current(self, ident):
         """What the activity panel shows for one infographic: this server's operation, or an
         interrupted one an earlier server left."""
-        return self.activity.snapshot(ident) or self.interrupted(ident)
+        with self.lock:
+            shown = self.activity.snapshot(ident)
+            # Activity can finish before its log and the job record are saved.
+            # Keep the page busy until the next action can actually start.
+            if shown and shown['state'] != 'running' and ident in self.active:
+                return {key: shown[key] for key in ('id', 'action', 'elapsed_seconds')} | {
+                    'state': 'running', 'label': 'Saving job status', 'stoppable': False}
+            return shown or self.interrupted(ident)
 
     # -- starting, stopping ------------------------------------------------------------------
     def start(self, sent, make_engine, run):
@@ -145,8 +152,9 @@ class Actions:
             thread = threading.Thread(target=self._run, name='infographic-' + verb,
                                       args=(ident, sent, item, report, stop, record, make_engine, run), daemon=True)
             self.active[ident] = (item['id'], stop, thread)
+            accepted = self.activity.snapshot(ident)
             thread.start()
-        return self.activity.snapshot(ident)
+        return accepted
 
     def _run(self, ident, sent, item, report, stop, record, make_engine, run):
         result, failure, shown = None, None, {}
@@ -213,7 +221,7 @@ class Actions:
                 pass
             self.activity.stop(ident)
         self._end_workers(ident)
-        return {'stopping': True, 'job': job, 'activity': self.activity.snapshot(ident)}
+        return {'stopping': True, 'job': job, 'activity': self.current(ident)}
 
     def _end_workers(self, ident):
         from .image_jobs import Jobs

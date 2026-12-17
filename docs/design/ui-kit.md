@@ -328,7 +328,12 @@ the form when space allows. On smaller screens give that space back to the field
 Keep Back, Save and close, and the next action reachable while the fields scroll.
 Put Discard draft away from those actions and retain its confirmation.
 
-Explain what the primary action produces and which decision comes next. Keep
+Use one tinted `.intake-outcome` to show the first result and what the user decides next.
+Use a native **Advanced** disclosure for optional settings, with a brief summary of
+the current choices. Keep it local to the step. Closing it retains the choices.
+Reopen it and focus the field when a hidden value prevents progress.
+The start button and summary must follow the same choices as the submitted request.
+Keep
 source permissions explicit. Show web search or approved sites in the summary
 even when no files were added. When someone is reading their training outline,
 leave room for the lessons by skipping the duplicate plan notification.

@@ -3218,7 +3218,8 @@ class RunnerScreenTests(ScriptedPage, PageCase):
         self.assertEqual((one['heading'], one['filled'], one['current']),
                          ('Home', ['Next'], ['Home0 things need you']))
         self.assertIn('1. Goal and audience', one['sheet'])
-        self.assertIn('Use my goal', one['pressed'])
+        self.assertIn('Use my goal', one['intakePressed'])
+        self.assertNotIn('A short title', one['fields'])
         # Enter in a box starts it, as the filled button does, and is refused beside each box.
         missing = shots['missing']
         self.assertEqual(missing['invalid'], ['What should it teach?', 'A short title'])
@@ -4815,7 +4816,6 @@ class TrainingDeskScreenTests(ScriptedPage, PageCase):
     def test_the_desk_start_has_three_numbered_steps_and_one_start(self):
         result = self.run_page(self.start_answers(), [
             {'click':'New training'}, {'snapshot':'goal'},
-            {'fill':'A short title','value':'Synthetic training'},
             {'fill':'What should it teach?','value':'Safe restarts'},
             {'fill':'Who is it for?','value':'New operators'},
             {'click':'Next'}, {'snapshot':'sources'}, {'click':'Next'}, {'snapshot':'review'}], strictIntake=True)

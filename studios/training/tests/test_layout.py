@@ -345,7 +345,7 @@ class LayoutTests(test_desk.ScriptedPage, test_desk.PageCase):
                                         'gates': 8})],
             'GET /api/run': [a_run('working', 'Drafting the research questions.')], **more})
 
-    FILLED = [{'fill': 'A short title', 'value': 'Rolling restarts'},
+    FILLED = [{'click': 'Advanced · Title'}, {'fill': 'A short title', 'value': 'Rolling restarts'},
               {'fill': 'What should it teach?', 'value': 'How a rolling restart works.'},
               {'fill': 'Who is it for?', 'value': 'Platform engineers new to it.'}]
 

@@ -808,7 +808,7 @@ function researchLine(draft, line) {
     || 'Research ' + researchSummary(researchChoice(draft)) + '.';
 }
 
-function sourcesStep(draft, brand, looks) {
+function sourcesStep(draft, brand, looks, depth, researchSummaryLine) {
   const limits = (view.setup && view.setup.limits) || {};
   const drafted = make('p', 'quiet');
   const told = () => {
@@ -838,18 +838,20 @@ function sourcesStep(draft, brand, looks) {
             && !questionsProblem(draft.researchQuestions) && byId('new-problem')) say(byId('new-problem'), '');
         if(view.sheet === 'new' && view.draft === draft && !draft.starting)intakeStore().keep(draft); }});
   }
-  return [draft.sourceEditor ? draft.sourceEditor.node : documentsPart(draft, retell, true),
+  const researchOptions = trainingRow('training-research', 'Advanced · Research', researchSummaryLine,
+    questionsField(draft), depth);
+  return {researchOptions, sources:[draft.sourceEditor ? draft.sourceEditor.node : documentsPart(draft, retell, true),
     ...(draft.sourceEditor ? [] : [researchFields(draft, retell, ['documents']), looks]),
-    questionsField(draft),
+    researchOptions,
     add(make('div', 'field'),
       trainingTick('Decide flagged research myself', draft.flagsReview,
         (on) => { draft.flagsReview = on; retell(); }, 'flags-review'),
-      make('p', 'quiet field-hint', 'Review uncertain passages before writing. Clear this to let the assistant decide and record its reasons.')),
-    brand, copiesOption(draft),
+      make('p', 'quiet field-hint', 'Review uncertain passages before writing. Clear this to let the assistant decide and record its reasons.'))],
+    advanced:[brand, copiesOption(draft),
     trainingOptions('Assistant and limits', 'training-assistant',
       ...agentFields(draft, 'new', 'For this training', told), drafted,
       make('p', 'quiet', limitsSays(limits) || 'No limits are set for this computer.'),
-      make('p', 'quiet', 'Limits are changed in Settings.'))];
+      make('p', 'quiet', 'Limits are changed in Settings.'))]};
 }
 
 // The Document Library's documents chosen in New training, each {id, revision, title}: held
@@ -1130,6 +1132,8 @@ function deskStart() {
   }
   const brand = brandOption(draft);
   const looks = make('p', 'quiet research-line');
+  const goalLine = make('span','training-selection');
+  const researchLineText = make('span','training-selection');
   const scope = make('p','training-scope');
   const summary = add(make('div','intake-outcome training-next'),
     make('strong','','First, an editable outline'),
@@ -1138,9 +1142,8 @@ function deskStart() {
     ['auto','Auto · match the topic'], ['essential','Essential · one source per lesson'],
     ['standard','Standard · up to two sources per lesson'], ['deep','Deep · full research and teaching plan']
   ], hint:'Auto keeps introductory lessons short. Multiple levels use Deep.'});
-  depth.hidden = Boolean(draft.practiceOnly);
   const topicBox = topic.querySelector('textarea');
-  let suggested = draft.topic.slice(0,120);
+  let suggested = draft.topic.trim().slice(0,120);
   topicBox.addEventListener('input', () => {
     if (!draft.title || draft.title === suggested) {
       draft.title = draft.topic.trim().slice(0,120);
@@ -1154,9 +1157,18 @@ function deskStart() {
   draft.retell = () => {
     if (brand) brand.hidden = DECKS[draft.deck][0] === null;
     researchLine(draft, looks);
-    scope.textContent = startSourcesSay(draft) + (draft.flagsReview ? ' · You review flags' : ' · Assistant reviews flags');
+    goalLine.textContent = [draft.title.trim() !== draft.topic.trim() ? draft.title.trim() : '',
+      draft.time.trim() || 'No time limit', PURPOSES[draft.purpose]].filter(Boolean).join(' · ');
+    const questions = (draft.researchQuestions || '').split('\n').filter(q => q.trim()).length;
+    const guide = draft.materials.includes('document');
+    depth.hidden = !guide;
+    const depthName = !guide ? '' : draft.levels.length > 1 ? 'Deep · multiple levels'
+      : ({auto:'Auto', essential:'Essential', standard:'Standard', deep:'Deep'})[draft.depth];
+    researchLineText.textContent = [depthName, questions ? count(questions,'question','questions') : 'No extra questions'].filter(Boolean).join(' · ');
+    scope.textContent = [startSourcesSay(draft), depthName && depthName !== 'Auto' ? depthName : '',
+      draft.flagsReview ? 'You review flags' : 'Assistant reviews flags'].filter(Boolean).join(' · ');
   };
-  const sources = sourcesStep(draft,brand,looks), advanced = sources.splice(-3);
+  const {sources, advanced, researchOptions} = sourcesStep(draft,brand,looks,depth,researchLineText);
   form.append(problem,status);
   const kinds = choice('Starting point', ['Guide first', 'Yoodli practice'], draft.practiceOnly ? 1 : 0,
     index => {
@@ -1166,13 +1178,25 @@ function deskStart() {
         focusKey('start-kind ' + index);
       }
     }, 'start-kind', draft.practiceOnly ? 'Uses your documents to prepare scenarios and a reference brief. Web search starts off.' : '');
-  const steps = [createStep(1,'Goal and audience',topic,title,audience,timeField(draft),kinds,purpose),
-    createStep(2,'Sources and questions',...sources,depth,outlineOnly(draft)),
+  const goalOptions = trainingRow('training-goal','Advanced · Title, time and purpose',goalLine,
+    title,timeField(draft),purpose);
+  if(startOutline(draft) && !draft.title.trim())goalOptions.open=true;
+  // Topic changes also update the suggested title. A custom title stays put.
+  goalOptions.addEventListener('input',retell);
+  topicBox.addEventListener('input',retell);
+  researchOptions.addEventListener('change',retell);
+  researchOptions.addEventListener('input',()=>{
+    retell();
+    if(!researchProblem(draft)&&!questionsProblem(draft.researchQuestions))say(problem,'');
+  });
+  const steps = [createStep(1,'Goal and audience',topic,audience,kinds,goalOptions),
+    createStep(2,'Sources and questions',...sources,outlineOnly(draft)),
     createStep(3,'Review your plan',summary,...shapeStep(draft),trainingOptions('Advanced settings','training-advanced',...advanced))];
   const validate = (index,final = false) => {
     if(index === 0){
       const missing = [['new-topic',startOutline(draft) ? draft.topic || 'outline' : draft.topic,'Say what it should teach, or upload your outline, first.'],['new-title',draft.title,'Give it a title first.'],['new-audience',draft.audience,'Say who it is for first.']]
         .filter(([id,value,message]) => {refuse(id,value.trim() ? '' : message);return !value.trim();});
+      if(missing.some(([id])=>id==='new-title'))goalOptions.open=true;
       if(missing.length){focusKey(missing[0][0]);return false;}
       return true;
     }
@@ -1184,6 +1208,7 @@ function deskStart() {
           ? draft.sourceEditor?.node.querySelector('[data-key="research-external"]') || problem
           : byId('research-questions') || problem;
         if (target === problem) target.tabIndex = -1;
+        if (target.id === 'research-questions') byId('training-research').open = true;
         target.focus();
         return false;
       }
