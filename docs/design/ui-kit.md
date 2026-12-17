@@ -328,3 +328,5 @@ there is room for a second column. The illustration is decorative and uses local
 Show the selected level and materials on closed disclosure rows. A validation error
 opens the row and focuses the field that needs attention. Keep the outline decision
 directly after the numbered lessons, ahead of the optional research notes.
+
+For new Training Studio guides, show the lesson map beside the reader at desktop widths and a lesson picker on smaller screens. Show the current task, number of drafts and stop action above the live lesson. Keep detailed activity and sources in disclosures. Preserve the selected lesson when the guide arrives. The lesson title uses the editorial serif, with the existing training color for examples. See `tests/training_course_browser.cjs`.

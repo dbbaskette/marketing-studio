@@ -500,6 +500,10 @@ Each row is one test in `tests/test_workspace.py` or, where it names `check`, `t
 | 249 | Guide with selected deck or extra level | Request work against the current approval | Separate receipts for the next level, text and design. Replays and obsolete requests fail. See test_next_level_is_opt_in_and_requires_the_previous_guide and test_guide_then_text_then_design_need_separate_receipts. |
 | 250 | Approved guide only | Add a deck through settings and continue | The guide survives. Wait for a slide text request. See test_deck_can_be_requested_after_a_completed_guide in tests/test_outline_integration.py. |
 | 251 | Design stopped on a new guide | Return to slide text and approve unchanged words | Wait for a new design request. See test_guide_then_text_then_design_need_separate_receipts in tests/test_outline_integration.py. |
+| 252 | New single-level Essential or Standard guide | Approve the outline | Each lesson combines research and writing. A passing independent review allows local plan and guide assembly. The guide stays a draft. See test_row_252 in test_outline_integration.py. |
+| 253 | Lesson draft visible before the independent check ends | Save lesson | Only the driver can save matching revisions. The original evidence stays immutable. Author edits are kept separately and applied only to unchanged, independently accepted text. See test_row_253. |
+| 254 | One lesson passage flagged | Reviewer returns an objection | Show creator choices and keep drafts. No automatic rewrite. See test_row_254. |
+| 255 | Approved guide with multiple requested scenarios | Request practice | Independent new scenarios at one level may run together under one request. No action starts a later production stage. See test_row_255. |
 
 
 

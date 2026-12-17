@@ -20,7 +20,7 @@ import threading
 import unicodedata
 
 from studio_core import research_contract as rc, research_timing, research_sections, research_preview, research_quality
-from studio_core import research_reading, research_units
+from studio_core import research_reading, research_units, research_lessons
 from studio_core import research_session as session
 
 
@@ -681,7 +681,13 @@ class Run:
                 and all(row['status'] == 'accepted' for row in self.workflow.command(case, 'collection', 'status')['workstreams'])):
             registry = self.workflow.command(case, 'collection', 'assemble')
             affected = sorted(session.corrections(review, registry, sectioned=bool(self.section_policy)))
-            if self.section_policy: research_sections.invalidate(case, review, affected)
+            if self.task.get('lesson_mode'):
+                flagged = {item['id'].split(':')[0] for group in ('prose', 'findings')
+                           for item in review.get(group, []) if item.get('verdict') != 'supported'}
+                affected = sorted(set(affected) | {area['id'] for area in self.areas
+                                  if area['questions'][0]['id'] in flagged})
+            elif self.section_policy:
+                research_sections.invalidate(case, review, affected)
             for stream in affected:
                 self.workflow.command(case, 'collection', 'retry', {'workstream': stream, 'reason': 'The creator explicitly requested another correction attempt.'})
             with self.state_lock:
@@ -773,7 +779,20 @@ class Run:
         self.require()
         self.tracked['round'] = number
         status = self.workflow.command(self.case, 'collection', 'status')
-        accepted = research_preview.restored(self.case, json.loads(session.bytes_of(self.state_file)), self.basis)
+        state = json.loads(session.bytes_of(self.state_file))
+        accepted = research_preview.restored(self.case, state, self.basis)
+        if self.task.get('lesson_mode'):
+            for stream in state['workstreams']:
+                if stream['id'] in accepted:
+                    packet = json.loads(rc.inside(self.case, stream['attempts'][-1]['packet']['file']).read_bytes())
+                    try:
+                        accepted[stream['id']]['lesson'] = research_lessons.load(self.case, packet)
+                    except (OSError, ValueError):
+                        # Only reached on an authorized run. Retain the other accepted lessons.
+                        accepted.pop(stream['id'])
+                        self.workflow.command(self.case, 'collection', 'retry', {
+                            'workstream': stream['id'], 'reason': 'The saved lesson is missing or has changed.'})
+                        status = self.workflow.command(self.case, 'collection', 'status')
         with self.state_lock:
             for row in self.tracked['streams']:
                 row.pop('evidence', None)
@@ -828,9 +847,18 @@ class Run:
             '_execution': {'phase': 'investigate', 'round': number, 'stream': area['id'],
                 'workers': workers, 'mode': 'evidence', 'invocation': invocation,
                 'research_policy': task.get('research_policy')}}
+        guidance = (workflow.runtime / 'references/investigate.md').read_text()
+        if task.get('lesson_mode'):
+            instructions, lesson = research_lessons.instruction(task, area)
+            payload.update(lesson_plan=lesson, **{'return': instructions})
+            guidance = ('Use the investigation and source capture rules below. The lesson output contract '
+                        'in research-task replaces the generic output format.\n' + guidance)
+            # Do not send the other lessons' full packets and drafts to each author.
+            payload['task'] = {k: task[k] for k in (*rc.TASK_FIELDS, 'teaching_intake', 'source_suggestions')}
+            payload.pop('previous_dossier')
         terminal = {'workstream': area['id'], 'investigator': worker, 'attempt': registration['number']}
         try:
-            text, captures = self.invoke('investigate', (workflow.runtime / 'references/investigate.md').read_text(),
+            text, captures = self.invoke('investigate', guidance,
                                          payload, self.given[area['id']], task['source_mode'] != 'selected')
             require_cancelled = self.cancelled()
             workflow.command(case, 'collection', 'finish', {**terminal, 'outcome': 'completed',
@@ -876,14 +904,25 @@ class Run:
                 'generation': registered['generation'], **terminal, 'sources': value['sources'],
                 'facts': value['facts'], 'limitations': [], 'gaps': gaps}
             self.require()
+            if task.get('lesson_mode'):
+                lesson = value.get('lesson')
+                research_lessons.validate(lesson, task['lesson_mode'], packet['facts'], gaps)
+                research_lessons.store(case, packet, lesson)
             workflow.command(case, 'collection', 'accept', packet)
             with self.state_lock:
                 for row in self.tracked['streams']:
-                    if row['id'] == area['id']: row['evidence'] = research_preview.evidence(packet, self.basis)
+                    if row['id'] == area['id']:
+                        row['evidence'] = research_preview.evidence(packet, self.basis)
+                        if task.get('lesson_mode'):
+                            row['evidence']['lesson'] = lesson
                 if 'first_finding_seconds' not in self.tracked:
                     with self.host_lock:   # sibling workers append attempts
                         timing = research_timing.account(self.host['started'], self.host['attempts'])
                     self.tracked['first_finding_seconds'] = timing.get('elapsed_seconds')
+                if value.get('lesson') and 'first_lesson_seconds' not in self.tracked:
+                    with self.host_lock:
+                        timing = research_timing.account(self.host['started'], self.host['attempts'])
+                    self.tracked['first_lesson_seconds'] = timing.get('elapsed_seconds')
             self.report(stream=area['id'], state='kept')
         except BaseException as error:
             # invoke returns/raises only after the transport confirms termination.
@@ -924,6 +963,9 @@ class Run:
         """This round's dossier, by section, kept from an unfinished check, or written by one
         synthesizer: the worker that wrote it."""
         runtime, task = self.workflow.runtime, self.task
+        if task.get('lesson_mode'):
+            self.dossier, worker = research_lessons.assemble(self.case, task, registry, base)
+            return worker
         if self.section_policy:
             self.dossier, worker = research_sections.combine(self.case, task, self.areas, registry, base,
                 offered_final, self.invoke, round=number,
@@ -1016,6 +1058,11 @@ class Run:
                 'review_outline': self.review_outline,
                 'return': 'Independently inspect the exact saved evidence and prose. Return complete review JSON. Read each capture and supplied original; report access gaps honestly. ' + rc.REVIEWED,
                 '_execution': {'phase': 'review', 'round': number}}
+            if task.get('lesson_mode'):
+                payload['return'] += (' Check these lessons against their cited sources. Prioritize incorrect '
+                    'commands, prerequisites, scope, safety and whether examples teach the approved outcome. '
+                    'An intentional exclusion is not a coverage defect. Do not request optional background, '
+                    'a separate report, or unrelated comparisons. Review every required item honestly.')
             text, _ = self.invoke('review', (workflow.runtime / 'references/review-synthesis.md').read_text(), payload, offered_final, False)
             self.require()
             review = self.review = json.loads(text)

@@ -666,6 +666,11 @@ def check_form(sent: dict, brands=None, *, conversation=False) -> dict:
         if 'document' not in form['materials'] or not form['slide_text_review'] or form['walkthrough']:
             raise WorkspaceError('Guide-first work needs a guide and separate slide text approval before design.')
         form['guide_first'] = True
+        if 'research_depth' in sent:
+            from runner import course
+            if sent['research_depth'] not in course.DEPTHS:
+                raise WorkspaceError('Choose Auto, Essential, Standard or Deep research.')
+            form['research_depth'] = sent['research_depth']
     if sent.get('flow') is not None:
         if sent['flow'] not in workspace.FLOWS:
             raise WorkspaceError(workspace.NO_FLOW)

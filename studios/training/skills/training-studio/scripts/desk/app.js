@@ -1235,9 +1235,9 @@ function trainingStart(first) {
   go.dataset.key = key;
   const intro = Drafting.studioStart({
     studio: 'training', heading: first ? 'Start your first training' : 'Start a training',
-    prompt: 'What do you want to teach?', placeholder: 'A short title for the training', limit: 400,
-    hint: 'Begin with a learning goal. Review the outline before research starts.',
-    after: 'Read early lessons and approve your guide. Request slide text, design or other materials when you need them.',
+    prompt: 'What do you want to teach?', placeholder: 'Postgres basics', limit: 400,
+    hint: 'Start with a topic. Shape the lessons before writing begins.',
+    after: 'Outline → Lessons → Guide → Optional materials',
     button: go, begin: (title, control) => openNew(key, false, control, title)
   });
   intro.classList.add('training-start');
@@ -2326,7 +2326,10 @@ async function openNew(opener, resume=false, control=null, title='') {
   await restoreIntake();
   if(!resume&&intakeStore().saved){if(!await askedBeside(control, (place) => intakeStore().startFresh(control, place)))return;view.draft=null;}
   if (!view.draft) view.draft = newDraft();
-  if (title && !view.draft.title) view.draft.title = title;
+  if (title && !view.draft.title) {
+    view.draft.title = title.slice(0,120);
+    if (!view.draft.topic) view.draft.topic = title;
+  }
   openSheet('new', opener || 'new')();
   readAgents();
   readModels(view.draft.agent);
@@ -3033,8 +3036,8 @@ function newDraft() {
   // brand skill here has them.
   const shared = sharedOf();
   const brand = shared.brand || {};
-  return settleDeck({ step: 0, title: '', topic: '', audience: '', purpose: PURPOSES.indexOf('Use my goal'),
-    levels: ['101'], brief: 0, time: '',
+  return settleDeck({ step: 0, title: '', topic: '', audience: 'Beginners', depth: 'auto', purpose: PURPOSES.indexOf('Use my goal'),
+    levels: ['101'], brief: 0, time: '30 minutes',
     // A brand is a styling preference, never a request for production.
     deck: DECKS.length - 1, flagsReview: true,
     brand: brand.brand || '', variant: brand.variant || '', copies: [], delivery: 0,
@@ -3216,7 +3219,7 @@ function topicStep(draft) {
   return [
     field('new-title', 'A short title', draft, 'title'),
     field('new-topic', 'What should it teach?', draft, 'topic', { long: true, rows: 2,
-      hint: 'Describe one task learners should be able to do afterward.' }),
+      hint: 'A topic is enough. Add a specific skill or example if you have one.' }),
     field('new-audience', 'Who is it for?', draft, 'audience', { long: true, rows: 2,
       hint: 'Their role and what they already know.' }),
     choice('What it is for', PURPOSES, draft.purpose, (index) => {
@@ -6318,7 +6321,7 @@ function begin() {
     if (view.screen === 'run' && view.path && typeof leaveDesk === 'function') leaveDesk(view.path);
   });
   window.addEventListener('beforeunload', (event) => {
-    if(view.screen === 'run' && DESK.held[view.path]?.outlineDirty){event.preventDefault();event.returnValue='';}
+    if(view.screen === 'run' && (DESK.held[view.path]?.outlineDirty || Object.keys(DESK.held[view.path]?.courseEdits || {}).length)){event.preventDefault();event.returnValue='';}
     if (view.screen === 'run' && Object.keys(DESK.held[view.path]?.slideText || {}).length > 0) {
       event.preventDefault(); event.returnValue = '';
     }
@@ -6389,7 +6392,12 @@ function begin() {
     const saved = await restoreIntake();
     if (fromLibrary) await openFromLibrary(fromLibrary);
     else if(new URLSearchParams(location.hash.slice(1)).get('resume-intake')==='1'){show('home');openNew(undefined,true);}
-    else if(view.screen==='home'&&!view.sheet){if(saved?.intakeOpen)openNew(undefined,true);else drawHome(true);}
+    else if (view.screen === 'home' && !view.sheet) {
+      if (saved?.intakeOpen) openNew(undefined, true);
+      // An intake lookup can finish after someone has started typing a topic.
+      // Keep the live form and its caret when adding a resume card.
+      else if (saved) drawHome(false);
+    }
   });
   window.addEventListener('beforeunload', event => {
     if (privateIntake && (privateIntake.pending || privateIntake.writing || privateIntake.problem)

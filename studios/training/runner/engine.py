@@ -227,7 +227,7 @@ import checks
 import home
 from studio_core import deck_content
 from studio_core import research_sections, research_impact
-from runner import training_plan, outline_first, material_flow
+from runner import training_plan, outline_first, material_flow, course
 from studio_core import brand_guidance, critic, deck_direction, deck_flow, model_profiles, review_policy, research_contract, research_session as research_parallel, research_transport as research_parallel_native, research_timing, research_sources, research_view, research_sites, step_times, stops
 import hub
 import workspace
@@ -1586,6 +1586,8 @@ class Engine(Reviewing):
                                           'research_policy': dict(outline_first.research_quality.FOCUSED)})
                         if self.section_synthesis:
                             record.update(schema=8, section_synthesis=research_sections.pin(self.research().runtime))
+                            if form.get('research_depth'):
+                                record['outline_first']['course'] = course.plan(form)
                 if selected_sources:
                     record['research_inputs'] = research_sources.install(selected_sources, root)
                     if outline and record.get('outline_first'):
@@ -1974,8 +1976,64 @@ class Engine(Reviewing):
             self._copy(root, step.step)
         elif step.kind == 'code':
             self._own(root, found, step.step)
-        else:
+        elif not self._practice_batch(root, run, found, step):
             self._draft(root, run, found, step)
+
+    def _practice_batch(self, root, run, found, step):
+        """One explicitly requested set of independent scenario files at one level.
+
+        Prepare against one input snapshot. Each writer has a private folder. Commit
+        results through the normal single-writer path, with no concurrent questions.
+        Brief, slide, Yoodli dependencies and explicit rewrites keep their own gates.
+        """
+        first = step.step
+        if first.stage not in ('scenario', 'yoodli') or self.at_once < 2 or step.request:
+            return False
+        record = self._load(root)
+        if (not course.policy(record) or not material_flow.guide_first(record)
+                or drafts.updates(record) or record.get('pending_note') or record.get('halt_after')
+                or found.asked or found.own or found.production or not self._may_go(root)):
+            return False
+        batch = []
+        for item in found.steps[found.steps.index(first):]:
+            if len(batch) == min(3, self.at_once) or item.stage != first.stage or item.kind != 'agent':
+                break
+            if item.id in found.done:
+                continue
+            if (self._level(item) != self._level(first) or item.artifact in found.waits
+                    or pipeline.tries(record, item.id).get('attempts')
+                    or pipeline._text(root, found.session, item.artifact) is not None
+                    or material_flow.checkpoint(root, found.session, record, found.state, item, found.decks)):
+                break
+            batch.append(item)
+        if len(batch) < 2:
+            return False
+        naming = self._naming(root, found.session) if first.stage in pipeline.NAMED else None
+        jobs = []
+        for item in batch:
+            work = pipeline.work(root, found, item, None, None, [], None, naming, False, False,
+                                 synthesis=bool(record.get('research_contract')))
+            inputs = workspace.inputs(root, found.session, item.artifact)
+            jobs.append((item, replace(work, prepared={**work.prepared, 'ask': False}), inputs))
+        with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+            pending = [(item, inputs, pool.submit(self._job, root, run, item, work))
+                       for item, work, inputs in jobs]
+            results = [(item, inputs, future.result()) for item, inputs, future in pending]
+        for item, inputs, (outcome, handed, started, folder) in results:
+            with self.files:
+                current = workspace.load(root)
+                if (not self._ours(self._load(root)) or run.gone
+                        or pipeline._text(root, current, item.artifact) is not None
+                        or workspace.inputs(root, current, item.artifact) != inputs):
+                    raise WorkspaceError('The practice inputs changed. Review the current drafts before retrying.')
+                if outcome.reason == 'stopped':
+                    self._stopped(root, item, outcome, started)
+                elif handed['artifacts']:
+                    self._keep_material(root, found, item, handed, None, started, outcome)
+                    shutil.rmtree(folder, ignore_errors=True)
+                else:
+                    self._failed(root, item, outcome, started, pipeline.why_not(handed, outcome.detail))
+        return True
 
     def _level_finished(self, root: Path) -> None:
         """Pause, as the person asked once the level in hand was finished."""
@@ -4166,6 +4224,14 @@ class Engine(Reviewing):
             outline = record['outline_first']['outline']
             if material_flow.guide_first(record):
                 work = outline_first.educator(work, step, outline)
+                if course.policy(record) and step.stage in ('brief', 'scenario') and step.artifact:
+                    name = workspace.qualify('document', self._level(step))
+                    guide = pipeline._text(root, workspace.load(root), name)
+                    if guide:
+                        work = replace(work, prepared={**work.prepared, 'inputs': {
+                            **work.prepared['inputs'], 'approved guide': guide}},
+                            task=work.task + '\nReuse examples and learner wording from the approved guide. '
+                            'Treat it as teaching context only. Use checked findings for factual claims.')
             # Section questions seed research. Keep author prompts out of the teaching script.
             scope = json.dumps({**outline, 'sections': [
                 {key: value for key, value in section.items() if key != 'questions'}
@@ -4353,6 +4419,19 @@ class Engine(Reviewing):
             self._store(root, record)
             self._commit(root, f'this step was stopped: {step.label}')
 
+    def _keep_material(self, root, found, it, handed, request, started, outcome):
+        record = self._load(root)
+        if it.stage == 'scenario' and it.artifact not in found.own and it.artifact not in record.setdefault('drafted', []):
+            record['drafted'].append(it.artifact)
+            self._store(root, record)
+        pipeline.keep_draft(root, it, handed, request, found,
+                            update=drafts.on_desk(record) and it.artifact in drafts.updates(record))
+        if it.id == 'research-plan' and record.get('research_contract'):
+            record['research'] = {**(record.get('research') or {}), 'plan_from': 'assistant'}
+        self._tried(record, it.id, started, outcome.seconds, 'kept', **self._cost(outcome))
+        self._store(root, record)
+        self._commit(root, 'keep ' + workspace.label(it.artifact))
+
     def _draft(self, root: Path, run: _Run, found: pipeline.Survey,
                step: pipeline.Next) -> None:
         """One try at a drafting step: the research plan, a blueprint, a guide, a brief, a
@@ -4408,6 +4487,15 @@ class Engine(Reviewing):
                 self._commit(root, 'write the research plan from the approved outline'
                              if outline_first.enabled(record) else 'write the research plan from the form')
             return
+        if (it.stage in ('blueprint', 'document') and course.fast(record)
+                and not step.request and not drafts.updates(record)):
+            with self.files:
+                record = self._load(root)
+                if course.assemble(root, found, record, it):
+                    self._tried(record, it.id, home.now(), 0, 'kept')['attempts'][-1]['runner'] = True
+                    self._store(root, record)
+                    self._commit(root, 'assemble ' + it.stage + ' from reviewed lessons')
+                    return
         # The person's documents go to research, and to the writers of a blueprint and of
         # what a deck says, who look the figures and names behind a finding up in them.
         sources = (self._sources(root, record)
@@ -4448,12 +4536,9 @@ class Engine(Reviewing):
                     self._store(root, record)
                     shutil.rmtree(folder, ignore_errors=True)
                     return  # the next survey refreshes the scope before retrying
-                if it.stage == 'scenario' and it.artifact not in found.own \
-                        and it.artifact not in record.setdefault('drafted', []):
-                    # Noted before the file is written, so it is never taken for a person's.
-                    record['drafted'].append(it.artifact)
-                    self._store(root, record)
-                if says:  # kept in the deck's own folder: its gate is the runner's
+                if not says:
+                    self._keep_material(root, found, it, handed, step.request, started_at, outcome)
+                else:  # kept in the deck's own folder: its gate is the runner's
                     if drafts.on_desk(record) and not checking:
                         for slide in home.read_json(pipeline.place(root, self._level(it), pipeline.OUTLINE), {}).get('slides', []):
                             drafts.keep_slide(self, root, self._level(it), slide['id'],
@@ -4467,17 +4552,11 @@ class Engine(Reviewing):
                                     {'check': pipeline.CHECK_DUE} if drafts.on_desk(record)
                                     and (step.request or {}).get('kind') != 'revise' else {})},
                         asked=None, waiting=None)
-                else:
-                    pipeline.keep_draft(root, it, handed, step.request, found,
-                                        update=drafts.on_desk(record) and it.artifact in drafts.updates(record))
-                if it.id == 'research-plan' and record.get('research_contract'):
-                    record['research'] = {**(record.get('research') or {}), 'plan_from': 'assistant'}
-                self._tried(record, it.id, started_at, outcome.seconds, 'kept',
-                            **self._cost(outcome))
-                self._store(root, record)
-                self._commit(root, 'keep ' + (f'what {workspace.label(it.artifact)} says'
-                                              + (', checked and corrected' if checking else '')
-                                              if says else workspace.label(it.artifact)))
+                    self._tried(record, it.id, started_at, outcome.seconds, 'kept',
+                                **self._cost(outcome))
+                    self._store(root, record)
+                    self._commit(root, f'keep what {workspace.label(it.artifact)} says'
+                                 + (', checked and corrected' if checking else ''))
             shutil.rmtree(folder, ignore_errors=True)
         elif handed['question']:
             with self.files:
@@ -4711,6 +4790,7 @@ class Engine(Reviewing):
                         'Compare conflicting evidence by applicability. Treat a creator outline as scope only.')
                     task['lesson_goals'] = {item['id']: item['objectives']
                         for item in task['teaching_outline']['sections']}
+                    course.researcher(task, record)
                 if record['outline_first'].get('research_policy'):
                     task['research_policy'] = record['outline_first']['research_policy']
             try:
@@ -8033,7 +8113,9 @@ class Engine(Reviewing):
             'steps': self._steps(record, found, state, root),
             'workers': workers,
             **({'guide_first': True, 'production': found.production,
-                'lessons': outline_first.lesson_index(record)}
+                'lessons': outline_first.lesson_index(record), 'course': course.policy(record),
+                'lesson_previews': course.previews(record),
+                'lesson_edits': record.get('lesson_edits', {})}
                if material_flow.guide_first(record) else {}),
             'research_progress': (record.get('research_execution') or {}).get('progress'),
             'timing': timing,

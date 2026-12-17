@@ -21,8 +21,7 @@ between tabs asks you to preserve your unsaved answers and reload the saved vers
 
 ## Approve the outline, then research and build
 
-New runner trainings first run one bounded **Quick scan**, with no external searches.
-The scan gets short excerpts and proposes sections, objectives and research questions.
+**Create outline** runs one bounded scan. New guide projects use the topic as a starting title, beginners as the audience and 30 minutes as the duration. Change any of these before starting. The scan reads excerpts from your material. If you enable external research it can also inspect up to two public pages within your source settings. **Pages considered for the outline** lists usable links. The scan proposes lessons, outcomes and research questions.
 It is provisional and supplies no teaching evidence. At **Review the training outline**,
 edit a title, put one objective or question per line, remove a section, or add your own.
 Questions typed on the form remain separately editable. **Save outline** keeps edits
@@ -34,11 +33,21 @@ scope and approval consequence stay visible. Incomplete-scan warnings stay visib
 **Use my goal** bases the lesson on your topic and audience. Select Field enablement,
 Technical upskilling or General knowledge to specify a purpose. New guides start with one output even if you have a favorite brand. Use **Download an outline worksheet** to edit and download a worksheet before you have references. For a checked guide, add a readable source or explicitly allow search. Compare the lessons together, then expand a title to edit it. Compare its outcome with the original goal, check the minutes, remove unnecessary depth and describe what a successful learner will do.
 
-**Approve outline & research** fixes the scope for research. Up to three areas run
-in parallel. **Lesson evidence** shows the approved task and first accepted findings
-while peers are gathering evidence. After evidence collection, each saved lesson is readable in **Lesson preview**
-while the other writers finish. Open **Lesson sources** and select a finding to see the supporting quote and location when available. Previews are
-provisional. The combined report still gets an independent check before guide writing.
+**Approve outline & research** fixes the scope. Up to three lessons run in parallel within the selected worker limit. Open **Lesson sources** for a supporting quote. Open **Research activity** for the underlying jobs.
+
+In the guide, **Instructor notes** shows the outcome, practice task and what to listen for. **Learner view** hides those notes. If checking finishes while you type, expand **Unsaved lesson edits** and choose **Copy edits** before leaving the page.
+
+| Research depth | Typical fit | Work per lesson |
+| --- | --- | --- |
+| Essential | First introduction | Up to one cited source, four facts and 300 words |
+| Standard | Procedures, specifications and requirements | Up to two cited sources, six facts and 500 words |
+| Deep | Comparisons and multiple levels | Separate investigation, synthesis and review stages |
+
+**Auto** selects a depth and explains it on the outline. Single-level guides allow an override under **Sources and questions**. Multiple levels always use Deep.
+
+Essential and Standard show an explanation, example, exercise and answer as each lesson arrives. **Edit lesson** saves author wording independently of the source record. A conflicting save leaves your text available to copy. One independent review covers all original lessons. The runner assembles a teaching plan and guide from the accepted text, then checks coverage and citations. If a lesson has missing evidence, an exclusion or an incompatible plan, the usual scoped writing steps can still be needed. Author edits carry over only on matching, independently accepted lessons. **Your lesson edits** keeps them available to compare or copy. Review all changes before approving the guide.
+
+Deep and older projects show **Lesson evidence** and **Lesson preview** during separate research and writing steps. Approval of a guide never starts visual design. Request each optional output separately. New, independent practice scenarios or Yoodli layouts within one request can run together. Each stage still waits for its required inputs.
 
 New starts default to **Decide flagged research myself**. Inspect the passages and
 choose Include, Include with warning or Exclude. Save choices and continue separately.

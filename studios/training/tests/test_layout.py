@@ -400,7 +400,7 @@ class LayoutTests(test_desk.ScriptedPage, test_desk.PageCase):
             'audience': 'Platform engineers new to it.', 'purpose': 'Technical upskilling',
             'levels': ['101', '301'], 'brief_kind': 'competitive', 'time_limit': '30 minutes',
             'research_from': {'documents': False, 'sites': [], 'web': True},
-            'research_questions': [''], 'guide_first': True, 'flags_review': True, 'deck_target': 'google',
+            'research_questions': [''], 'guide_first': True, 'research_depth': 'auto', 'flags_review': True, 'deck_target': 'google',
             'brand': {'brand': 'example-co', 'variant': 'dark'}, 'delivery': 'live',
             'walkthrough': False, 'copies': ['google'], 'yoodli': False,
             'materials': ['document', 'brief', 'scenario'], 'scenario_plan': {'mode': 'ai', 'scenarios': []},
@@ -414,7 +414,7 @@ class LayoutTests(test_desk.ScriptedPage, test_desk.PageCase):
             *self.FILLED, {'tick': 'Learner guide'}, {'click': 'Create outline'},
             {'snapshot': 'no materials'}])
         empty = result['snapshots']['empty']
-        self.assertEqual((empty['focus'], empty['posts']), ('new-title', 0))
+        self.assertEqual((empty['focus'], empty['posts']), ('new-topic', 0))
         self.assertIn('Give it a title first.', empty['sheet'])
         self.assertIn('Choose at least one material to make, or a slide deck.',
                       result['snapshots']['no materials']['sheet'])

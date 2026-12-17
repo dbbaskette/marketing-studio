@@ -322,6 +322,9 @@ def native(engine, root, run, task, sources, product='training'):
                      else f'Independently checking “{named}”' if named
                      else 'Independently checking one part of the research')
         result = {'kind': 'research-json'}
+        if task.get('lesson_mode') and phase == 'investigate':
+            result['lesson_mode'] = task['lesson_mode']
+            doing = 'Writing ' + sent['lesson_plan']['title']
         if phase == 'read':
             # One group's notes, checked for a note on every document the job opened.
             result = {**execution['reading']}
@@ -424,7 +427,9 @@ def native(engine, root, run, task, sources, product='training'):
             earlier={'capability': earlier['capability'], 'reuse': earlier['reuse'],
                      'section_context': {**context, 'scope_identity': research_impact.global_identity(record, older=True),
                                          'helper': earlier['capability']}},
-            creator_review=product == 'training', review_units=research_units.of(record['research_execution']),
+            creator_review=product == 'training',
+            review_units=None if task.get('lesson_mode') else research_units.of(record['research_execution']),
+            pause_after_review=bool(task.get('lesson_mode')),
             cancelled=cancelled, restart_stopped=True, readable=lambda cause: rc.dry_read(engine, root, cause))
     except (InterruptedError, companion.Stopped):
         raise companion.Stopped()
