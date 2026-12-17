@@ -19,7 +19,7 @@ For a first install, download the suite or Infographic Studio, unzip it, and run
 Suppose you have an onboarding checklist and need a handout. Try *“Show new partners the steps from invitation to first login. Use the order and role names in this checklist. Make it fit on one printed page.”*
 
 1. **Capture the information.** Choose **New infographic → Use my material**. Paste the checklist or upload it. You can also use CSV data, a public link, a Google Doc or Google Slides. Read the captured text before continuing.
-2. **Pick the story.** Give the audience and takeaway. Open **Advanced · Story and wording** for required content, exact phrases or exclusions. Choose A4, US Letter or a digital portrait, or a landscape widescreen 16:9 or social size. **Find the story** proposes ways to use the evidence. Pick one with **Use this story**.
+2. **Pick the story.** Give the audience and takeaway. Open **Advanced · Story and wording** for required content, exact phrases or exclusions. New projects in the app start with a **Tall poster** (1200 × 2160). You can also choose A4, US Letter, digital portrait, widescreen 16:9 or a social size. **Find the story** proposes ways to use the evidence. Pick one with **Use this story**.
 3. **Build the page.** Use **Edit story copy** to adjust wording locally alongside its supporting facts. For an assisted revision, choose a single block to keep its evidence and leave neighboring blocks intact, or **Whole story** to reconsider the evidence. Choose **Build page**, read the copy, confirm with **Create draft** and inspect the preview at its intended size. Choose **Revise poster** for a full-page illustration. A direct edit reuses the matching saved art direction when available. On an editable layout, use **Edit words** and **Update preview**. For a chart, check that its values, units and comparison period match your source.
 4. **Approve what you see.** Open **Review page**, record your review and run the local checks. Resolve any findings, then choose **Approve revision N** to prepare files for that version. If preparation is interrupted, **Prepare approved files** retries it.
 5. **Choose a file or destination.** Download a file for local use, or choose **Deliver approved page** for the available PDF and Google Doc delivery options.
@@ -36,9 +36,13 @@ For a Training Studio job aid, choose **Import selected studio material**, selec
 
 ## Choose what the image explains
 
-Open **Build page**. New explainers start with **Editorial poster** when image generation is available. The image provider receives the copy and source names and draws the entire page. Review the account disclosure before choosing **Create draft**. Compare the printed words with **Original copy**, including any numbers or labels inside illustrations. Confirm the wording, sources and readability in **Review page** before approving. Assistant inspection can flag issues but cannot confirm the copy for you.
+Open **Build page**. Eligible explainers start with **Editorial poster** when image generation is available. The image provider receives the copy and source names and draws the entire page. Review the account disclosure before choosing **Create draft**. Compare the printed words with **Original copy**, including any numbers or labels inside illustrations. Confirm the wording, sources and readability in **Review page** before approving. Assistant inspection can flag issues but cannot confirm the copy for you.
+
+**Technical poster** draws editable illustrations and puts verbs beside the arrows they describe. Branching diagrams keep their full graph. **Data graphic** draws charts from your saved values. Both run on this computer without an image request.
 
 Choose **Editable with illustration** to keep labels separate from the artwork, or **Editable graphics** to build locally without image generation. Timelines, linked diagrams, measured charts and locked wording stay editable. Existing pages keep their saved layout.
+
+For a saved multipage draft, choose **Make a tall poster** beside the page numbers. For other sizes, look under **Layout alternatives**. The new draft uses your saved story and needs fresh approval. Page-only edits and the previous artwork stay in History. If the full story cannot fit, the existing layout stays in place.
 
 ### If the story is too long
 

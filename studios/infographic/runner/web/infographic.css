@@ -169,6 +169,7 @@
 .ig-format-page > span { background: var(--selection-line); }
 .ig-format-page > span:first-child { grid-column: 1/-1; background: var(--studio-color); }
 .ig-format-page > span:last-child { background: var(--yours-fill); }
+.ig-format-page[data-size="poster"] { aspect-ratio: 5/9; }
 .ig-format-page[data-size="digital"] { aspect-ratio: 4/5; }
 .ig-format-page[data-size="letter"] { aspect-ratio: 8.5/11; }
 .ig-format-page[data-size="widescreen"] { aspect-ratio: 16/9; width: 4rem; }

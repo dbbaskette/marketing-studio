@@ -48,10 +48,14 @@ half-done.
    as supplied, not independently corroborated. Block misleading comparisons.
 3. Save facts/stories as native actions and select a story. Pin the explicitly chosen
    installed brand's non-slide contract; do not invent an organization or logo.
-4. Default to `--art-mode editorial` for explanatory posters. Direct one connected
+4. Prefer `--preset poster` for a continuous vertical explanation.
+   Default to `--art-mode editorial` for eligible explainers. Direct one connected
    visual metaphor with expressive type, open space and useful captions. The image
    provider receives the entire copy and source names. Respect requests for no art.
-   Use `--art-mode diagram` for local graphics or `--art-mode illustrated` for
+   Encourage artistic freedom with color and medium within the brand palette.
+   Use `--art-mode technical` for editable diagrams and `--art-mode data` for measured
+   charts. Put precise verbs beside arrows. Use `--art-mode diagram` for plain local
+   graphics or `--art-mode illustrated` for
    separate artwork and labels. Keep charts, timelines, explicit links and locked
    wording editable. Never generate a substitute for an exact chart.
    If the story is too long, start with the local `fit-story` action. Show any

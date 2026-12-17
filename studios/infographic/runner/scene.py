@@ -158,6 +158,36 @@ def adopt_best(store, ident, *, expected_revision, art_mode=None):
         if art_mode in ('shorten', 'multipage'):
             from . import page_fit
             planned = page_fit.shorter(project) if art_mode == 'shorten' else page_fit.multiple(project)
+        elif art_mode in ('technical', 'data'):
+            from . import technical
+            selected = next((s for s in project['stories'] if s['id'] == project['selected_story']), None)
+            require(art_mode == technical.mode(project, selected), 'Choose the design that matches the selected story.')
+            planned = technical.plan(project)
         else:
             planned = infographic(project, art_mode=art_mode)
         return store.change_locked(project, {'scene': planned}, remade=('page',))
+
+
+def tall_poster(store, ident, *, expected_revision):
+    """Change only the canvas and rebuild from the current story in one revision."""
+    from . import stories, technical
+    from .contracts import Invalid, require_current
+    with store.locked():
+        project = store.read(ident)
+        store.expect(project, expected_revision)
+        require_current(project, 'Making a tall poster')
+        require(project['scene'], 'Build a page before changing its format.')
+        require(not any(a['state'] in ('queued', 'running') for a in project['attempts']),
+                'Wait for the current artwork request to finish.')
+        # Unlike editing a brief, this changes no story inputs. Revalidate before
+        # publishing, so a failed fit leaves the old size, layout and approval intact.
+        poster = deepcopy(project)
+        poster['brief']['preset'] = 'poster'
+        poster.update(scene=None, approval=None, checks=[], image_briefs=[], attempts=[],
+                      revision=expected_revision + 1)
+        stories.verify(poster, poster['stories'])
+        try:
+            poster['scene'] = technical.plan(poster)
+        except Invalid:
+            poster['scene'] = technical.plan(poster, compact=True)
+        return store.commit_locked(project, poster)

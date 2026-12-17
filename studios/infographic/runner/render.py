@@ -1,7 +1,7 @@
 """Infographic Studio's local page renderer: headless Chromium, no browser download or provider work.
 
 It renders only a validated, self-contained SVG, at any page size in contracts.PRESETS
-(portrait A4, US Letter and digital; landscape widescreen 16:9 and social), to a PNG and a
+(portrait A4, US Letter, digital and tall poster; landscape widescreen 16:9 and social), to a PNG and a
 paginated PDF. The caller supplies an installed headless executable and a new output folder.
 A full render launches the renderer three times (measurements, PNG, PDF); `measure` checks
 fonts, images and fit with one launch and draws nothing. exports.py turns a render into an
@@ -104,7 +104,7 @@ def dimensions(preset: str) -> dict:
     """The PNG in pixels and the PDF page in points for a page size (contracts.PRESETS)."""
     from .contracts import PRESETS
     if preset not in PRESETS:
-        raise ValueError('Choose A4, US Letter, digital portrait, widescreen 16:9 or social landscape.')
+        raise ValueError('Choose A4, US Letter, digital portrait, tall poster, widescreen 16:9 or social landscape.')
     return {key: PRESETS[preset][key] for key in ('width_px', 'height_px', 'width_pt', 'height_pt')}
 
 

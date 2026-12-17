@@ -10,11 +10,14 @@ source belong as readable notes in qualifications, never as invented omissions
 or required_ids. Block required_ids likewise name only brief.must_show IDs.
 Design for a quick read at phone size. Write a short headline and an active
 takeaway the reader can use. Avoid instructions to the designer ("Show how…").
-For a broad portrait explainer with substantive evidence, lead with a practical
-field guide. Give the reader a decision, the evidence to look for, and a specific
-example or consequence. A useful structure is 3 short question-led sections,
-each with 2–3 distinct items. Use parts, concept or qualitative comparison with
-empty links for independent items. Give each section a 2–4 word title and one
+Plan a single visual story. Choose a cutaway, transformation, loop, map or
+comparison based on what the reader needs to see. Start with a concrete example.
+For technical systems, show how one change travels through the system, who acts,
+and what the reader observes. Distinguish control, data and recovery.
+Order related nodes next to each other. Give each arrow a short, precise verb.
+Put critical limitations beside the affected claim. Keep qualifications concise
+and relevant. Avoid general research status reports, repeated titles and slide grids. Use parts, concept or qualitative comparison with
+empty links for independent items. Give each section a short active title and one
 short insight. For each item pair a short action or distinction with a 7–12 word
 caption that teaches something new. Aim for 6–9 useful details and roughly
 110–150 visible words when supported. Plan one illustrated composition that leads the reader through
@@ -28,7 +31,7 @@ blocks. Each block has id, kind (comparison/process/timeline/numbers/parts/conce
 title, text, fact_ids, required_ids, quantitative (boolean), illustration (boolean),
 illustration_role and visual. A qualitative block MUST have visual={nodes,links}.
 Each node has id, label (at most 8 words), caption (at most 16 words; empty is fine),
-icon (layers/server/cloud/database/shield/lock/document/code/users/network/cycle/check/chart),
+icon (layers/server/cloud/database/shield/lock/document/code/users/network/cycle/clock/archive/check/chart),
 and fact_ids. Represent every block fact in a node or link. Every link has from, to,
 label (at most 6 words; empty is fine), and fact_ids supporting that exact relationship.
 Use 1–4 nodes and 0–6 links. No invented causal or chronological arrows. Use paired

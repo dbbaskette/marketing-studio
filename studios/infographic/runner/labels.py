@@ -30,6 +30,9 @@ def _names(project):
         section = 'Section ' + str(index)
         for suffix, words in (('heading', 'heading'), ('text', 'text'), ('context', 'note')):
             names[_element_id(block['id'] + '_' + suffix)] = (section + ' ' + words, index)
+        for number, _ in enumerate((block.get('visual') or {}).get('links', [])):
+            key = _element_id(block['id'] + '_relationship_' + str(number))
+            names[key] = (section + ', arrow ' + str(number + 1) + ' label', index)
         step = 'step' if block.get('kind') in ('process', 'timeline') else 'item'
         for number, node in enumerate(_nodes(block, project), 1):
             base = block['id'] + '_node_' + node['id']

@@ -54,9 +54,9 @@ class Engine:
         recovery = build_recovery.read(self.store, ident, project=project)
         jobs = Jobs(self.store, self.adapters)
         pending = jobs.recovery(ident, project)
-        from . import editorial
+        from . import editorial, technical
         selected = next((s for s in project['stories'] if s['id'] == project['selected_story']), None)
-        return {'editorial_available': editorial.eligible(project, selected), 'workflow_recovery': recovery, 'project': project, 'history': listed, 'page_revision': pages.of(project['revision']),
+        return {'local_design': technical.mode(project, selected), 'editorial_available': editorial.eligible(project, selected), 'workflow_recovery': recovery, 'project': project, 'history': listed, 'page_revision': pages.of(project['revision']),
                 'approval_words': progress.approved_words(project['approval'], pages.of) if project['approval'] else None,
                 'planning_response': planning_responses.status(self.store, project),
                 'source_findings': evidence.findings(project['facts']),
@@ -177,7 +177,10 @@ class Engine:
                 # Existing pages keep their choice. Unattended local-only builds never opt into a new image job.
                 art_mode = 'editorial' if (not current['scene'] and editorial.eligible(current, selected)
                     and any(b['illustration'] for b in selected['blocks'])) else 'story'
-            require(art_mode in ('editorial', 'story', 'illustrated', 'diagram', 'shorten', 'multipage'), 'Choose an available artwork option.')
+                if selected and not current['scene'] and not any(b['illustration'] for b in selected['blocks']):
+                    from . import technical
+                    art_mode = technical.mode(current, selected)
+            require(art_mode in ('editorial', 'story', 'illustrated', 'diagram', 'technical', 'data', 'shorten', 'multipage'), 'Choose an available artwork option.')
             require(current['scene'] is None or art_mode == 'story',
                     'An existing layout already defines its artwork. Open the saved page to continue.')
             # Said before anything is started, in words: a missing renderer is a setting to
@@ -327,7 +330,10 @@ class Engine:
         visual_review.consume_repair(self.store, ident, expected_revision=expected_revision, kind='layout')
         arrangement = 'infographic' if project['scene'].get('visual_version') else (
             'columns' if project['scene'].get('arrangement') != 'columns' else 'stack')
-        changed = scene.adopt(self.store, ident, expected_revision=expected_revision, arrangement=arrangement)
+        if project['scene'].get('art_mode') in ('technical', 'data', 'shorten', 'multipage'):
+            changed = scene.adopt_best(self.store, ident, expected_revision=expected_revision)
+        else:
+            changed = scene.adopt(self.store, ident, expected_revision=expected_revision, arrangement=arrangement)
         return self.preview(ident, expected_revision=changed['revision'])
 
     def _placed_direction(self, project, asset):

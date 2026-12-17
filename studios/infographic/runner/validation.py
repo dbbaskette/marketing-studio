@@ -384,9 +384,21 @@ def validate_project(project: dict) -> dict:
                         and (page - 1) * preset['height'] <= y and y + height <= page * preset['height'] + .001,
                         'Keep each diagram and label entirely on its own page.')
             references(element.get('fact_ids', []), facts, 'Scene facts')
+            if 'motif' in element:
+                from .visuals import ICONS
+                require(element['kind'] == 'shape' and element['motif'] in (*ICONS, 'wave', 'horizon', 'cluster', 'handoff')
+                        and type(element.get('tone')) is int and 0 <= element['tone'] < 4
+                        and type(element.get('reverse')) is bool, 'Choose a supported print illustration.')
             if 'glyph' in element:
                 from .visuals import ICONS
                 require(element['kind'] == 'shape' and element['glyph'] in ICONS, 'Use a supported illustrative pictogram.')
+            if 'endpoints' in element or 'verb_id' in element:
+                ends = element.get('endpoints')
+                require(element['kind'] == 'connector' and isinstance(ends, list) and len(ends) == 2
+                        and all(member(k, elements) and elements[k]['kind'] == 'text'
+                                and elements[k].get('page') == element.get('page')
+                                for k in ends + ([element['verb_id']] if 'verb_id' in element else [])),
+                        'Keep arrow labels and endpoints on the same page.')
             if element['kind'] == 'connector' and 'points' in element:
                 require(isinstance(element['points'], list) and 2 <= len(element['points']) <= 8
                         and all(isinstance(point, list) and len(point) == 2 and all(number(v) for v in point)
