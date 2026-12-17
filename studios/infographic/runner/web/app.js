@@ -540,7 +540,7 @@ function studioIntro(empty){
   const begin=research=>startNewIntake(research?go:files,$('main'),topic.input.value,research);
   start.addEventListener('submit',event=>{event.preventDefault();void begin(true);});
   add(start,topic.wrap,add(make('div','bar'),go,files));
-  return add(intro,printSample(),title,make('p','lede','Research a topic or bring your own notes. Pick the story, then shape it into one page.'),start);
+  return add(intro,printSample(),title,make('p','lede','Research a topic or bring your own notes. Pick a story, then choose a layout.'),start);
 }
 function sourceChoice(notes){
   const group=make('div','segmented');group.setAttribute('role','group');group.setAttribute('aria-label','Starting material');
@@ -985,8 +985,14 @@ function renderProject() {
   else if(selected&&p.scene&&!p.scene.visual_version){next=['Rebuild visual layout',()=>action('visual-layout')];needs='Rebuild visual layout: this page uses an older layout. Rebuilding runs on this computer.';}
   const failedStep=held.workflow_recovery;
   if(failedStep?.current&&failedStep.state==='failed'&&failedStep.next_action){next=[failedStep.next_label,()=>action(failedStep.next_action,failedStep.next_values,failedStep.revision)];needs=failedStep.next_label+': '+failedStep.label+' could not finish. Completed work is kept.';}
-  const longStory=failedStep?.current&&failedStep.fix==='shorten'&&p.stories.find(s=>s.id===p.selected_story);
-  if(longStory){next=['Shorten the story',()=>reviseStorySheet(longStory,false,shortenInstruction(failedStep))];needs='Shorten the story: '+failedStep.message.charAt(0).toLowerCase()+failedStep.message.slice(1);}
+  const longStory=failedStep?.current&&['shorten','edit-section'].includes(failedStep.fix)&&p.stories.find(s=>s.id===p.selected_story);
+  if(longStory&&failedStep.fix==='edit-section'){
+    next=['Edit story copy',()=>storyCopy(longStory)];
+    needs=failedStep.message;
+  }else if(longStory){
+    next=['Shorten the story',()=>fitStory(longStory,failedStep)];
+    needs=longStory.blocks.length>1?'Choose a one-page draft or keep every section on multiple pages.':'Shorten the story to fit one page.';
+  }
   const recoverable=held.recovery.find(r=>r.local_artwork_available),uncertain=held.recovery.find(r=>!r.local_artwork_available);
   // New image work is refused while a request is uncertain, so cancelling it comes first.
   if(uncertain&&!recoverable){next=['Cancel uncertain request',()=>action('image-cancel',{request_id:uncertain.attempt_id})];needs='Cancel uncertain request: '+imageUncertain.charAt(0).toLowerCase()+imageUncertain.slice(1).replace(' Cancel it under Image work needs attention before starting new image work.',' New image work can start once it is cancelled.');}
@@ -1002,7 +1008,7 @@ function renderProject() {
   const parts=[doing,route];
   if(held.activity?.state==='interrupted')parts.push(interruptedCard(held.activity));
   parts.push(staleCard(p));
-  if(held.workflow_recovery?.state==='failed') parts.push(card('Work kept after a failed step',recoveryContent(held.workflow_recovery)));
+  if(failedStep?.state==='failed' && failedStep.current)parts.push(card(longStory?'Choose how to fit the story':'Continue from the saved step',recoveryContent(failedStep)));
   if(held.recovery.length) parts.push(card('Image work needs attention',...held.recovery.map(r=>add(make('div','stack'),make('p','',r.message),r.local_artwork_available?button('Recover saved artwork',()=>action('image-recover',{request_id:r.attempt_id})):button('Cancel uncertain request',()=>action('image-cancel',{request_id:r.attempt_id}))))));
   if(selected&&((p.scene&&!p.scene.visual_version)||(!nativeReady&&!held.editorial_available))){
     parts.push(card('Make this a visual infographic',make('p','','Earlier versions and captured facts are kept. A visual plan uses concise labels, diagrams and comparisons rather than paragraph blocks.'),
@@ -1021,7 +1027,7 @@ function renderProject() {
       chosenStory=partAt('story',detail('Story: '+selected.headline,choices));
     }
   }
-  if(selected&&!p.scene){
+  if(selected&&!p.scene&&!longStory){
     const ready=card('Ready to build',make('p','quiet',p.brand?'Using '+p.brand.identity.name+'.':'Your current brand will be saved with this page.'),button('Build page',compose));
     ready.append(button('Edit story copy',()=>storyCopy(selected)));
     parts.push(partAt('page',ready));
@@ -1194,6 +1200,15 @@ function workbench(p,delivery){
     function zoom(original){img.classList.toggle('ig-preview-actual',original);figure.classList.toggle('ig-actual',original);fit.setAttribute('aria-pressed',String(!original));actual.setAttribute('aria-pressed',String(original));scroll.setAttribute('aria-label',original?'Page at actual pixels':'Page preview');}
     zoom(false);
     const zooming=add(make('div','ig-page-tools ig-zoom'),fit,actual);
+    if(delivery.current&&p.scene?.page_count){
+      const count=p.scene.page_count;
+      view.append(make('p','quiet',count+' pages · PDF keeps page breaks. PNG and SVG scroll as one image.'));
+      for(let i=0;i<count;i++)zooming.append(free(button('Page '+(i+1),()=>{
+        const jump=()=>{scroll.scrollTop=img.clientHeight*i/count;};
+        if(img.naturalHeight)jump();else img.addEventListener('load',jump,{once:true});
+        scroll.focus({preventScroll:true});
+      })));
+    }
     const tools=make('div','ig-page-tools');
     const which=delivery.draft?' draft':delivery.approved_current?'':' (earlier approved)';
     for(const format of ['png','pdf','svg','text'])tools.append(free(button('Download '+FORMAT_NAMES[format]+which,async()=>{try{await download(delivery,format);}catch(f){error(f.message);}})));
@@ -1587,16 +1602,48 @@ function receiptSheet(delivery,receipts){
 function shortenInstruction(r){
   return 'Shorten this story so it fits one page at a readable size'+(r.over?': it is about '+r.over+'% too long':'')+'. Either combine it into two sections, or keep three sections and leave the item captions empty or at three words at most. Use at most three items in a section and keep each section summary to one short sentence. Keep the meaning and the required wording.';
 }
+function multiplePages(story,r){
+  if(story.blocks.length<2)return null;
+  return button('Use multiple pages',async()=>{
+    if(await rendererReady())await action('build',{request_id:requestId(),art_mode:'multipage'},r.revision);
+  });
+}
+async function fitStory(story,r){
+  const id=held.project.id;
+  const status=make('p','','Checking the fit on this computer…');
+  status.setAttribute('role','status');
+  sheet('Fit on one page',status,button('Cancel',closeSheet));
+  try{
+    const {result}=await request('/api/action',{action:'fit-story',id,expected_revision:r.revision});
+    if(!here(id)||!status.isConnected||!$('sheet').open)return;
+    const cuts=result.removed||[];
+    const complete=!result.problem;
+    const build=button('Create one-page draft',async()=>{
+      if(await rendererReady())await action('build',{request_id:requestId(),art_mode:'shorten'},r.revision);
+    },true);
+    sheet(complete?'Fit on one page':'Choose another layout',
+      make('p','',result.problem||(cuts.length?'Review the captions that would be left off the page.':'Everything fits with tighter spacing. All wording stays.')),
+      cuts.length?list(cuts.map(c=>c.section+' · '+c.label+' — '+c.caption)):null,
+      make('p','quiet','Your original story stays saved. No assistant or image request.'),
+      add(make('div','bar'),complete?build:null,multiplePages(story,r),button('Edit story copy',()=>storyCopy(story)),button('Cancel',closeSheet)));
+  }catch(f){if(status.isConnected)status.textContent=f.message;}
+}
 function recoveryContent(r) {
   if(!r.current)return add(make('div','stack'),make('p','','An earlier step failed: '+r.label+'. Your page has changed since then.'),make('p','quiet','This failure does not describe the current page. Use the current page action above to continue; nothing was retried automatically.'),r.diagnostic?make('p','field-hint','Earlier diagnostic reference: '+r.diagnostic):null);
   const story=held?.project?.stories?.find(s=>s.id===held.project.selected_story);
-  if(r.current&&r.fix==='shorten')return add(make('div','stack'),make('p','',r.message),make('p','quiet',r.help),
-    story?button('Shorten the story',()=>{closeSheet();reviseStorySheet(story,false,shortenInstruction(r));},true):make('p','quiet','Choose a story on the page to shorten it.'),
-    r.diagnostic?make('p','field-hint','Diagnostic reference: '+r.diagnostic):null);
+  if(story&&r.fix==='edit-section')return add(make('div','stack'),make('p','',r.help),
+    add(make('div','bar'),button('Edit story copy',()=>storyCopy(story),true),button('Edit brief',()=>briefSheet())));
+  if(r.current&&r.fix==='shorten')return add(make('div','stack'),
+    make('p','',r.over?'The story is about '+r.over+'% too long for one page.':'The story needs more space.'),
+    make('p','quiet','Shorten shows any cuts first. '+(story?.blocks.length>1?'Choose multiple pages to keep all the text. ':'')+'Your original story stays saved.'),
+    story?add(make('div','bar'),button('Shorten the story',()=>fitStory(story,r),true),multiplePages(story,r)):make('p','quiet','Choose a story first.'),
+    story?detail('More options',button('Edit story copy',()=>storyCopy(story)),
+      button('Ask the assistant to rewrite',()=>reviseStorySheet(story,false,shortenInstruction(r))),
+      r.diagnostic?make('p','field-hint','Diagnostic reference: '+r.diagnostic):null):null);
   const retry=r.current&&r.next_action?button(r.next_label,async()=>{if(['build','preview','export'].includes(r.next_action)&&!(await rendererReady()))return;return action(r.next_action,r.next_values,r.revision);},true):null;
   return add(make('div','stack'),make('p','',r.message||r.label+' could not finish.'),r.help?make('p','quiet',r.help):null,make('p','quiet','Completed: '+(r.completed.join(', ')||'Earlier saved work')+'.'),make('p','quiet','Your saved page, artwork and image request identity are kept. '+(['preview','export','compose-image'].includes(r.next_action)?'This local retry does not generate artwork.':'Retry composition continues the saved build, including artwork when the page requires it.')),r.diagnostic?make('p','field-hint','Diagnostic reference: '+r.diagnostic):null,retry);
 }
-function recoverySheet(r){sheet('Continue from the saved step',recoveryContent(r),button('Back to the page',closeSheet));}
+function recoverySheet(r){sheet(r.fix==='shorten'?'Choose how to fit the story':r.fix==='edit-section'?'A section needs more room':'Continue from the saved step',recoveryContent(r),button('Back to the page',closeSheet));}
 // Drawing a page needs a renderer on this computer. Without one, say so and give the way to
 // Settings, before any work is started that could only fail.
 function rendererSheet(){
@@ -1637,12 +1684,13 @@ async function compose(){
       if(held.editorial_available&&canDraw)option('editorial','Editorial poster');
       if(canDraw&&(planned||held.editorial_available))option('illustrated','Editable with illustration');
       option('diagram','Editable graphics');
+      if(story.blocks.length>1)option('multipage','Multiple pages · keep all text');
       format.input.value=held.editorial_available&&canDraw?'editorial':planned&&canDraw?'illustrated':'diagram';
     }
     const note=make('p','quiet');note.setAttribute('aria-live','polite');
     const explain=()=>{
       const mode=p.scene?(p.scene.art_mode==='editorial'?'editorial':planned?'illustrated':'diagram'):format.input.value;
-      note.textContent=mode==='editorial'?
+      note.textContent=mode==='multipage'?'Split at section boundaries. Download a multipage PDF or a continuous PNG or SVG. No image request.':mode==='editorial'?
         'Your image provider receives the page copy and source names. Check the printed words before approval. '+capability.disclosure:
         mode==='illustrated'?'Edit the words separately from the illustration. '+capability.disclosure:
         (canDraw?'':'Image generation is unavailable. ')+'Build with editable text and graphics on this computer. No image request.';
@@ -1684,8 +1732,10 @@ function reviewSheet(delivery){
     const seen=lines(observations.input.value);if(!seen.length){invalid(observations,'Record what you inspected on the actual page.');return;}return action('review',{export_id:delivery.id,observations:seen,then_check:true,...(poster?{copy_checked:true}:{})});};
   confirm.addEventListener('change',()=>confirm.setCustomValidity(''));
   const picture=make('img','ig-review-page');picture.alt='Draft revision '+pageOf(delivery);
-  sheet('Review page',add(make('div','ig-review-layout'),picture,add(make('div','stack'),
-    make('p','','Check the facts, text and layout in revision '+pageOf(delivery)+'. Approval comes after the checks.'),expected,observations.wrap)),detail('Optional: ask your assistant to inspect it',make('p','quiet','Your assistant looks at the actual page and artwork and records located findings. It uses your assistant allowance and never approves.'),button('Inspect page with assistant',()=>action('inspect-images',{then_check:true}))),add(make('div','bar'),button('Record review and run checks',record,true),button('Cancel',closeSheet)));
+  const preview=scene?.page_count?add(make('div','ig-review-pages'),picture):picture;
+  if(scene?.page_count){preview.tabIndex=0;preview.setAttribute('aria-label','Review all '+scene.page_count+' pages');}
+  sheet('Review page',add(make('div','ig-review-layout'),preview,add(make('div','stack'),
+    make('p','',(scene?.page_count?'Review all '+scene.page_count+' pages. ':'')+'Check the facts, text and layout in revision '+pageOf(delivery)+'. Approval comes after the checks.'),expected,observations.wrap)),detail('Optional: ask your assistant to inspect it',make('p','quiet','Your assistant looks at the actual page and artwork and records located findings. It uses your assistant allowance and never approves.'),button('Inspect page with assistant',()=>action('inspect-images',{then_check:true}))),add(make('div','bar'),button('Record review and run checks',record,true),button('Cancel',closeSheet)));
   showPicture(delivery,picture,held.project.id);
 }
 // `page` is the page revision the person chose; `version` is its newest saved revision.
@@ -2009,6 +2059,11 @@ function sourceImportSheet(preview,replaceId,back='ig-research',acknowledgedBefo
   sheet('Review captured information',make('p','',preview.name+' · '+preview.characters+' readable characters'),madeFor,documentText(preview.excerpt,preview.kind),list(preview.warnings),preview.warnings.length?add(make('label','check'),ack,document.createTextNode('I reviewed these gaps. Use only readable text.')):make('p','quiet','Captured text is stored locally; import does not read the remote document again.'),problem,add(make('div','bar'),button('Import this capture',()=>{if(!preview.readable||(preview.warnings.length&&!acknowledged)){problem.textContent='Review readable coverage and acknowledge gaps before import.';return;}const sent={capture_id:preview.id,acknowledge_warnings:acknowledged,...(replaceId?{replace_id:replaceId}:{})};sourceConfirm(preview.name,replaceId||'',()=>action('source-import',sent),back,()=>sourceImportSheet(preview,replaceId,back,acknowledged));},true),button('Cancel',()=>{closeSheet();refocus(back);})));
 }
 async function deliverySheet(delivery){
+  if(held.project.scene?.page_count){
+    sheet('Download the approved PDF',make('p','','All '+held.project.scene.page_count+' pages are included. Google Docs delivery is available for single pages.'),
+      add(make('div','bar'),button('Download PDF',async()=>{try{await download(delivery,'pdf');closeSheet();}catch(f){error(f.message);}},true),button('Cancel',closeSheet)));
+    return;
+  }
   try{preferences=await request('/api/preferences');}catch(f){error(f.message);return;}
   const format=field('Output',preferences.delivery_default||'pdf','select');for(const[value,label]of[['both','Google Doc and PDF'],['google','Google Doc'],['pdf','PDF']]){const option=make('option','',label);option.value=value;format.input.append(option);}format.input.value=preferences.delivery_default||'pdf';
   const folder=field('Destination folder ID (optional)',preferences.google?.folder||'');

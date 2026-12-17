@@ -26,7 +26,7 @@ def read(store, ident, project=None):
         allowed = {'request_id', 'art_mode'} if action == 'build' else {'asset_id'} if action == 'compose-image' else {'draft'} if action == 'export' else set()
         if not isinstance(values, dict) or not set(values) <= allowed: return None
         if any(not isinstance(v, str) or not re.fullmatch('[A-Za-z0-9_-]{1,64}', v) for k,v in values.items() if k != 'draft'): return None
-        if 'art_mode' in values and values['art_mode'] not in ('editorial', 'illustrated', 'diagram'): return None
+        if 'art_mode' in values and values['art_mode'] not in ('editorial', 'illustrated', 'diagram', 'shorten', 'multipage'): return None
         if 'draft' in values and values['draft'] is not False: return None
         if not isinstance(value.get('completed'), list) or len(value['completed']) > 8 or any(not isinstance(v,str) or len(v)>100 for v in value['completed']): return None
         if value.get('diagnostic') and not re.fullmatch('[a-f0-9]{16}', value['diagnostic']): return None
@@ -40,12 +40,16 @@ def read(store, ident, project=None):
         value.pop('fix', None)
         if category in RENDER_ERRORS:
             value['message'], value['help'] = RENDER_ERRORS[category]
+        elif category == 'section-too-long' and value['step'] == 'composition':
+            value.update(fix='edit-section', next_action=None, next_label='Edit story copy',
+                         message='One section is too long even on a page of its own.',
+                         help='Shorten that section or choose a larger page in the brief.')
         elif category == 'too-dense' and value['step'] == 'composition':
             far = type(over) is int and 1 <= over <= 999
             value['message'] = 'This story is too long to fit one page at a readable size' + (
                 f': about {over}% too long.' if far else '.')
-            value['help'] = ('Shorten the story, then choose it and build the page again. Building again '
-                             'without shortening it will stop here. Nothing was shrunk or left out.')
+            value['help'] = ('Shorten the story to fit one page or keep all sections on multiple pages. '
+                             'Both use editable graphics on this computer. Your original story stays saved.')
             value['fix'] = 'shorten'
             if far: value['over'] = over
         else:
@@ -72,10 +76,13 @@ def keep(store, ident, step, completed=(), *, state='working', error=None, value
             data['error_category'] = category
             data['message'], data['help'] = RENDER_ERRORS[category]
         from .contracts import TooDense
+        from .page_fit import SectionTooLong
         if step == 'composition' and isinstance(error, TooDense):
             # A story too long for the page is the person's to shorten: a retry cannot help.
             data['error_category'] = 'too-dense'
             if type(error.over) is int: data['over'] = error.over
+        elif step == 'composition' and isinstance(error, SectionTooLong):
+            data['error_category'] = 'section-too-long'
         reference = secrets.token_hex(8)
         data['diagnostic'] = reference
         # No exception values, prompts, credentials or absolute paths enter the receipt.

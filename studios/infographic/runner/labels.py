@@ -63,14 +63,18 @@ def elements(project):
     found, unnamed = [], 0
     texts = [e for e in planned['elements'] if e['kind'] == 'text']
     for element in sorted(texts, key=lambda e: order.get(e['id'], len(order))):
-        label, section = names.get(element['id'], (None, None))
+        label, section = names.get(element.get('local_id', element['id']), (None, None))
         if label is None:
             unnamed += 1
             label = 'Other text ' + str(unnamed)
         x, y, w, h = element['bounds']
-        place = _place(element['bounds'], width, height)
+        page_height = height / planned.get('page_count', 1)
+        page_y = y - (element.get('page', 1) - 1) * page_height
+        place = _place((x, page_y, w, h), width, page_height)
         location = ('Section ' + str(section) + ' of ' + str(sections) + ', ' + place if section
                     else place[:1].upper() + place[1:]) + ' of the page'
+        if planned.get('page_count'):
+            label = 'Page ' + str(element['page']) + ' · ' + label
         found.append({'id': element['id'], 'label': label, 'location': location, 'text': element['text'],
                       'bounds': [x / width, y / height, w / width, h / height]})
     return found

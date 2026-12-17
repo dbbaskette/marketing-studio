@@ -149,5 +149,15 @@ def adopt_best(store, ident, *, expected_revision, art_mode=None):
         from .visual_scene import plan as infographic
         if art_mode is None:
             art_mode = (project.get('scene') or {}).get('art_mode', 'story')
-        planned = infographic(project, art_mode=art_mode)
+        if not project['scene'] and art_mode not in ('shorten', 'multipage'):
+            from . import stories
+            from .contracts import TooDense
+            selected = next((s for s in project['stories'] if s['id'] == project['selected_story']), None)
+            if selected and stories.needs_space(selected):
+                raise TooDense('Choose Shorten the story or Use multiple pages before building.')
+        if art_mode in ('shorten', 'multipage'):
+            from . import page_fit
+            planned = page_fit.shorter(project) if art_mode == 'shorten' else page_fit.multiple(project)
+        else:
+            planned = infographic(project, art_mode=art_mode)
         return store.change_locked(project, {'scene': planned}, remade=('page',))

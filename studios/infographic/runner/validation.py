@@ -352,8 +352,14 @@ def validate_project(project: dict) -> dict:
         require(selected is not None and isinstance(scene, dict) and identifier(scene.get('id')),
                 'A scene needs a selected story and stable ID.')
         preset = PRESETS[brief['preset']]
+        pages = scene.get('page_count', 1)
+        require(type(pages) is int and 1 <= pages <= 5 and
+                ('page_count' not in scene or pages > 1) and
+                (pages > 1) == (scene.get('art_mode') == 'multipage'),
+                'Choose a supported number of infographic pages.')
         require(scene.get('unit') == preset['unit'] and all(number(scene.get(k))
-                and math.isclose(scene[k], preset[k], abs_tol=.001) for k in ('width', 'height')),
+                and math.isclose(scene[k], preset[k] * (pages if k == 'height' else 1), abs_tol=.001)
+                for k in ('width', 'height')),
                 'The scene dimensions must match its selected page preset.')
         elements = records(scene.get('elements'), 'Scene elements')
         if scene.get('art_mode') == 'editorial':
@@ -370,6 +376,13 @@ def validate_project(project: dict) -> dict:
             x, y, width, height = element['bounds']
             require(x + width <= scene['width'] and y + height <= scene['height'],
                     'Scene elements must fit the page.')
+            if pages == 1:
+                require('page' not in element and 'local_id' not in element, 'Page numbers need a multipage layout.')
+            else:
+                page = element.get('page')
+                require(type(page) is int and 1 <= page <= pages and identifier(element.get('local_id'))
+                        and (page - 1) * preset['height'] <= y and y + height <= page * preset['height'] + .001,
+                        'Keep each diagram and label entirely on its own page.')
             references(element.get('fact_ids', []), facts, 'Scene facts')
             if 'glyph' in element:
                 from .visuals import ICONS

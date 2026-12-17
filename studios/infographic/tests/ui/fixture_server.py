@@ -97,6 +97,7 @@ def main():
     parser.add_argument('--research-runtime', type=Path)
     parser.add_argument('--editor', action='store_true')
     parser.add_argument('--copy', action='store_true')
+    parser.add_argument('--crowded', action='store_true')
     parser.add_argument('--saved-plan', action='store_true')
     parser.add_argument('--suite', action='store_true')
     parser.add_argument('--recover-image', action='store_true')
@@ -106,6 +107,8 @@ def main():
     parser.add_argument('--visual', choices=('concept', 'comparison', 'parts'), default='concept')
     parser.add_argument('--scenario', choices=(*NAMES, 'recovery'))
     args = parser.parse_args()
+    if args.crowded:
+        from test_page_fit import crowded  # Read the test font before the disposable HOME is installed.
     with tempfile.TemporaryDirectory(prefix='infographic-browser-') as folder:
         root = Path(folder).resolve(); home = root / 'home'; home.mkdir()
         path = os.environ.get('PATH', '')
@@ -145,6 +148,15 @@ def main():
             remote_sources.Client=google_delivery.Client=Google
         engine = Engine(store, executable=args.renderer, assistant=Assistant(slow=args.slow, visual=args.visual, scenario=args.scenario, art=args.recover_image))
         engine.configuration = {'image_provider': 'codex'}
+        if args.crowded:
+            from runner.contracts import TooDense
+            example = crowded(store)
+            try:
+                engine.build(example['id'], expected_revision=example['revision'], request_id='too-long', art_mode='diagram')
+            except TooDense:
+                pass
+            else:
+                raise AssertionError('The fixture needs a crowded page.')
         if args.saved_plan:
             from runner import planning_responses
             example = case('paraphrase')

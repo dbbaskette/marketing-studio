@@ -137,6 +137,10 @@ def _because(held):
 
 def readiness(project, recovery=None, deliveries=()):
     """A short working state for lists. Exact revision identity is reported beside it."""
+    if recovery and recovery.get('current') and recovery.get('fix') == 'edit-section':
+        return {'state': 'review', 'summary': 'Edit the section that needs more room'}
+    if recovery and recovery.get('current') and recovery.get('fix') == 'shorten':
+        return {'state': 'review', 'summary': 'Choose a shorter layout or multiple pages'}
     if recovery and recovery.get('current') and recovery.get('state') == 'failed' and recovery.get('step') in ('font-check', 'preview'):
         return {'state': 'review', 'summary': 'Preview failed: retry the saved preview'}
     checks = project['checks']

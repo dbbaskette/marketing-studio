@@ -57,7 +57,7 @@ def artwork(story, mode, facts):
     return copy
 
 
-def plan(project, *, body_size=None, art_mode="story"):
+def plan(project, *, body_size=None, art_mode="story", compact=False):
     require(
         project["brand"] is not None,
         "Select a pinned brand before composing the infographic.",
@@ -106,7 +106,7 @@ def plan(project, *, body_size=None, art_mode="story"):
             )
         ):
             try:
-                return plan(project, body_size=chosen, art_mode=art_mode)
+                return plan(project, body_size=chosen, art_mode=art_mode, compact=compact)
             except Invalid as problem:
                 failure = problem
         raise failure
@@ -122,7 +122,7 @@ def plan(project, *, body_size=None, art_mode="story"):
     surface = tint(accent, canvas)
     if min(contrast(c, surface) for c in (ink, accent)) < 4.5:
         surface = canvas
-    margin, gap = (height if wide else width) * 0.05, body * 0.85
+    margin, gap = (height if wide else width) * 0.05, body * (0.62 if compact else 0.85)
     usable = width - margin * 2
     elements, regions, reading = [], [], []
     facts = {f["id"]: f for f in project["facts"]}
@@ -694,6 +694,10 @@ def plan(project, *, body_size=None, art_mode="story"):
     shape("page_rule", margin, y, usable, body * 0.16, color=accent)
     y += gap
 
+    # Use only the lines the words need when fitting a crowded story. Keep type floors.
+    label_lines = 1 if compact else 2
+    icon_size = 1.35 if compact else 1.9
+
     def block_metrics(block, w):
         inside = w - body * 1.5
         heading_h = (
@@ -743,7 +747,9 @@ def plan(project, *, body_size=None, art_mode="story"):
                 "Prioritize at most four visual items per section before composing.",
             )
             cols = (
-                3
+                4
+                if compact and wide and len(nodes) == 4 and inside >= body * 36
+                else 3
                 if len(nodes) == 3 and inside >= body * 27
                 else min(len(nodes), 2)
                 if inside >= body * 18
@@ -755,7 +761,7 @@ def plan(project, *, body_size=None, art_mode="story"):
                 heights = []
                 for node in nodes[i : i + cols]:
                     label_h = (
-                        max(2, len(wrapped(node["label"], nw - body, body)))
+                        max(label_lines, len(wrapped(node["label"], nw - body, body)))
                         * body
                         * 1.4
                     )
@@ -765,7 +771,7 @@ def plan(project, *, body_size=None, art_mode="story"):
                         if caption
                         else 0
                     )
-                    heights.append(body * 3.1 + label_h + detail_h)
+                    heights.append(body * (icon_size + 1.2) + label_h + detail_h)
                 rows.append(max(heights))
             visual_h = sum(rows) + gap * (len(rows) - 1)
             for edge in (block.get("visual") or {}).get("links", []):
@@ -1070,9 +1076,9 @@ def plan(project, *, body_size=None, art_mode="story"):
                     refs=refs,
                     block=bid,
                 )
-                icon = min(body * 6, body * 1.9 + node_extra * 0.62, nw - body)
+                icon = min(body * 6, body * icon_size + node_extra * 0.62, nw - body)
                 label_h = (
-                    max(2, len(wrapped(node["label"], nw - body, body))) * body * 1.4
+                    max(label_lines, len(wrapped(node["label"], nw - body, body))) * body * 1.4
                 )
                 detail_h = (
                     len(wrapped(node["caption"], nw - body, body)) * body * 1.4
@@ -1104,7 +1110,7 @@ def plan(project, *, body_size=None, art_mode="story"):
                     block=bid,
                     weight=700,
                     centered=True,
-                    min_lines=2,
+                    min_lines=label_lines,
                 )
                 if node.get("caption"):
                     words(

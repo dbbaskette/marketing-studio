@@ -72,7 +72,7 @@ FIELDS = {
     'team-share': {'export_id', 'include_editable', 'source_ids', 'asset_ids','inventory_digest','expected_head','expected_claim','expected_connection','confirm_private'},
     'google-deliver': {'export_id', 'request_id', 'account', 'folder', 'reconcile'},
     'facts': {'data'}, 'stories': {'data'}, 'select': {'story_id'}, 'story-copy': {'story_id', 'copy'}, 'brand': {'data'},
-    'layout': {'arrangement'}, 'visual-layout': set(), 'image-brief': {'data', 'edit'},
+    'fit-story': set(), 'layout': {'arrangement'}, 'visual-layout': set(), 'image-brief': {'data', 'edit'},
     'image-start': {'brief_id', 'provider', 'request_id', 'operation', 'parent'},
     'image-cancel': {'request_id'}, 'image-recover': {'request_id'}, 'art-direct': set(), 'build': {'request_id', 'art_mode'}, 'compose-image': {'asset_id'},
     'suggest': {'automatic', 'fresh', 'saved_only'}, 'edit-text': {'element_id', 'text'},
@@ -149,6 +149,16 @@ def action(found, sent):
         return stories.edit_copy(store, ident, sent.get('story_id'), sent.get('copy'), expected_revision=revision)
     if verb == 'select': return stories.select(store, ident, sent.get('story_id'), expected_revision=revision)
     if verb == 'brand': return brand.adopt(store, ident, sent.get('data'), expected_revision=revision)
+    if verb == 'fit-story':
+        from . import page_fit
+        project = store.read(ident)
+        store.expect(project, revision)
+        require(project['scene'] is None, 'A page already exists. Review the current draft.')
+        try:
+            fit = page_fit.shorter(project)
+        except Invalid as issue:
+            return {'problem': str(issue)}
+        return {'removed': fit['omitted_captions']}
     if verb == 'layout': return scene.adopt(store, ident, expected_revision=revision, arrangement=sent.get('arrangement', 'infographic'))
     if verb == 'visual-layout':
         project = scene.adopt(store, ident, expected_revision=revision, arrangement='infographic')

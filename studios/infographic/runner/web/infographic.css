@@ -221,6 +221,8 @@
 .ig-proposal > * + * { margin-top: .85rem; }
 .ig-proposal .bar { gap: .45rem; }
 .ig-proposal .bar > .button { padding-inline: .85rem; }
+.ig-review-pages { max-height:49dvh; overflow:auto; }
+.ig-review-pages .ig-review-page { max-height:none; }
 .ig-review-layout { display: grid; grid-template-columns: .9fr 1fr; gap: 1rem; }
 .ig-review-page { display: block; max-height: 49dvh; width: 100%; object-fit: contain; }
 .ig-output > details[open] { flex: 1 0 100%; }

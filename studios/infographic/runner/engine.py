@@ -177,7 +177,7 @@ class Engine:
                 # Existing pages keep their choice. Unattended local-only builds never opt into a new image job.
                 art_mode = 'editorial' if (not current['scene'] and editorial.eligible(current, selected)
                     and any(b['illustration'] for b in selected['blocks'])) else 'story'
-            require(art_mode in ('editorial', 'story', 'illustrated', 'diagram'), 'Choose an available artwork option.')
+            require(art_mode in ('editorial', 'story', 'illustrated', 'diagram', 'shorten', 'multipage'), 'Choose an available artwork option.')
             require(current['scene'] is None or art_mode == 'story',
                     'An existing layout already defines its artwork. Open the saved page to continue.')
             # Said before anything is started, in words: a missing renderer is a setting to
