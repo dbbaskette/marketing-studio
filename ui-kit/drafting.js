@@ -170,7 +170,8 @@ const Drafting = (() => {
         const y=ys[i];
         disc(x+7,y+7,50,ink);
         disc(x,y,50,i===0?glow:accent);
-        if(i===0)path('M'+(x-21)+' '+y+'l21 -21l21 21l-21 21Z',ink);
+        if(kind==='sequence')disc(x,y,18,i===0?ink:paper);
+        else if(i===0)path('M'+(x-21)+' '+y+'l21 -21l21 21l-21 21Z',ink);
         else if(i===1)path('M'+(x-22)+' '+y+'l14 16l30 -34','none',paper,9);
         else if(fork)path('M'+(x-15)+' '+y+'h30','none',paper,9);
         else path('M'+(x-22)+' '+(y-12)+'l22 -12l22 12v24l-22 12l-22 -12ZM'+(x-22)+' '+(y-12)+'l22 12l22 -12M'+x+' '+y+'v24','none',paper,5);
