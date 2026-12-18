@@ -353,3 +353,5 @@ For new Training Studio guides, show the lesson map beside the reader at desktop
 Training Studio can present a three-column Markdown table with Before and After as its last two headers as a prediction exercise. Show one to six plain-text rows, keep the complete source table available, and leave complex cells alone. Reveal and reset are local to the reader. The SVG download shows both states. Verify all three reader widths with `tests/training_course_browser.cjs`.
 
 Infographic Studio pairs Fit page and Actual pixels with Reading view. Use the displayed revision’s saved transcript, its page order and a source disclosure. Design previews identify local and provider-backed layouts before a request. See the crowded, shorten and copy cases in `tests/work_first_browser.cjs`.
+
+Presentation Studio shows three local visual studies before design. Each opens its story section. Slide text sketches use the same SVG primitives and stay separate from approvals. Check keyboard activation and slide-specific redraw notes in the story and drawing cases in `tests/work_first_browser.cjs`.

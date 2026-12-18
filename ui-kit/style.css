@@ -5319,3 +5319,17 @@ body[data-product="Training Studio"] .training-intake .training-options > summar
 .ig-reading h3 { font:700 1.6rem/1.18 Georgia,serif; }
 .ig-reading .ig-relation,.ig-reading h4 { color:var(--infographic); font-weight:650; border-inline-start:3px solid currentColor; padding-inline-start:.7rem; }
 .ig-reading summary { cursor:pointer; padding:.7rem 0; }
+
+/* Presentation Studio · local visual pacing studies */
+.story-proof { margin-block:1rem; }
+.visual-strip,.visual-labels { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.7rem; }
+.visual-proof { display:grid; grid-template-rows:auto auto 1fr; text-align:left; gap:.5rem; cursor:pointer; color:var(--ink); background:var(--paper); border:1px solid var(--hair); padding:.75rem; border-radius:1rem; min-width:0; font:inherit; overflow-wrap:anywhere; }
+.visual-proof:is(:hover,:focus-visible) { outline:2px solid var(--presentation); outline-offset:2px; }
+.visual-proof > svg,.visual-art > svg { width:100%; height:auto; border-radius:.5rem; display:block; }
+.visual-art { margin:.8rem auto; width:min(100%,34rem); }
+.visual-labels { margin-bottom:.8rem; }
+@media (max-width:42rem) {
+  .visual-strip,.visual-labels { grid-template-columns:minmax(0,1fr); }
+  .visual-proof { grid-template-columns:32% minmax(0,1fr); grid-template-rows:auto 1fr; gap:.25rem .65rem; }
+  .visual-proof > svg { grid-area:1/1/3/2; align-self:center; }
+}

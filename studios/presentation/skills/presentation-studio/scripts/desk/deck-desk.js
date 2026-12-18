@@ -910,6 +910,70 @@
     return kept;
   }
 
+  function proofStrip(value) {
+    const strip=make('div','visual-strip');
+    const frame=h.add(make('section','story-proof'),make('h3','row-title','Visual pacing'),strip,
+      make('p','quiet','Local sketches from your section titles. The final deck uses your brand. No image request.'));
+    const draw=()=>{
+      const items=value.sections;
+      strip.replaceChildren();
+      if(!items.length)return;
+      const middle=Math.floor((items.length-1)/2);
+      for(const [name,kind,index] of [['Opening','opening',0],['How it works','mechanism',middle],['Decision','decision',items.length-1]]){
+        const section=items[index];
+        const tile=h.capsule('', 'quiet',()=>{
+          const field=h.byId('story-'+section.id+'-title');
+          if(field){field.closest('details').open=true;field.focus();}
+        },'proof-'+kind);
+        tile.className='visual-proof';
+        const text=section.title.trim()||'Untitled section';
+        const art=Drafting.illustration(kind,shortLabel(text,26),[],kind==='mechanism'?'lagoon':'orchard');
+        art.setAttribute('aria-hidden','true');
+        h.add(tile,make('span','folio-label',name),art,make('strong','',text));
+        tile.setAttribute('aria-label','Edit section '+(index+1)+' · '+name+' · '+text);
+        strip.append(tile);
+      }
+    };
+    return {frame,draw};
+  }
+
+  function shortLabel(text,length) {
+    const chars=Array.from(text);
+    return chars.length<=length?text:chars.slice(0,length-1).join('')+'…';
+  }
+
+  function slideArt(slide,index,count) {
+    const title=()=>shortLabel(slide.title||'Slide '+(index+1),26);
+    const kind=index===0?'opening':index===count-1?'decision':'mechanism';
+    const details=make('details','outline-notes');
+    const choice=make('select','input');
+    choice.setAttribute('aria-label','Sketch composition');
+    for(const [value,name] of [['opening','Opening'],['mechanism','How it works'],['decision','Decision']]){
+      const option=make('option','',name);option.value=value;choice.append(option);
+    }
+    choice.value=kind;
+    const stage=make('div','visual-art');
+    const labels=make('div','visual-labels');
+    const fields=['First label','Second label','Third label'].map((name,i)=>{
+      const input=make('input','input');
+      input.maxLength=14;input.placeholder=name;input.setAttribute('aria-label',name);
+      input.addEventListener('input',draw);
+      labels.append(input);return input;
+    });
+    let palette='orchard';
+    function draw(){
+      labels.hidden=choice.value==='opening';
+      stage.replaceChildren(Drafting.illustration(choice.value,title(),labels.hidden?[]:fields.map(i=>i.value),palette));
+    }
+    const color=h.capsule('Switch colors','quiet',()=>{palette=palette==='orchard'?'lagoon':'orchard';draw();});
+    const save=h.capsule('Download SVG','quiet',()=>Drafting.saveIllustration(stage.firstElementChild));
+    choice.addEventListener('change',draw);
+    details.addEventListener('toggle',()=>{if(details.open)draw();});
+    return h.add(details,make('summary','','Sketch an illustration'),make('p','quiet',
+      'Local concept only. Download to keep it before switching slides. Your deck and notes stay unchanged.'),
+      choice,stage,labels,bar(color,save));
+  }
+
   function storyReview(run, read) {
     const plan=run.gate,path=h.view.path;
     if(read)return make('p','quiet','The slide story waits for approval on its owner’s computer.');
@@ -948,6 +1012,7 @@
       input.addEventListener('input',()=>{kept.raw[key]=input.value;update(input.value);kept.dirty=true;input.removeAttribute('aria-invalid');status.textContent='Unsaved story edits.';});
       const labelNode=h.add(make('label','field'),make('span','field-label',label),input);labelNode.htmlFor=key;return labelNode;
     }
+    const proof=document.createElementNS&&Drafting.illustration?proofStrip(value):null;
     const sections=make('ol','slide-text-list story-index');
     const approve=h.capsule('Approve story & research','filled',()=>decide('approve'),'story-approve');
     const scopeNote=make('p','quiet');
@@ -973,7 +1038,7 @@
       refresh();
       const summary=h.add(make('summary'),make('span','folio-label','Section '+(index+1)),title,message);
       const details=h.add(make('details','story-section'),summary,
-        field('Section '+(index+1)+' title',key+'-title',section.title,text=>{section.title=text;refresh();},false),
+        field('Section '+(index+1)+' title',key+'-title',section.title,text=>{section.title=text;refresh();proof?.draw();},false),
         field('Section '+(index+1)+' messages',key+'-messages',section.objectives.join('\n'),text=>{section.objectives=lines(text);refresh();}),
         field('Section '+(index+1)+' research questions',key+'-questions',section.questions.join('\n'),text=>section.questions=lines(text)),remove);
       details.dataset.key=key;
@@ -1009,6 +1074,7 @@
       kept.dirty=true;status.textContent='Unsaved research choices.';showScope();
     },'story-research-toggle');
     showScope();
+    if(proof){proof.draw();box.append(proof.frame);}
     box.append(toggleScope,sections,add,personal,notes);
     async function decide(decision){
       if(kept.sending)return;
@@ -1043,7 +1109,7 @@
     const gate = run.gate, path = h.view.path;
     if (read) return h.make('p', 'quiet', 'Slide text is waiting for approval on its owner’s computer.');
     const kept = slideTextOf(run);
-    const node = Drafting.slideContent({slides: gate.slides, toolbar: true, persistence: kept.draft,
+    const node = Drafting.slideContent({slides: gate.slides, sketch:slideArt, toolbar: true, persistence: kept.draft,
       note: kept.note, onNote: (note) => { kept.note = note; },
       edits: kept.edits, onEdit: (slides) => { kept.edits = slides; },
       onDecision: async (decision, note, edited) => {
@@ -2565,7 +2631,19 @@
     }, (own ? 'desk-change ' : 'desk-redraw ') + one.number);
     input.disabled = Boolean(one.busy);
     go.disabled = Boolean(one.busy);
-    return [make('p', 'row-title', own ? 'Change this slide' : 'Change how it is drawn'), box,
+    const illustrate = own ? null : h.capsule('Illustrate this slide', 'quiet', () => {
+      const request = 'Draw one original illustration with editable native shapes to explain the main relationship. Use the approved brand colors. Keep the approved words, sources, speaker notes and other slides unchanged.';
+      if (!input.value.includes(request)) {
+        const next = [input.value.trim(),request].filter(Boolean).join('\n');
+        if (next.length > 4000) { h.refuse(id, 'Shorten your note to leave room for the illustration request.');return; }
+        input.value = next;
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+      input.focus();
+    }, 'desk-illustrate '+one.number);
+    if (illustrate) illustrate.disabled=Boolean(one.busy);
+    return [make('p', 'row-title', own ? 'Change this slide' : 'Change how it is drawn'),
+      ...(illustrate ? [illustrate, make('p','quiet','Adds an editable request. Redraw uses your slide assistant and native shapes. No separate image generation.')] : []),box,
       bar(go), one.price ? make('p', 'quiet', one.price) : null];
   }
 

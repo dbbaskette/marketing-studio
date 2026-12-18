@@ -23,6 +23,10 @@ Try a brief with a decision in it. *“Use this pilot report to make a ten-minut
 3. **Read the slide text.** A second pass checks the draft against your brief and sources. Review titles, points, order and notes. Make corrections or choose **Ask for changes**. **Approve text & design deck** starts design.
 4. **Inspect and deliver.** Review the drawn slides and speaker notes. The studio checks the design and makes a pass of fixes. When the result is ready, choose **Deliver** to create the Google Slides link or PowerPoint file. You can return to the desk for another revision.
 
+**Visual pacing** shows three local composition sketches at story review. Pick one to edit the corresponding section. During slide text review, **Sketch an illustration** creates a standalone SVG. Download it before switching slides. This sketch is separate from the branded deck.
+
+On a drawn content slide, **Illustrate this slide** prepares a request for editable shapes. Review the note and the section cost before choosing **Redraw slide**. The slide assistant handles the drawing. No separate image service is used.
+
 ## Choose how much an existing deck may change
 
 | Pick this option | When you want to… |
