@@ -351,6 +351,11 @@ class Engine:
         def layout(scene):
             page = deepcopy(scene)
             page['elements'] = [e for e in page['elements'] if e['kind'] != 'artwork']
+            # Composition places drawing marks behind the illustration and text
+            # in front. Normalize that stable partition on both sides, retaining
+            # every label, bound, reference and within-layer drawing order.
+            if page.get('visual_version'):
+                page['elements'].sort(key=lambda e: e['kind'] not in ('shape', 'connector'))
             for region in page['art_regions']:
                 region['asset_id'] = None
             return page

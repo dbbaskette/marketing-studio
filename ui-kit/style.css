@@ -5314,3 +5314,8 @@ body[data-product="Training Studio"] .training-intake .training-options > summar
   .lesson-table:not([open]) > .md-table { display:block; }
   .lesson-table::details-content { content-visibility:visible; }
 }
+
+/* Infographic Studio · text of the saved revision */
+.ig-reading h3 { font:700 1.6rem/1.18 Georgia,serif; }
+.ig-reading .ig-relation,.ig-reading h4 { color:var(--infographic); font-weight:650; border-inline-start:3px solid currentColor; padding-inline-start:.7rem; }
+.ig-reading summary { cursor:pointer; padding:.7rem 0; }

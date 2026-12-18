@@ -858,10 +858,13 @@ async function openProject(id) {
   }
   catch(failure) {error(failure.message);}
 }
-async function download(manifest,format,view=false) {
+async function deliveryBlob(manifest,format) {
   const route='/api/download?id='+encodeURIComponent(held.project.id)+'&export='+encodeURIComponent(manifest.id)+'&format='+format;
   const response=await fetch(route,{headers:{'X-Infographic-Studio-Token':token}});if(!response.ok)throw Error('This saved delivery could not be read.');
-  const blob=await response.blob(),url=URL.createObjectURL(blob);if(view) return url;
+  return response.blob();
+}
+async function download(manifest,format,view=false) {
+  const url=URL.createObjectURL(await deliveryBlob(manifest,format));if(view) return url;
   const link=make('a');link.href=url;link.download=(manifest.draft?'draft-':'')+'infographic.'+({text:'txt'}[format]||format);link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 // The desk follows the same saved request as the sheet. Only the status line and
@@ -963,7 +966,7 @@ function planRecovery(plan) {
 
 function renderProject() {
   const p=held.project, selected=p.stories.find(s=>s.id===p.selected_story);
-  const nativeReady=selected&&selected.blocks.every(b=>b.visual||b.kind==='numbers'||b.quantitative===true||(b.quantitative!==false&&b.fact_ids.every(id=>typeof p.facts.find(f=>f.id===id)?.value==='number'))||(b.fact_ids.length<=4&&b.fact_ids.every(id=>(p.facts.find(f=>f.id===id)?.statement||'').split(/\s+/).length<=8)));
+  const nativeReady=canSetType(selected,p);
   const currentDelivery=held.deliveries.find(d=>d.current), checked=held.review_checked&&p.checks.length&&p.checks.every(c=>c.status==='passed'), approved=p.approval&&checked, needsArtwork=p.scene?.art_regions?.length&&!p.scene.elements.some(e=>e.kind==='artwork');
   const savedPlan=held.planning_response?.available;
   const stage=held.roadmap?.stage, approvedFiles=held.deliveries.find(d=>d.approved_current);
@@ -1190,6 +1193,48 @@ function posterSheet(p){
       if(await rendererReady()&&here(p.id))await action('visual-layout',{poster:true},p.revision);
     },true),button('Cancel',closeSheet)));
 }
+// Read the same immutable file as Download text. An earlier preview can be on
+// screen during editing, so the current project is not a safe transcript.
+function readingView(delivery,scroll,fit,actual){
+  const paper=make('article','ig-reading');
+  paper.tabIndex=0;
+  paper.setAttribute('aria-label','Reading view, revision '+pageOf(delivery));
+  paper.hidden=true;
+  let state='idle';
+  const read=free(button('Reading view',async()=>{
+    scroll.hidden=true;paper.hidden=false;
+    for(const control of [fit,actual])control.setAttribute('aria-pressed','false');
+    read.setAttribute('aria-pressed','true');
+    if(state!=='idle')return;
+    state='loading';
+    paper.textContent='Opening saved text…';
+    try{
+      const content=await (await deliveryBlob(delivery,'text')).text();
+      const [title,status,...lines]=content.split(/\r?\n/);
+      paper.replaceChildren(make('span','folio-label',status),make('h3','',title));
+      const notes=detail('Source details');
+      let sources=false;
+      for(const line of lines){
+        if(!line.trim())continue;
+        if(line.startsWith('Source identities ('))sources=true;
+        const page=/^Page [0-9]+ of [0-9]+$/.test(line);
+        (sources?notes:paper).append(make(page?'h4':'p',line.includes(' → ')?'ig-relation':'',line));
+      }
+      if(sources)paper.append(notes);
+      state='ready';
+    }catch(f){state='idle';paper.textContent=f.message+' Select Reading view to retry.';}
+  }));
+  read.setAttribute('aria-pressed','false');
+  function close(){
+    paper.hidden=true;scroll.hidden=false;
+    read.setAttribute('aria-pressed','false');
+    const original=!!scroll.querySelector('.ig-preview-actual');
+    actual.setAttribute('aria-pressed',String(original));fit.setAttribute('aria-pressed',String(!original));
+  }
+  for(const control of [fit,actual])control.addEventListener('click',close);
+  return {read,paper,close};
+}
+
 function workbench(p,delivery){
   if(bench.project!==p.id){keepBench();bench={project:p.id,element:String(benchStore.elements[p.id]||''),drafts:{...(benchStore.drafts[p.id]||{})},saved:null,failed:'',unchanged:false,focus:false,scroll:null};}
   const names=held.elements||[],n=held.page_revision;
@@ -1209,12 +1254,15 @@ function workbench(p,delivery){
     const fit=free(button('Fit page',()=>zoom(false))),actual=free(button('Actual pixels',()=>zoom(true)));
     function zoom(original){img.classList.toggle('ig-preview-actual',original);figure.classList.toggle('ig-actual',original);fit.setAttribute('aria-pressed',String(!original));actual.setAttribute('aria-pressed',String(original));scroll.setAttribute('aria-label',original?'Page at actual pixels':'Page preview');}
     zoom(false);
-    const zooming=add(make('div','ig-page-tools ig-zoom'),fit,actual);
+    const reader=readingView(delivery,scroll,fit,actual);
+    const zooming=add(make('div','ig-page-tools ig-zoom'),fit,actual,reader.read);
+    view.closeReading=reader.close;
     if(delivery.current&&p.scene?.page_count){
       const count=p.scene.page_count;
       if(!Object.keys(p.stale||{}).length)zooming.append(button('Make a tall poster',()=>posterSheet(p)));
       view.append(make('p','quiet',count+' pages · PDF keeps page breaks. PNG and SVG scroll as one image.'));
       for(let i=0;i<count;i++)zooming.append(free(button('Page '+(i+1),()=>{
+        reader.close();
         const jump=()=>{scroll.scrollTop=img.clientHeight*i/count;};
         if(img.naturalHeight)jump();else img.addEventListener('load',jump,{once:true});
         scroll.focus({preventScroll:true});
@@ -1237,7 +1285,7 @@ function workbench(p,delivery){
       zooming.append(button('Revise poster',reviseArtSheet));
       view.append(detail('Original copy',make('p','ig-transcript',p.scene.transcript+'\n\n'+p.scene.source_line)));
     }
-    view.append(zooming,scroll);
+    view.append(zooming,scroll,reader.paper);
     if(!delivery.approved_current)view.append(detail('Download '+(delivery.draft?'draft':'earlier files'),tools));
     if(library)view.append(library);
     showPicture(delivery,img,p.id);
@@ -1253,6 +1301,7 @@ function workbench(p,delivery){
     toggle.dataset.key='ig-inspector-toggle';
     toggle.setAttribute('aria-controls',panel.id);
     function showInspector(open,focus=true){
+      if(open)view.closeReading?.();
       bench.inspect=open;
       panel.hidden=!open;mark.hidden=!open||!img;
       toggle.textContent=open?'Close editor':'Edit words';
@@ -1680,6 +1729,7 @@ function storyCopy(story){
       blocks:Object.fromEntries(blocks.map(b=>[b.id,{title:b.title.input.value.trim(),text:b.body.input.value.trim()}]))
     }},revision),true),button('Cancel',closeSheet)));
 }
+function canSetType(selected,p){return selected&&selected.blocks.every(b=>b.visual||b.kind==='numbers'||b.quantitative===true||(b.quantitative!==false&&b.fact_ids.every(id=>typeof p.facts.find(f=>f.id===id)?.value==='number'))||(b.fact_ids.length<=4&&b.fact_ids.every(id=>(p.facts.find(f=>f.id===id)?.statement||'').split(/\s+/).length<=8)));}
 async function compose(){
   try {
     const capability=await request('/api/computer');
@@ -1692,21 +1742,31 @@ async function compose(){
       const item=make('option','',label);item.value=value;format.input.append(item);
     };
     if(!p.scene){
-      if(held.editorial_available&&canDraw)option('editorial','Editorial poster');
+      if(canDraw&&canSetType(story,p)&&(planned||held.editorial_available))option('illustrated','Editable with illustration');
+      if(held.editorial_available&&canDraw)option('editorial','Editorial poster · single image');
       if(held.local_design==='data')option('data','Data graphic · exact values');
       else option('technical','Technical poster · editable');
-      if(canDraw&&(planned||held.editorial_available))option('illustrated','Editable with illustration');
       option('diagram','Editable graphics');
       if(story.blocks.length>1)option('multipage','Multiple pages · keep all text');
-      format.input.value=held.editorial_available&&canDraw?'editorial':held.local_design||'diagram';
+      format.input.value=held.editorial_available&&canDraw?(canSetType(story,p)?'illustrated':'editorial'):held.local_design||'diagram';
     }
     const note=make('p','quiet');note.setAttribute('aria-live','polite');
+    const proof=make('div','ig-design-proof');
     const explain=()=>{
-      const mode=p.scene?(p.scene.art_mode==='editorial'?'editorial':planned?'illustrated':'diagram'):format.input.value;
+      const mode=p.scene?(p.scene.art_mode==='story'?planned?'illustrated':'diagram':p.scene.art_mode||'diagram'):format.input.value;
+      const generated=mode==='illustrated'||mode==='editorial';
+      const access=capability.state==='unverified'?'Access unverified':capability.state==='unavailable'?'Unavailable':capability.state==='manual-review'?'Manual review required':'Access verified';
+      const status=generated?[capability.image_provider,capability.image_model,access].filter(Boolean).join(' · '):'Local layout · No image request';
+      const example=add(make('div','ig-proof-page'),make('strong','',story.headline),
+        make('span','',story.takeaway));
+      example.setAttribute('aria-hidden','true');
+      proof.dataset.design=mode;
+      proof.replaceChildren(example,add(make('div'),make('strong','',mode==='editorial'?'One image, including lettering':mode==='illustrated'?'Illustration + editable type':'Editable type and graphics'),make('p','quiet',status)));
+      if(!canDraw&&!generated)proof.lastElementChild.append(make('p','quiet','Image generation is unavailable.'));
       note.textContent=mode==='technical'?'Draw the story on this computer. You can edit the labels and keep each connection intact.':
         mode==='data'?'Chart marks use the saved values and units. No image request.':mode==='multipage'?'Split at section boundaries. Download a multipage PDF or a continuous PNG or SVG. No image request.':mode==='editorial'?
-        'Your image provider receives the page copy and source names. Check the printed words before approval. '+capability.disclosure:
-        mode==='illustrated'?'Edit the words separately from the illustration. '+capability.disclosure:
+        'Your image provider receives the page copy and source names. Changing printed words requires a new image. '+capability.disclosure:
+        mode==='illustrated'?'The provider receives an art brief and any reference images. Correct labels locally without redrawing. '+capability.disclosure:
         (canDraw?'':'Image generation is unavailable. ')+'Build with editable text and graphics on this computer. No image request.';
     };
     format.input.addEventListener('change',explain);
@@ -1716,7 +1776,7 @@ async function compose(){
         make('strong','',block.title),make('p','',block.text),
         ...(block.visual?.nodes||[]).map(node=>make('p','quiet',[node.label,node.caption].filter(Boolean).join(' — '))))),
         story.qualifications.length?list(story.qualifications):null,button('Edit story copy',()=>storyCopy(story))),
-      p.scene?null:format.wrap,
+      p.scene?null:format.wrap,proof,
       note,add(make('div','bar'),button('Create draft',async()=>{
       if(held.project.id!==p.id||held.project.revision!==p.revision){error('The page changed. Open Build page again to review the current copy.');return;}
       const art_mode=p.scene?'story':format.input.value;

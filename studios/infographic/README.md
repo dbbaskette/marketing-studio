@@ -36,11 +36,11 @@ For a Training Studio job aid, choose **Import selected studio material**, selec
 
 ## Choose what the image explains
 
-Open **Build page**. Eligible explainers start with **Editorial poster** when image generation is available. The image provider receives the copy and source names and draws the entire page. Review the account disclosure before choosing **Create draft**. Compare the printed words with **Original copy**, including any numbers or labels inside illustrations. Confirm the wording, sources and readability in **Review page** before approving. Assistant inspection can flag issues but cannot confirm the copy for you.
+Open **Build page**. Eligible explainers with short labels start with **Editable with illustration** when image generation is available. Check the provider and access status before creating a draft. To put the lettering inside the picture, choose **Editorial poster**. Long copy without a diagram can require this option. The image provider receives the copy and source names and draws the entire page. Review the account disclosure before choosing **Create draft**. Compare the printed words with **Original copy**, including any numbers or labels inside illustrations. Confirm the wording, sources and readability in **Review page** before approving. Assistant inspection can flag issues but cannot confirm the copy for you.
 
 **Technical poster** draws editable illustrations and puts verbs beside the arrows they describe. Branching diagrams keep their full graph. **Data graphic** draws charts from your saved values. Both run on this computer without an image request.
 
-Choose **Editable with illustration** to keep labels separate from the artwork, or **Editable graphics** to build locally without image generation. Timelines, linked diagrams, measured charts and locked wording stay editable. Existing pages keep their saved layout.
+Choose **Reading view** to read the saved export at normal text size. **Fit page** and **Actual pixels** bring the artwork back. Use **Edit words** to change a label and update the preview locally. Choose **Editable graphics** to build locally without image generation. Timelines, linked diagrams, measured charts and locked wording stay editable. Existing pages keep their saved layout.
 
 For a saved multipage draft, choose **Make a tall poster** beside the page numbers. For other sizes, look under **Layout alternatives**. The new draft uses your saved story and needs fresh approval. Page-only edits and the previous artwork stay in History. If the full story cannot fit, the existing layout stays in place.
 
