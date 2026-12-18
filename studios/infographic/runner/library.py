@@ -6,7 +6,7 @@ What a caller needs to know
     library.update(store, ident, document, revision, expected_revision=n)  # exactly revision N
     library.marked(store, project)    # {source id: {'id', 'revision', 'head', 'update', 'state'}}
     library.idle(store, project, research=None, activity=None)   # refuses while work runs
-    library.keep(store, ident, export_id)    # an approved export's text and PDF; never raises
+    library.keep(store, ident, export_id)    # an approved export's text, PNG and PDF; never raises
     library.status(store, ident)             # what was kept last, or None
     library.own(store, ident)                # the library document holding its export, or None
 
@@ -30,7 +30,7 @@ Context
   request pending or uncertain, or research running.
 
 Approved exports
-- After the approved files are prepared, the export's accessible text (`page.txt`) and its
+- After the approved files are prepared, the export's accessible text (`page.txt`), PNG and
   PDF (`page.pdf`) are kept in the library as an Infographic, found again by this
   workspace's infographic key: preparing the same files again reuses the document and adds
   a revision only when they changed. Only an export that is the approved, visually checked
@@ -283,7 +283,7 @@ def _approved(store, ident, export_id):
 
 
 def keep(store, ident, export_id=None) -> dict:
-    """Keep an approved export's text and PDF in the library, and record how that went.
+    """Keep an approved export's text, PNG and PDF in the library, and record how that went.
     Never raises for the library: the approval and the files stand either way."""
     require(export_id is None or identifier(export_id), 'Choose a saved approved export.')
     done = {'schema': 1, 'at': _now(), 'key': key(store, ident), 'export': export_id}
@@ -295,12 +295,13 @@ def keep(store, ident, export_id=None) -> dict:
         done.update(export=delivery['id'], revision=delivery['revision'],
                     page_revision=Pages(store, ident).of(delivery['revision']))
         text = exports.read(store, ident, delivery['id'], 'text')[1].decode('utf-8')
+        png = exports.read(store, ident, delivery['id'], 'png')[1]
         pdf = exports.read(store, ident, delivery['id'], 'pdf')[1]
         title = project['brief']['title']
         kept = document_library.opened(create=True).retain(
             key=done['key'], studio='infographic', kind='infographic', title=title, text=text,
             project={'id': ident, 'title': title, 'revision': done['revision']},
-            pdf={'state': 'saved', 'data': pdf})
+            pdf={'state': 'saved', 'data': pdf}, png=png)
         done.update(state='kept', document=kept['document'], library_revision=kept['revision'],
                     pdf='saved')
     except Exception as failure:     # the approved files stand whatever the library does

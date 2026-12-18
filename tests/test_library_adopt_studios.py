@@ -204,7 +204,8 @@ if not marker.exists():
     (root / 'projects').mkdir()
 store = Store(root, owner)
 raw = b'Synthetic counts: baseline 12; comparison 24.'
-files = {'png': ('page.png', b'\x89PNG\r\n\x1a\n synthetic'), 'pdf': ('page.pdf', b'%PDF-1.4\n% synthetic page\n%%EOF\n'),
+from graphics_fixtures import png
+files = {'png': ('page.png', png()), 'pdf': ('page.pdf', b'%PDF-1.4\n% synthetic page\n%%EOF\n'),
          'svg': ('page.svg', b'<svg xmlns="http://www.w3.org/2000/svg"/>'),
          'text': ('page.txt', (title + '\nBaseline 12, comparison 24.\n').encode())}
 mimes = {'png': 'image/png', 'pdf': 'application/pdf', 'svg': 'image/svg+xml', 'text': 'text/plain; charset=utf-8'}
@@ -554,7 +555,7 @@ class InfographicTests(StudiosCase):
         self.assertIn('1 infographic is not approved', ' '.join(place['gaps']))
         row = self.items(found)['Restart one instance']
         self.assertEqual((row['kind_label'], row['note'], row['formats']),
-                         ('Infographic', 'Approved infographic', ['markdown', 'pdf']))
+                         ('Infographic', 'Approved infographic', ['markdown', 'pdf', 'png']))
         done = adopt.confirm(self.known, found['signature'])
         self.assertEqual(done['added'], 1)
         self.assertEqual(tree(self.pictures), before, 'Adding writes nothing in the workspace.')
@@ -562,6 +563,8 @@ class InfographicTests(StudiosCase):
         record = self.revision(kept)
         self.assertEqual(record['key'], f'infographic:{self.owner[:12]}-restart1')
         self.assertEqual((record['native']['export'], kept['pdf']), (made['export'], 'saved'))
+        self.assertEqual(library.opened().download(kept['id'], 1, 'png')[2],
+                         self.export('restart1', made, 'page.png').read_bytes())
         self.assertEqual(library.opened().download(kept['id'], 1, 'pdf')[2],
                          self.export('restart1', made, 'page.pdf').read_bytes())
         self.assertEqual(library.opened().download(kept['id'], 1, 'markdown')[2],
@@ -586,14 +589,24 @@ class InfographicTests(StudiosCase):
         self.export('words1', texts, 'page.txt').write_text('Not what was approved.\n')
         found = adopt.preview(self.known)
         row = self.items(found)['Restart one instance']
-        self.assertEqual(row['formats'], ['markdown'])
+        self.assertEqual(row['formats'], ['markdown', 'png'])
         self.assertIn('Its PDF does not match the approved export', ' '.join(row['gaps']))
         self.assertNotIn('Changed words', self.items(found))
         self.assertIn('“Changed words” was left out: its approved files no longer match',
                       ' '.join(self.places(found)['infographic']['gaps']))
         adopt.confirm(self.known, found['signature'])
         [kept] = self.catalog()
-        self.assertEqual((kept['formats'], kept['pdf']), (['markdown'], 'needs-export'))
+        self.assertEqual((kept['formats'], kept['pdf']), (['markdown', 'png'], 'needs-export'))
+
+    def test_changed_picture_refuses_old_confirmation_and_leaves_text_and_pdf_available(self):
+        made = self.infographic('restart1', 'Restart one instance')
+        before = adopt.preview(self.known)
+        self.export('restart1', made, 'page.png').write_bytes(b'changed')
+        with self.assertRaises(library.LibraryError):
+            adopt.confirm(self.known, before['signature'])
+        after = adopt.preview(self.known)
+        self.assertEqual(self.items(after)['Restart one instance']['formats'], ['markdown', 'pdf'])
+        self.assertEqual(adopt.confirm(self.known, after['signature'])['added'], 1)
 
     def test_a_source_changed_since_approval_is_not_approved(self):
         self.infographic('restart1', 'Restart one instance')

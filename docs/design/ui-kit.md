@@ -260,6 +260,10 @@ keep the active editor, selection and scroll position. A dialog owns focus until
   saved work. Filter before limiting the rows shown for each state.
 - Library pages contain up to ten results. Arrow keys move between preview buttons,
   Home and End move to the first and last, and changing pages focuses the result count.
+  In Marketing Studio, **Infographics** filters the list. Load artwork only on Preview.
+  Put the selected revision first, with a text label and its download. Show the second
+  image only on request, alongside it when each has 20rem of space and below it otherwise.
+  Comparing leaves the selection alone until the reader chooses **Use revision**.
 
 Use the theme's tested button colors in both appearances, with system overrides in
 forced colors mode. See [browser checks](../testing.md#looking-at-a-screen-in-a-browser).

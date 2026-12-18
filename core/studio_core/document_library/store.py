@@ -20,6 +20,7 @@ Layout
         original<ending>                        # an upload's bytes, as they were sent
                                                 # (`original` alone for an ending that is not
                                                 # plain letters and digits, or none)
+        content.png                             # approved Infographic Studio picture, if kept
         content.pdf                             # finished work's PDF, once it is saved
                                                 # (research: content.md is its report and
                                                 # original.zip its whole bundle; research.py)

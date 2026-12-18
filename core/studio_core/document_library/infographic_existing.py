@@ -14,9 +14,8 @@ infographic is `projects/<id>/`, its current revision named by `current.json`.
 - It is added as an Infographic, Created here, under Infographic Studio's own key,
   `infographic:<owner[:12]>-<id>`, so an infographic already kept is that same library
   document. Its text is the export's accessible text (`page.txt`).
-- Its PDF (`page.pdf`) comes along only when it matches the hash the export's manifest
-  recorded, the manifest that binds it to that revision and approval; otherwise only the
-  text is added, with why. Nothing is rendered or exported again.
+- The PDF and PNG each travel with it only when they match their recorded hashes in
+  the approved manifest. Nothing is rendered or exported again.
 - What Infographic Studio calls it travels with it, as `native`: the infographic's ID, its
   revision and the export's ID.
 
@@ -33,6 +32,7 @@ import re
 from pathlib import Path
 
 from . import reading
+from .converting import _picture
 from .store import LIMITS, TITLE, _plain
 
 PRODUCT = 'Infographic Studio'
@@ -224,12 +224,19 @@ def _candidate(root: Path, held_by: str, ident: str, content: bool
             data, sha = None, reading.digest(path, LIMITS['pdf'])
         if sha == items['pdf']['sha256']:
             pdf, pdf_sha, why = data, sha, None
+    png, png_sha = None, None
+    image = items.get('png')
+    if image and image['bytes'] <= LIMITS['png'] and reading.unlinked(root, folder + image['file']):
+        data = reading.bounded(root / (folder + image['file']), LIMITS['png'])
+        if _picture(data) and reading.sha(data) == image['sha256']:
+            png, png_sha = (data if content else None), image['sha256']
     native = {'studio': 'infographic', 'record': 'approved-export', 'infographic': ident,
               'revision': export['revision'], 'export': export['id']}
     return {'key': f'infographic:{held_by[:12]}-{ident}', 'studio': 'infographic',
             'kind': 'infographic', 'origin': 'created', 'title': title, 'author': None,
             'text': text if content else None, 'original': None,
             'markdown_sha': reading.sha(text.encode('utf-8')), 'original_sha': None,
+            'png': png, 'png_sha': png_sha,
             'pdf': pdf, 'pdf_sha': pdf_sha, 'pdf_note': why, 'filename': None,
             'project': {'id': ident, 'title': project['brief'].get('title'),
                         'revision': export['revision']},
@@ -246,13 +253,13 @@ def _checked(root: Path, held_by: str, ident: str, content: bool):
 
 
 def load(root, candidate: dict) -> dict:
-    """The candidate read again with its text and PDF, refused when either is no longer
+    """The candidate read again with its text, PNG and PDF, refused when any file differs from
     what the preview read."""
     root = Path(root)
     held_by = owner(root)
     found = _checked(root, held_by, candidate['ident'], True)[0] if held_by else None
     if not found or any(found[name] != candidate[name] for name in
-                        ('key', 'title', 'markdown_sha', 'original_sha', 'pdf_sha')):
+                        ('key', 'title', 'markdown_sha', 'original_sha', 'pdf_sha', 'png_sha')):
         raise ValueError(f'“{candidate["title"][:120]}” changed in Infographic Studio after '
                          'the preview.')
     return found
@@ -260,7 +267,7 @@ def load(root, candidate: dict) -> dict:
 
 def scan(root, content: bool = False) -> dict:
     """{'candidates', 'gaps', 'more', 'readable'}: the workspace's approved infographics,
-    with the hashes of their text and PDF as read now, and what was left out and why."""
+    with the hashes of their text, PNG and PDF as read now, and what was left out and why."""
     root = Path(root)
     held_by = owner(root)
     if held_by is None:

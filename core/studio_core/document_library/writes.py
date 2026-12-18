@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from . import disk
-from .converting import _markdown, _pdf_part, _read
+from .converting import _markdown, _pdf_part, _png_part, _read
 from .disk import _ending, _kept_name, _now, _plain, _sha, _slug
 from .index import _REMEMBERING, _TIDIED, _forget
 from .terms import (BUNDLE_FILE, KEY, KINDS, LIMITS, MEDIA, NAME, NO_TEXT, OPERATION, ORIGINS,
@@ -175,9 +175,9 @@ class Writing:
                 'repaired': repair is not None}
 
     def retain(self, key, studio, kind, title, text, project=None, author=None, pdf=None,
-               origin='created') -> dict:
+               origin='created', png=None) -> dict:
         """Keep finished work as readable Markdown, found again by its key: the same key
-        reuses the document, and a revision is added only when the text, the title or the
+        reuses the document, and a revision is added only when the text, the title, the PNG or the
         PDF changed, or when the head's kept PDF went missing or changed (it is kept again).
 
         `pdf` is None, {'state': 'needs-export', 'reason': str} while no PDF exists, or
@@ -198,6 +198,7 @@ class Writing:
             raise LibraryError(f'"{shown}" is longer than the library keeps for one document.')
         files = {'content.md': encoded}
         kept_pdf = _pdf_part(pdf, shown, files)
+        kept_png = _png_part(png, studio, kind, files)
         held = None
         if isinstance(project, dict):
             held = {'studio': studio, 'id': _plain(project.get('id'), 160),
@@ -211,6 +212,8 @@ class Writing:
                   'pdf': kept_pdf,
                   'conversion': {'method': f'{studio}-markdown-v1', 'state': 'readable',
                                  'gaps': [], 'problem': None}}
+        if kept_png:
+            record['png'] = kept_png
         with self.lock:
             existing = next((row['id'] for row in self._index() if row.get('key') == key), None)
             if existing:
@@ -222,6 +225,8 @@ class Writing:
                         and held_pdf.get('sha256') == wanted.get('sha256'))
                 # a kept PDF that went missing or changed is kept again
                 whole = wanted.get('state') != 'saved' or self._pdf_whole(place, held_pdf)
+                if same and kept_png:
+                    same = self._same_png(place, head, kept_png)
                 if same and whole and self._state_of(place, head)[0] == 'readable':
                     return {'document': existing, 'revision': head['revision'], 'changed': False}
             self._tidy()

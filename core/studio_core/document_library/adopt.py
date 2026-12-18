@@ -124,10 +124,13 @@ def _states(candidates) -> None:
         elif found['whole'] and found['title'] == one['title'] \
                 and found['markdown'] == one['markdown_sha'] \
                 and found['original'] == one['original_sha'] \
+                and one.get('png_sha') in (None, found.get('png')) \
                 and one['pdf_sha'] in (None, found.get('pdf')):
             # No checked PDF here now (a deck's preview cleared away since, say) never takes
             # away the PDF the library already keeps of the same text: it is the same work.
             one['state'] = 'kept'
+            if found.get('png'):
+                one['held_png'] = True
             if one['pdf_sha'] is None and found.get('pdf'):
                 one['held_pdf'] = True
                 one['notes'] = [note for note in one['notes'] if note != one['pdf_note']]
@@ -143,13 +146,14 @@ def _states(candidates) -> None:
 
 def _signature(candidates) -> str:
     wanted = sorted([one['key'], one['title'], one['markdown_sha'], one['original_sha'],
-                     one['pdf_sha']] for one in candidates if one['state'] != 'kept')
+                     one['pdf_sha'], one.get('png_sha')] for one in candidates if one['state'] != 'kept')
     return hashlib.sha256(json.dumps(wanted).encode()).hexdigest()
 
 
 def _shown(one) -> dict:
     formats = (['markdown'] if one['markdown_sha'] else []) \
         + (['pdf'] if one['pdf_sha'] or one.get('held_pdf') else []) \
+        + (['png'] if one.get('png_sha') or one.get('held_png') else []) \
         + (['original'] if one['original_sha'] else [])
     found = one.get('document')
     return {'title': one['title'], 'studio_label': STUDIOS[one['studio']],
@@ -205,7 +209,7 @@ def confirm(workspaces, signature) -> dict:
                                      found['title'], text=found['text'], original=found['original'],
                                      filename=found['filename'], project=found['project'],
                                      author=found['author'], native=found['native'],
-                                     gaps=found['gaps'], pdf=pdf)
+                                     gaps=found['gaps'], pdf=pdf, png=found.get('png'))
             except (LibraryError, ValueError, OSError) as failure:
                 done['failed'].append({'title': one['title'],
                                        'problem': str(failure)[:300] or 'It could not be added.'})

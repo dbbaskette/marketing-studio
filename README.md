@@ -19,6 +19,10 @@ Suppose your team just changed how it handles support incidents. Put the new pol
 
 Each project gets a copy of the [library revision you picked](docs/shared-setup.md#the-document-library). A later policy update won’t silently change a lesson you already approved.
 
+Need the same illustration in a deck? In **Document Library → Infographics → Preview**,
+compare approved versions side by side and download the PNG you want. Continuing in
+another studio carries over the selected version’s text as source material.
+
 ## Get started
 
 Have **Git** and a signed-in **Codex** or **Claude Code** assistant available. Choose the full suite or a single studio on the [downloads page](https://github.com/dbbaskette/marketing-studio/releases). Check the version on the download. For the latest changes on `main`, use the source instructions below.

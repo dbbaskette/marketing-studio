@@ -1722,6 +1722,35 @@ function libraryIntake(answer) {
   $('#library-existing-hint').hidden = imported;
   if (answer.location) $('#library-where').textContent = `Kept in ${answer.location} on this computer.`;
 }
+// Keep only the two most recent approved exports in this tab. A download still
+// verifies the file afresh. Neither catalog searches nor row rendering fetch art.
+const visualCache = new Map();
+async function previewArtwork(row, image) {
+  const key = row.id + '/' + row.revision;
+  let pending = visualCache.get(key);
+  visualCache.delete(key);
+  if (!pending) {
+    pending = api('library-download', {id: row.id, revision: row.revision, format: 'png'}).then(found => {
+      if (found.media !== 'image/png') throw new Error('Missing PNG');
+      return new Blob([Uint8Array.from(atob(found.content), c => c.charCodeAt(0))], {type: 'image/png'});
+    });
+  }
+  visualCache.set(key, pending);
+  if (visualCache.size > 2) visualCache.delete(visualCache.keys().next().value);
+  try {
+    const blob = await pending;
+    if (!image.isConnected) return;
+    const url = URL.createObjectURL(blob);
+    const release = () => URL.revokeObjectURL(url);
+    image.addEventListener('load', release, {once: true});
+    image.addEventListener('error', release, {once: true});
+    image.src = url;
+  } catch (error) {
+    if (visualCache.get(key) === pending) visualCache.delete(key);
+    throw error;
+  }
+}
+
 async function openLibrary() {
   if (standalone) return;
   try {
@@ -1732,12 +1761,13 @@ async function openLibrary() {
         manage: true,      // Remove from library, Show hidden and Restore
         said: message => inform(message),
         post: (route, body) => api(route, body),
+        visual: previewArtwork,
         download: async (row, format) => {
           try {
             const found = await api('library-download', {id: row.id, revision: row.revision, format});
             const bytes = Uint8Array.from(atob(found.content), c => c.charCodeAt(0));
             const link = document.createElement('a');
-            // Always saved as a file, under its name: the page never opens or shows a kept file.
+            // Download the original bytes even if the preview is cached.
             link.href = URL.createObjectURL(new Blob([bytes], {type: found.media}));
             link.download = found.name; document.body.append(link); link.click(); link.remove();
             setTimeout(() => URL.revokeObjectURL(link.href), 1000);
