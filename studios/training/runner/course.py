@@ -76,6 +76,10 @@ def instructions(record):
         guidance += (' Aim for 2–4 short lessons. One outcome and one focused source question per lesson '
                      'unless the creator requires more. Each lesson should be teachable from '
                      + ('one primary source.' if depth == 'essential' else 'one or two sources.'))
+    guidance += (' When a change of state teaches the lesson, show it in the worked example '
+                 'as a Markdown table with headers Item | Before | After and 1–6 plain-text rows '
+                 'of short labels (80 characters per cell at most). Give the cause in the prose. '
+                 'Only use supported changes or clearly labeled simulations. Skip it otherwise.')
     return guidance
 
 

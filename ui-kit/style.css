@@ -5288,3 +5288,29 @@ body[data-product="Training Studio"] .training-intake .training-options > summar
   .field-start.studio-start > svg { grid-area:1/1; justify-self:end; width:26%; max-width:8rem; }
   .field-start.studio-start > .card-title { grid-area:1/1; max-width:72%; }
 }
+
+/* Training Studio · the editable Markdown table remains the printable source. */
+.lesson-change { margin:1rem 0; padding:1.1rem; border-radius:18px; background:var(--paper); border:1px solid var(--hair); }
+.lesson-change figcaption { font:700 1.45rem/1.2 Georgia,serif; margin-bottom:.9rem; }
+.lesson-transition { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); gap:.35rem .65rem; align-items:center; overflow-wrap:anywhere; }
+.lesson-transition + .lesson-transition { margin-top:.8rem; }
+.lesson-subject { grid-column:1/-1; font-size:1rem; }
+.lesson-state { display:grid; gap:.2rem; align-content:center; min-height:5rem; padding:.65rem .9rem; border-radius:1.3rem .4rem; align-self:stretch; background:var(--training-wash); }
+.lesson-state:last-child { background:var(--infographic-wash); border-radius:.4rem 1.3rem; }
+.lesson-state span { color:var(--training); font-weight:650; font-size:.9rem; }
+.lesson-state:last-child span,.lesson-arrow { color:var(--infographic); }
+.lesson-arrow { font-size:1.7rem; }
+.lesson-change .bar { margin-block:.8rem .3rem; }
+.lesson-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(10rem,100%),1fr)); gap:.6rem; margin:.75rem 0; }
+.lesson-builder summary,.lesson-table summary { padding-block:.7rem; font-weight:600; color:var(--training); cursor:pointer; }
+@media (max-width:37.5rem) {
+  .course-example:has(.lesson-change),.lesson-change { padding:.7rem; }
+  .lesson-transition { column-gap:.35rem; }
+  .lesson-state { padding:.65rem; }
+  .lesson-change .button { flex:auto; }
+}
+@media print {
+  .lesson-change > :not(.lesson-table),.lesson-table summary { display:none; }
+  .lesson-table:not([open]) > .md-table { display:block; }
+  .lesson-table::details-content { content-visibility:visible; }
+}

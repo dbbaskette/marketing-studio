@@ -71,7 +71,10 @@ class OutlineIntegrationTests(StudioCase):
             value = {key:value[key] for key in ('schema','sources','facts')};value['gaps']=[]
             if 'lesson_plan' in payload:
                 value['lesson'] = dict(explanation='More than one instance keeps capacity.',
-                    example='Two instances serve. One stops. One remains.', exercise='Stop one of three. How many remain?',
+                    example=('Two instances serve. One stops.\n\n'
+                             '| Item | Before | After |\n| --- | --- | --- |\n'
+                             '| Serving instances | Two | One |'),
+                    exercise='Stop one of three. How many remain?',
                     answer='Two remain because only one stopped.')
         elif 'section' in payload or 'completed_sections' in payload:
             from synthesis_fixture import section_value
@@ -150,7 +153,9 @@ class OutlineIntegrationTests(StudioCase):
         self.assertTrue(all(t['task']['source_suggestions'] for t in self.tasks))
         cards = drafts.view(self.engine, root)['cards']
         self.assertEqual(len(cards), 1)
-        self.assertIn('Two instances serve', next(root.rglob('document.md')).read_text())
+        guide = next(root.rglob('document.md')).read_text()
+        self.assertIn('Two instances serve', guide)
+        self.assertIn('| Serving instances | Two | One |', guide)
 
     def test_retry_after_a_lost_lesson_keeps_the_other_two(self):
         from unittest.mock import patch

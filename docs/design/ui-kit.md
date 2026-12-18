@@ -349,3 +349,5 @@ opens the row and focuses the field that needs attention. Keep the outline decis
 directly after the numbered lessons, ahead of the optional research notes.
 
 For new Training Studio guides, show the lesson map beside the reader at desktop widths and a lesson picker on smaller screens. Show the current task, number of drafts and stop action above the live lesson. Keep detailed activity and sources in disclosures. Preserve the selected lesson when the guide arrives. The lesson title uses the editorial serif, with the existing training color for examples. See `tests/training_course_browser.cjs`.
+
+Training Studio can present a three-column Markdown table with Before and After as its last two headers as a prediction exercise. Show one to six plain-text rows, keep the complete source table available, and leave complex cells alone. Reveal and reset are local to the reader. The SVG download shows both states. Verify all three reader widths with `tests/training_course_browser.cjs`.

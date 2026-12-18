@@ -526,7 +526,9 @@ def educator(work, step, outline):
     guidance = TEACHING
     if work.name == 'document':
         guidance += (' Where a relationship is clearer visually, use a short Markdown comparison '
-                     'table or a numbered sequence under a "How it works" subheading. Use a '
+                     'table or a numbered sequence under a "How it works" subheading. For a change '
+                     'of state use a Markdown table with Item | Before | After headers and 1–6 rows '
+                     'of short plain labels with evidence in adjacent prose. Use a '
                      '"Worked example" subheading for a modeled decision. Use one numbered '
                      'question list under "Check your understanding" and a matching numbered '
                      'list under "Answer key", with reasoning in the same order. Keep these '

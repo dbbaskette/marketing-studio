@@ -34,6 +34,8 @@ Check the outline against the goal. Does it teach the engineer how to decide, or
 
 For Essential and Standard, each lesson appears with a worked example and a practice question. Choose **Edit lesson** while other lessons are being written. The independent reviewer checks the original text. Review your edits in the finished guide. Deep keeps separate research and writing stages. Expand **Lesson sources** to inspect the supporting material. If the independent check flags a passage, decide whether to include it, add a warning or exclude it. Save your choices, then continue.
 
+For a change of state, use **Edit lesson → Add a before-and-after diagram** in the worked example. Enter the subject and both states, insert it and save. The guide editor also offers this local action. Edit the resulting table to correct labels or add up to six rows. Keep the Before and After headings. **Reveal outcome** shows the result, **Try again** hides it and **Download diagram** saves both states as SVG. The Markdown guide keeps the table. No drawing service is needed.
+
 ### 3. Test the guide as a learner
 
 Use the **Lesson map** on a large screen or the section picker on a phone. Try the new ticket in **Learner view** before revealing its answer. Return to the same section to make corrections.
