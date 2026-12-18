@@ -52,7 +52,7 @@ class ApprovedExportTests(LibraryCase):
                          ('kept', done['export']['id'], done['revision'], 'saved'))
         row = self.library().describe(kept['document'])
         self.assertEqual((row['kind'], row['studio'], row['formats'], row['readable']),
-                         ('infographic', 'infographic', ['markdown', 'pdf'], True))
+                         ('infographic', 'infographic', ['markdown', 'pdf', 'png'], True))
         self.assertEqual(row['project'], {'studio': 'infographic', 'title': 'Restart one instance',
                                           'revision': done['revision']})
         # The Document Library contract keeps the saved revision; the page revision the
@@ -64,6 +64,8 @@ class ApprovedExportTests(LibraryCase):
         pdf = exports.read(self.store, self.ident, done['export']['id'], 'pdf')[1]
         self.assertEqual(self.library().download(kept['document'], 1, 'markdown')[2], text)
         self.assertEqual(self.library().download(kept['document'], 1, 'pdf')[2], pdf)
+        self.assertEqual(self.library().download(kept['document'], 1, 'png')[2],
+                         exports.read(self.store, self.ident, done['export']['id'], 'png')[1])
         self.assertEqual(self.engine.inspect(self.ident)['library']['kept']['document'], kept['document'])
 
     def test_preparing_or_keeping_again_reuses_the_document_and_never_renders(self):

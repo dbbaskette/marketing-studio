@@ -359,6 +359,40 @@ async function interact(p, studio) {
       await p.locator('[role=dialog]:visible, dialog[open]').first().waitFor();
       await p.keyboard.press('Escape');
       await p.locator('#library-add-open:focus').waitFor();
+      const pictures = [];
+      p.on('request', request => {
+        if (request.url().endsWith('/library-download')) pictures.push(request.postDataJSON().revision);
+      });
+      await p.locator('[data-key=library-art-filter]').click();
+      await p.getByText('1 document', {exact: true}).waitFor();
+      assert.deepEqual(pictures, []);
+      await items.first().click();
+      const view = p.locator('.library-visual');
+      const compare = view.getByRole('combobox');
+      await compare.selectOption('1');
+      await view.locator('img').nth(1).waitFor();
+      await view.locator('img').evaluateAll(images => Promise.all(images.map(img => img.decode())));
+      assert.deepEqual(pictures, [2, 1]);
+      const panes = view.locator('figure');
+      for (const width of [390, 1440]) {
+        await p.setViewportSize({width, height: 850});
+        const [a, b] = await Promise.all([panes.first().boundingBox(), panes.last().boundingBox()]);
+        assert(width === 390 ? b.y >= a.y + a.height : b.x >= a.x + a.width);
+        assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        if (process.env.ART_SHOTS) await view.screenshot({path: process.env.ART_SHOTS + '/marketing' + width + '.png'});
+      }
+      await click('Use revision 1');
+      await p.getByText('Synthetic landscape 1', {exact: true}).waitFor();
+      assert.equal(await compare.inputValue(), '2');
+      const download = p.waitForEvent('download');
+      await click('Download PNG');
+      assert.match((await download).suggestedFilename(), /-r1\.png$/);
+      assert.deepEqual(pictures, [2, 1, 1]);
+      await click('Use revision 2');
+      await p.getByText('Synthetic landscape 2', {exact: true}).waitFor();
+      await compare.selectOption('');
+      assert.equal(await panes.count(), 1);
+      assert.deepEqual(pictures, [2, 1, 1]);
       break;
     }
     case 'info':
@@ -670,7 +704,7 @@ async function checkLauncher(p) {
         await checkLayout(p, studio);
         await interact(p, studio);
       }).catch((error) => {
-        console.error(studio, error.message);
+        console.error(studio, error.stack);
         failed.push(studio);
       });
     assert.deepEqual(failed, []);

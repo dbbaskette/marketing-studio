@@ -8,6 +8,7 @@ import copy
 import json
 
 from . import disk
+from .converting import _picture
 from .disk import _ending, _original_limit, _slug
 from .terms import (FORMATS, HIDDEN, KINDS, LIMITS, MEDIA, ORIGINS, SCHEMA, STATES, STUDIOS,
                     UNKNOWN_MEDIA, LibraryError)
@@ -130,6 +131,13 @@ class Browsing:
             # Only a type the library reads goes out under its own media type; whatever
             # else a record says, any other file is a plain download.
             media = part.get('media') if part.get('media') in MEDIA.values() else UNKNOWN_MEDIA
+        elif which == 'png' and record.get('kind') == record.get('studio') == 'infographic':
+            if type(revision) is not int or revision < 1:
+                raise LibraryError('Choose a saved revision for this image.')
+            data = self._checked(place, record.get('png'), LIMITS['png'])
+            if not _picture(data):
+                raise LibraryError('This revision has no usable PNG.')
+            name, media = f'{stem}-r{revision}.png', 'image/png'
         elif which == 'pdf':
             part = record.get('pdf') or {}
             data = self._checked(place, part, LIMITS['pdf']) if part.get('state') == 'saved' else None

@@ -42,6 +42,25 @@ def _markdown(found: dict, kind: str) -> str:
     return '\n\n'.join(parts).strip() + '\n'
 
 
+def _picture(data: bytes | None) -> bool:
+    """Limit the browser image surface even for exports from an existing workspace."""
+    if not isinstance(data, bytes) or not 57 <= len(data) <= LIMITS['png']:
+        return False
+    if not data.startswith(b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR') or not data.endswith(b'IEND\xaeB\x60\x82'):
+        return False
+    width, height = int.from_bytes(data[16:20], 'big'), int.from_bytes(data[20:24], 'big')
+    return 0 < width <= 16384 and 0 < height <= 65536 and width * height <= 64_000_000
+
+
+def _png_part(png, studio, kind, files):
+    if png is None:
+        return None
+    if studio != 'infographic' or kind != 'infographic' or not _picture(png):
+        raise LibraryError('Choose an approved Infographic Studio PNG.')
+    files['content.png'] = png
+    return {'file': 'content.png', 'media': 'image/png', 'bytes': len(png), 'sha256': _sha(png)}
+
+
 def _pdf_part(pdf, shown: str, files: dict) -> dict | None:
     """The record of finished work's PDF as `retain` and `adopt` take it, its bytes added to
     `files` as `content.pdf` when it is saved. `pdf` is None, {'state': 'needs-export',

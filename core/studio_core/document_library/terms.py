@@ -24,7 +24,7 @@ ORIGINS = {'upload': 'Upload', 'created': 'Created here', 'link': 'Link',
 STUDIOS = {'marketing': 'Marketing Studio', 'blog': 'Blog Studio',
            'presentation': 'Presentation Studio', 'training': 'Training Studio',
            'infographic': 'Infographic Studio'}
-FORMATS = {'markdown': 'Markdown', 'original': 'Original', 'pdf': 'PDF'}
+FORMATS = {'markdown': 'Markdown', 'original': 'Original', 'pdf': 'PDF', 'png': 'PNG'}
 STATES = {'readable': 'Readable', 'needs-text': 'Needs text', 'unreadable': 'Cannot be read',
           'kept': 'Kept as a file', 'missing': 'Files missing'}
 # The types whose text is read, by ending: every other file is kept as the file it is.
@@ -47,6 +47,7 @@ LIMITS = {'bytes': 8_000_000,       # one original, as the studios' supplied doc
           'page': 50,               # rows one catalog page gives
           'preview': 20_000,        # characters a preview shows
           'matching': 40,           # documents "all matching" may choose at once
+          'png': 32_000_000,        # approved Infographic Studio export
           'pdf': 50_000_000,        # bytes of one finished deck's PDF
           'research': 16_000_000}   # bytes of one research bundle, zipped (Harness Research's
                                     # own import limit); every other original keeps 'bytes'

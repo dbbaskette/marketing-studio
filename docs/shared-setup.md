@@ -234,6 +234,16 @@ host, path at a segment boundary, every redirect checked); see
 
 ## The Document Library
 
+To reuse approved artwork, choose **Infographics** and open **Preview**. **Compare
+revisions** shows a second version without changing your selection. Choose **Use
+revision** to switch the download and the source offered to a new project. Existing
+projects keep their own copies. **Download PNG** gives you the artwork itself.
+**Continue in another studio** uses the selected revision’s text as a source.
+
+The preview caches two images in this tab. It never redraws the picture or calls
+an assistant. Older entries may only have text and a PDF. Use **Add existing work**
+with the approved export still in its workspace to keep the PNG in a new revision.
+
 One local library holds documents for every studio. The code is in
 `core/studio_core/document_library/`, and the design is in
 [the spec](archive/superpowers/specs/2026-10-29-document-library-design.md) and
@@ -258,6 +268,7 @@ config file. Tests use it, and it is never saved.
   representations with their SHA-256 hashes, and conversion state and gaps.
 - `content.md` holds the readable Markdown.
 - An upload also keeps `original.<ending>`, its bytes as they were sent.
+- An approved infographic can also include its verified `content.png`, up to 32 MB.
 - Finished work with a saved PDF also keeps `content.pdf`, the PDF its studio checked.
 
 Each revision is written whole into a hidden folder and then renamed into place.
@@ -279,7 +290,7 @@ search shows, with a **Filters** button that opens Type, From, Origin, Status an
 Author and counts those set, remembered filters included. Every studio's **Add from
 library** sheet has the same Filters button. Each row has one action, **Preview**,
 which opens the document just below its row. The preview holds every download
-(Markdown, the original and a saved PDF) and, on the Library screen only, **Remove
+(Markdown, the original, a saved PDF and approved PNG artwork) and, on the Library screen only, **Remove
 from library**. **Close preview** returns focus to that row's Preview.
 
 **Add documents, file by file.** Each chosen file is added on its own and reported
@@ -326,7 +337,7 @@ be added as context until their text is supplied: an image-only PDF is marked
 | Finished or published blog | Its Markdown, under `blog:<blog id>` |
 | Delivered deck | Slide-ordered outline Markdown, under a key made once per deck (`presentation:<folder>-<random>`, kept in its local `sources/library.json`). Also `content.pdf`, the PDF Harness Slides rendered of the delivered deck in its last whole-deck preview, kept only when it still matches. **PDF saved** then. Otherwise the PDF is recorded as **needs export**, with why. |
 | A file added on the Presentation Studio desk with **Keep in library** | Kept as an upload from Presentation Studio, beside the deck's own copy in `sources/supplied/`. **Only this project** keeps the deck's copy only. |
-| Approved infographic | The approved export's accessible text (`page.txt`) as Markdown and its `page.pdf` as `content.pdf`, under `infographic:<workspace owner>-<infographic id>`. Only the approved, visually checked current revision is kept. |
+| Approved infographic | The approved export's accessible text (`page.txt`) as Markdown and its verified PNG and PDF, under `infographic:<workspace owner>-<infographic id>`. Only the approved, visually checked current revision is kept. |
 | Training guide or brief marked ready | Its Markdown as learners read it, without coverage notes, under `training:<folder>-<id>.<material>`, where the ID is made from the folder and the run's recorded start, so a lost `sources/library.json` finds the same documents again. Marking ready in a conversation keeps it too. Decks are not kept until Training Studio can export a PDF. |
 | Training Studio upload kept with **Keep in library** | As any upload, from Training Studio, from the documents card, **Add a source**, or the New training sheet's source editor once it read the file. The same file sent again is the same document |
 
@@ -440,11 +451,11 @@ post, author and, for a finished blog, the blog's voice and style pins. An origi
 file is kept when it is a supported type of at most 8 MB that matches its hash; a
 record with no readable text is kept as **Needs text**.
 
-| Studio and what is offered | Library document and key | PDF |
+| Studio and what is offered | Library document and key | Saved files |
 | --- | --- | --- |
 | Presentation Studio (`presentation_existing.py`): a delivered deck (`deliver.json`) in `<workspace>/<deck>/` | Presentation, Created here: the slide Markdown (`outline.md`), under the key in the deck's `sources/library.json`, or the one Deliver makes from the deck's folder and `run.json`'s `created` | The `deck.pdf` Harness Slides rendered of exactly the delivered deck, checked as Deliver checks it (`deck_sha256`, the last build round, `preview.json`, its `deck.pptx` and the PDF's recorded hash). Otherwise none, with why: drawn again, delivered elsewhere, Selected changes, or changed |
 | Training Studio (`training_existing.py`): a learner guide or brief the person marked ready, while the file is that version and nothing it was built from changed | Training material, Created here: the text as learners read it (no coverage notes), under `training:<folder>-<part>.<material>`: the key in `sources/library.json`, or the one Mark ready makes from the training's folder and its run's start | None: Training Studio keeps no PDF of a guide or brief |
-| Infographic Studio (`infographic_existing.py`): the approved, visually reviewed export of the current revision, with its sources intact | Infographic, Created here: the export's `page.txt`, under `infographic:<owner[:12]>-<id>` | `page.pdf` when it matches the hash in the export's manifest; otherwise none, with why |
+| Infographic Studio (`infographic_existing.py`): the approved, visually reviewed export of the current revision, with its sources intact | Infographic, Created here: the export's `page.txt`, under `infographic:<owner[:12]>-<id>` | The PDF and PNG are checked separately against the export manifest. Only matching files are kept. |
 
 Left out of every studio: drafts and unfinished work (counted in the preview), and
 anything whose records the studio itself could not open, each said. A deck with no

@@ -38,6 +38,10 @@ def main():
         studios_config.update({'local': {'root': str(base / 'work')}})
         preferences.finish(studios_config, lambda _: None)
         library = document_library.opened(create=True)
+        from figure_fixture import figure
+        for version in (1, 2):
+            library.retain('infographic:example', 'infographic', 'infographic',
+                           'Mountain ranges', f'Synthetic landscape {version}', png=figure(version))
         # Rows written in one second sort by title, newest first: this one leads the page.
         long = ('Zephyr, a synthetic field guide with a deliberately long title that has to '
                 'wrap on a phone without pushing the page sideways')

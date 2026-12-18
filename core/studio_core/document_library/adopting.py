@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 
-from .converting import _pdf_part
+from .converting import _pdf_part, _png_part
 from .disk import _ending, _kept_name, _plain, _sha
 from .terms import KEY, KINDS, LIMITS, MEDIA, NAME, NO_TEXT, ORIGINS, TITLE, UNKNOWN_MEDIA, LibraryError
 
@@ -16,7 +16,7 @@ class Adopting:
     # existing work, added explicitly (adopt.py)
     def keyed(self, keys) -> dict:
         """{key: what the library holds under it now} for the keys it has: the document,
-        its newest revision, its title and the hashes of its Markdown, its original and its
+        its newest revision, its title and the hashes of its Markdown, its original, its PNG and its
         saved PDF (None when it has none, or when that file is gone or another size). Keys
         the library does not hold are left out. Nothing is written."""
         return self._keyed(keys, self._index())
@@ -40,6 +40,9 @@ class Adopting:
                           if self._pdf_whole(place, head.get('pdf'), hashed=False) else None,
                           'whole': self._state_of(place, head)[0] != 'missing',
                           'hidden': bool(row.get('hidden'))}
+            png = head.get('png')
+            if isinstance(png, dict) and self._same_png(place, head, png):
+                found[key]['png'] = png['sha256']
         return found
 
     def uploaded(self, studio) -> dict:
@@ -68,7 +71,7 @@ class Adopting:
         return self._keyed(keys, rows), {studio: self._uploaded(studio, rows) for studio in studios}
 
     def adopt(self, key, studio, kind, origin, title, text='', original=None, filename=None,
-              project=None, author=None, native=None, gaps=(), pdf=None) -> dict:
+              project=None, author=None, native=None, gaps=(), pdf=None, png=None) -> dict:
         """Keep existing work a person chose to add, found again by its key as `retain`
         finds finished work: readable Markdown when it has text, its original bytes when it
         has a file, and `native`, what the studio calls it (its own ID, revision, roles,
@@ -106,6 +109,7 @@ class Adopting:
         if not encoded and part is None:
             raise LibraryError(f'"{shown}" has no text or file to keep.')
         kept_pdf = _pdf_part(pdf, shown, files)
+        kept_png = _png_part(png, studio, kind, files)
         try:
             described = json.dumps(native if native is not None else {}, ensure_ascii=False)
         except (TypeError, ValueError):
@@ -130,6 +134,8 @@ class Adopting:
             files['content.md'] = encoded
             record['markdown'] = {'file': 'content.md', 'bytes': len(encoded),
                                   'sha256': _sha(encoded), 'characters': len(text)}
+        if kept_png:
+            record['png'] = kept_png
         with self.lock:
             existing = next((row['id'] for row in self._index() if row.get('key') == key), None)
             if existing:
@@ -142,6 +148,8 @@ class Adopting:
                     # a saved PDF is the same only when the head keeps exactly it, whole
                     same = same and held_pdf.get('sha256') == kept_pdf['sha256'] \
                         and self._pdf_whole(place, held_pdf)
+                if same and kept_png:
+                    same = self._same_png(place, head, kept_png)
                 if same and self._state_of(place, head)[0] != 'missing':
                     return {'document': existing, 'revision': head['revision'], 'changed': False}
             self._tidy()

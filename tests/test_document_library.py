@@ -185,6 +185,32 @@ class RecordTests(LibraryCase):
             made.add_upload('empty.txt', b'')
         self.assertEqual(made.catalog()['total'], 0)
 
+    def test_only_checked_infographic_images_are_kept_per_revision(self):
+        from figure_fixture import figure
+        made = self.made()
+        args = ('infographic:sample', 'infographic', 'infographic', 'Sample', 'Same words')
+        old = made.retain(*args)
+        first, second = figure(1), figure(2)
+        ident = old['document']
+        self.assertEqual(made.retain(*args, png=first)['revision'], 2)
+        self.assertFalse(made.retain(*args, png=first)['changed'])
+        self.assertEqual(made.retain(*args, png=second)['revision'], 3)
+        self.assertEqual(made.download(ident, 2, 'png'), ('sample-r2.png', 'image/png', first))
+        self.assertEqual(made.download(ident, 3, 'png')[2], second)
+        self.assertEqual(made.snapshot(ident, 2)['text'], 'Same words')
+        for revision in (1, None, True):
+            with self.assertRaises(library.LibraryError):
+                made.download(ident, revision, 'png')
+        with self.assertRaises(library.LibraryError):
+            made.retain(*args, png=b'<svg/>')
+        with self.assertRaises(library.LibraryError):
+            made.retain('blog:sample', 'blog', 'blog', 'Sample', 'Words', png=first)
+        place, _ = made._record(ident)
+        (place / 'content.png').write_bytes(first)
+        with self.assertRaises(library.LibraryError):
+            made.download(ident, 3, 'png')
+        self.assertEqual(made.retain(*args, png=second)['revision'], 4)
+
     def test_retained_work_reuses_its_document_and_revises_only_on_change(self):
         made = self.made()
         first = made.retain('blog:launch-post', 'blog', 'blog', 'Launch post', '# Launch\n',
@@ -764,7 +790,9 @@ class HomeLibraryTests(LibraryCase):
         self.assertTrue(self.write('/api/library-hide', {'id': picture['id'], 'hidden': True})['document']['hidden'])
         self.assertTrue(self.write('/api/library-hide', {'id': picture['id'], 'hidden': False})['document']['id'])
         script = (Path(store.__file__).resolve().parents[1] / 'setup_web' / 'app.js').read_text()
-        saved = script[script.index("api('library-download'"):][:700]
+        with self.assertRaises(WorkspaceError):
+            self.write('/api/library-download', {'id': picture['id'], 'revision': 1, 'format': 'png'})
+        saved = script[script.index("download: async (row, format)"):][:700]
         self.assertIn('link.download = found.name', saved, 'a kept file is saved by its name, never opened in the page')
         self.assertNotIn('window.open', saved)
         self.assertNotIn('location', saved)

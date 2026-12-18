@@ -164,6 +164,8 @@ class Revisions:
             formats.append('markdown')
         if pdf and pdf.get('state') == 'saved':
             formats.append('pdf')
+        if isinstance(record.get('png'), dict) and record.get('kind') == 'infographic':
+            formats.append('png')
         if original:
             formats.append('original')
         project = record.get('project') if isinstance(record.get('project'), dict) else None
@@ -190,6 +192,15 @@ class Revisions:
                         'revision': project.get('revision')} if project else None,
             'scope': 'local',
         }
+
+    def _same_png(self, place, head, wanted):
+        part = head.get('png')
+        if not isinstance(part, dict) or part.get('sha256') != wanted['sha256']:
+            return False
+        try:
+            return self._checked(place, part, LIMITS['png']) is not None
+        except (LibraryError, OSError):
+            return False
 
     def _pdf_whole(self, place: Path, part: dict, hashed: bool = True) -> bool:
         """Whether a revision's saved PDF is there and is the one it was kept with: checked

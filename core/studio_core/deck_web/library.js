@@ -55,7 +55,7 @@
     return node;
   };
   const message = (error) => (error && error.message) || String(error || 'The library could not be read.');
-  const FORMATS = { markdown: 'Markdown', original: 'original', pdf: 'PDF' };
+  const FORMATS = { markdown: 'Markdown', original: 'original', pdf: 'PDF', png: 'PNG' };
   const SET = ['kind', 'studio', 'origin', 'state', 'author'];   // what Filters counts
   // Focus a control and bring it into view without jumping further than needed.
   const land = (node) => {
@@ -205,6 +205,7 @@
     async show(row) {
       if (this.preview && this.preview.row.id === row.id) { this.closePreview(); return; }
       const opened = { row, loading: true };
+      if (this.a.visual && row.kind === 'infographic') opened.revision = row.revision;
       this.preview = opened;
       this.render();
       try {
@@ -529,6 +530,86 @@
       return add(item, actions);
     }
 
+    // Compare never changes the source. Only the explicit choice switches the preview,
+    // downloads and the revision offered to a new project.
+    visualPart(held) {
+      const current = held.found;
+      const box = make('section', 'library-visual');
+      const bar = add(make('div', 'panel-heading'), make('h4', '', 'Approved artwork'));
+      const panes = make('div', 'library-visual-panes');
+      const paint = (row, chosen) => {
+        const pane = make('figure', 'library-visual-pane');
+        const caption = make('figcaption', '', 'Revision ' + row.revision +
+          (row.revision === row.head ? ' · Latest' : ''));
+        if (chosen) caption.append(make('span', 'tag', 'Selected'));
+        const img = make('img');
+        img.alt = row.title + ', revision ' + row.revision;
+        const status = make('span', 'quiet', 'Loading artwork…');
+        status.setAttribute('role', 'status');
+        add(pane, caption, img, status);
+        const failed = () => {
+          img.remove();
+          status.textContent = 'Image unavailable. You can still read the saved text.';
+        };
+        img.addEventListener('load', () => status.remove());
+        img.addEventListener('error', failed);
+        this.a.visual(row, img).catch(failed);
+        if (chosen) {
+          pane.append(button('Download PNG', 'button button-filled', () =>
+            this.a.download(row, 'png'), 'library-download-png-' + row.id));
+        } else {
+          const use = button('Use revision ' + row.revision, 'button button-quiet', () => {
+            if (held.opening) return;
+            this.preview = { row, found: row, revision: row.revision, pinned: held.pinned, other: current };
+            this.render();
+            land(this.node.querySelector('[data-key="library-preview-heading"]'));
+          }, 'library-use-visual');
+          if (held.opening) use.setAttribute('aria-disabled', 'true');
+          pane.append(use);
+        }
+        panes.append(pane);
+      };
+      paint(current, true);
+      const revisions = (current.revisions || []).filter(n => n !== current.revision).reverse();
+      if (revisions.length) {
+        const compare = make('select', 'input');
+        compare.dataset.key = 'library-compare';
+        compare.setAttribute('aria-label', 'Compare with another revision');
+        compare.append(new Option('Compare revisions…', ''));
+        for (const n of revisions) compare.append(new Option('Compare with revision ' + n, String(n)));
+        compare.value = held.other ? String(held.other.revision) : '';
+        compare.addEventListener('change', async () => {
+          const revision = Number(compare.value);
+          const request = held.other = revision ? { revision, loading: true } : null;
+          const redraw = () => {
+            this.render();
+            land(this.node.querySelector('[data-key="library-compare"]'));
+          };
+          redraw();
+          if (!request) return;
+          try {
+            const row = await this.a.post('library-document', { id: current.id, revision });
+            if (this.preview !== held || held.other !== request) return;
+            held.other = row;
+          } catch (error) {
+            if (this.preview !== held || held.other !== request) return;
+            held.other = { revision, error: message(error) };
+          }
+          this.render();
+        });
+        bar.append(compare);
+      }
+      if (held.other?.formats?.includes('png')) paint(held.other, false);
+      else if (held.other) {
+        const note = make('p', 'quiet', held.other.loading ? 'Reading revision…' :
+          held.other.error || 'This revision was saved without a PNG.');
+        note.setAttribute('role', 'status');
+        panes.append(note);
+      }
+      return add(box, bar, panes, make('p', 'quiet',
+        'Download the selected image to place it in your work. Continuing in a studio uses its text as a source.'));
+    }
+
     // The preview, in its own list item just below its row: the text, then every download,
     // then (Marketing Studio) Remove from library or Restore, confirmed in place.
     previewPart() {
@@ -547,6 +628,8 @@
       part.append(head);
       if (loading) part.append(make('p', 'quiet', 'Reading the document…'));
       if (problem) part.append(make('p', 'problem', problem));
+      const visual = this.a.visual && found?.formats?.includes('png');
+      if (visual) part.append(this.visualPart(held));
       const onward = this.continuePart(held);
       if (onward) part.append(onward);
       if (found) {
@@ -563,7 +646,7 @@
       }
       const formats = (found && found.formats) || row.formats || [];
       if (!this.selectable && this.a.download && formats.length) {
-        part.append(add(make('div', 'bar library-preview-actions'), ...formats.map((format) =>
+        part.append(add(make('div', 'bar library-preview-actions'), ...formats.filter(format => !visual || format !== 'png').map((format) =>
           button('Download ' + (FORMATS[format] || format), 'button button-quiet', () => this.a.download(row, format), 'library-download-' + format + '-' + row.id))));
       }
       if (this.manage && !loading) part.append(this.removal(held));
@@ -623,6 +706,13 @@
       count.dataset.key = 'library-count';
       count.setAttribute('role', 'status');
       heading.append(count);
+      if (this.manage && this.a.visual) {
+        const active = this.filters.kind === 'infographic';
+        const art = button('Infographics', active ? 'button button-filled' : 'button button-quiet',
+          () => this.changed('kind', active ? '' : 'infographic'), 'library-art-filter');
+        art.setAttribute('aria-pressed', String(active));
+        heading.append(art);
+      }
       if (this.selectable) heading.append(make('span', 'tag', this.ticked.size + ' selected'));
       // Show hidden lists what Remove from library hid, so it can be restored.
       if (this.manage && answer && (answer.hidden || this.showHidden)) {
