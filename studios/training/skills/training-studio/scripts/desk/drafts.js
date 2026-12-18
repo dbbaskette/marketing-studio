@@ -3401,6 +3401,10 @@ function materialPart(held, part) {
   const note = node.querySelector('.desk-note-text');
   if (note) note.dataset.key = held.id + ':' + part + ':note';
   node.deskInput.readOnly = !deskCanChange() || !!held.view.readonly;
+  if (view.run?.guide_first && held.view.kind === 'document' && !node.deskInput.readOnly &&
+      node.deskInput.tagName === 'TEXTAREA') {
+    node.insertBefore(GuideReview.diagramEditor(node.deskInput), node.deskInput.nextSibling);
+  }
   return node;
 }
 
@@ -4585,6 +4589,7 @@ function courseReader(rows, selected, picker, sources, held) {
       const control = field('lesson-' + key,label,editing.words,key,{long:true,rows:key === 'explanation' ? 6 : 3});
       control.querySelector('textarea').maxLength = 4000;
       paper.append(control);
+      if (key === 'example') paper.append(GuideReview.diagramEditor(control.querySelector('textarea')));
     }
     const save = capsule('Save lesson','filled', async () => {
       if (editing.saving) return;
@@ -4608,7 +4613,8 @@ function courseReader(rows, selected, picker, sources, held) {
       edits[id] = {expected:snapshot.expected,words:{...words}}; repaint(); focusKey('lesson-explanation');
     },'lesson-edit'));
     const render = text => window.StudioMarkdown.render(text);
-    const example = add(make('section','course-example'), make('h3','','Worked example'),render(words.example));
+    const example = add(make('section','course-example'), make('h3','','Worked example'),
+      GuideReview.illustrate(render(words.example)));
     const answer = add(make('details','lesson-answer'),make('summary','','Show answer'),render(words.answer));
     answer.dataset.key = 'answer-' + id;
     paper.append(render(words.explanation), example, make('h3','','Try it'),render(words.exercise),answer);

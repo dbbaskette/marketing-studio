@@ -140,6 +140,142 @@ const GuideReview = (() => {
       add(make('div', 'bar'), step(prior, 'Previous'), mark, step(next, 'Next')));
   }
 
+  // The table is the source for the guide, history, exports and diagram. Never
+  // infer changes from prose, or hide rich cells (links, emphasis, citations).
+  function comparison(wrap) {
+    const rows = Array.from(wrap.querySelectorAll('tr'), row => Array.from(row.children));
+    if (rows.length < 2 || rows.length > 7 || rows.some(row => row.length !== 3 ||
+        row.some(cell => cell.children.length || !cell.textContent.trim() || cell.textContent.length > 80))) return;
+    const [head, ...items] = rows.map(row => row.map(cell => cell.textContent.trim()));
+    if (head[1].toLowerCase() !== 'before' || head[2].toLowerCase() !== 'after') return;
+    return items;
+  }
+
+  function diagram(items) {
+    const box = make('figure', 'lesson-change');
+    const caption = make('figcaption', '', 'What changes?');
+    const states = make('div', 'lesson-states');
+    const lines = [];
+    for (const [subject, before, after] of items) {
+      const row = make('div', 'lesson-transition');
+      const result = make('strong', 'lesson-result', after);
+      const arrow = make('span', 'lesson-arrow', '→');
+      arrow.setAttribute('aria-hidden', 'true');
+      add(row, make('strong', 'lesson-subject', subject),
+        add(make('div', 'lesson-state'), make('span', '', 'Before'), make('strong', '', before)),
+        arrow, add(make('div', 'lesson-state'), make('span', '', 'After'), result));
+      lines.push({result, after});
+      states.append(row);
+    }
+    const hint = make('p', 'quiet', 'Predict the result, then reveal it.');
+    hint.setAttribute('aria-live', 'polite');
+    let shown = false;
+    const toggle = capsule('Reveal outcome', 'quiet', () => {
+      shown = !shown;
+      for (const {result, after} of lines) result.textContent = shown ? after : '?';
+      toggle.textContent = shown ? 'Try again' : 'Reveal outcome';
+      toggle.setAttribute('aria-expanded', String(shown));
+      hint.textContent = shown ? items.map(([label, , after]) => label + ' — ' + after).join('. ')
+        : 'Predict the result, then reveal it.';
+      hint.className = shown ? 'offscreen' : 'quiet';
+    });
+    for (const {result} of lines) result.textContent = '?';
+    toggle.setAttribute('aria-expanded', 'false');
+    const save = capsule('Download diagram', 'quiet', () => downloadDiagram(items));
+    return add(box, caption, states, hint, add(make('div','bar'), toggle, save));
+  }
+
+  // Build a standalone static SVG from text nodes only. Preserve the labels
+  // as text for reuse in a slide or job aid. No guide markup or external URLs.
+  function downloadDiagram(items) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const height = 98 + 152 * items.length;
+    svg.setAttribute('viewBox', '0 0 1000 ' + height);
+    svg.setAttribute('width', '1000');
+    svg.setAttribute('height', height);
+    function mark(tag, attrs, value) {
+      const el = document.createElementNS(svg.namespaceURI, tag);
+      for (const [key, val] of Object.entries(attrs)) el.setAttribute(key, val);
+      if (value !== undefined) el.textContent = value;
+      svg.append(el);
+    }
+    function label(value, x, y, color, size = 22) {
+      // Native textLength constrains even a long, unbroken label to its column.
+      const chars = Array.from(value);
+      const length = size === 22 ? 30 : 60;
+      for (let i = 0; i < chars.length; i += length) {
+        const part = chars.slice(i, i + length).join('');
+        mark('text', {x, y:y + 26 * (i / length), fill:color, 'font-size':size,
+          'font-family':'monospace', 'xml:space':'preserve',
+          textLength:Math.min(length, chars.length - i) * size * .6, lengthAdjust:'spacingAndGlyphs'}, part);
+      }
+    }
+    mark('title', {}, 'Before and after');
+    mark('desc', {}, items.map(([name, a, b]) => name + ' — ' + a + ' → ' + b).join('. '));
+    mark('rect', {width:1000, height, rx:26, fill:'#12273f'});
+    label('Before', 40, 51, '#cdb6ff', 26);
+    label('After', 560, 51, '#83e8d1', 26);
+    items.forEach(([name, a, b], i) => {
+      const y = i * 152 + 75;
+      mark('path', {d:'M40 ' + y + 'h920', stroke:'#62788d'});
+      label(name, 40, y + 28, '#ffcf72', 19);
+      label(a, 40, y + 88, '#ffffff');
+      label(b, 560, y + 88, '#ffffff');
+      mark('path', {d:'M465 ' + (y + 84) + 'h64l-14 -14m14 14 -14 14', fill:'none', stroke:'#83e8d1', 'stroke-width':4});
+    });
+    const link = make('a');
+    link.href = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], {type:'image/svg+xml'}));
+    link.download = 'before-and-after.svg';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  }
+
+  function illustrate(root) {
+    for (const wrap of root.querySelectorAll('.md-table')) {
+      const items = comparison(wrap);
+      if (!items) continue;
+      const figure = diagram(items);
+      wrap.replaceWith(figure);
+      figure.append(add(make('details','lesson-table'),make('summary','','View table'),wrap));
+    }
+    return root;
+  }
+
+  // All changes pass through the existing editor, including its version checks.
+  function diagramEditor(input) {
+    const form = add(make('details', 'lesson-builder'),make('summary','','Add a before-and-after diagram'));
+    const fields = ['What changes?', 'Before', 'After'].map(name => {
+      const field = make('input','input');
+      field.maxLength = 80;
+      field.placeholder = name;
+      field.setAttribute('aria-label', name);
+      return field;
+    });
+    const message = make('p','quiet','Enter one change. You can edit the table in the text.');
+    message.setAttribute('role','status');
+    const insert = capsule('Insert diagram','quiet', () => {
+      if (input.readOnly || input.disabled) return;
+      const values = fields.map(f => f.value.trim());
+      const bad = values.findIndex(v => !v || /[|*_`[\]<>\\~]/.test(v));
+      if (bad !== -1) {
+        message.textContent = 'Use short, plain text in all three fields without Markdown or vertical bars.';
+        fields[bad].focus(); return;
+      }
+      const table = '| Item | Before | After |\n| --- | --- | --- |\n| ' + values.join(' | ') + ' |';
+      const next = input.value.trimEnd() + (input.value.trim() ? '\n\n' : '') + table + '\n';
+      if (input.maxLength > 0 && next.length > input.maxLength) {
+        message.textContent = 'Shorten the text to make room for the diagram.'; return;
+      }
+      input.value = next;
+      input.dispatchEvent(new Event('input', {bubbles:true}));
+      fields.forEach(f => { f.value = ''; });
+      message.textContent = 'Diagram added. Review the table in the text above.';
+      input.focus();
+      input.setSelectionRange(next.length,next.length);
+    });
+    return add(form, message, add(make('div','lesson-fields'), ...fields), insert);
+  }
+
   // Use the saved Markdown renderer for both surfaces. Never execute text from a guide.
   function content(section) {
     const rendered = window.StudioMarkdown.render(section.text || '');
@@ -150,7 +286,7 @@ const GuideReview = (() => {
       if (/^(worked example|worked decision|try it|your turn|quick check)\b/i.test(heading.textContent))
         heading.classList.add('lesson-example');
     }
-    return rendered;
+    return illustrate(rendered);
   }
 
   // Pair numbered checks only with a one-to-one answer list. Unstructured answer
@@ -230,9 +366,9 @@ const GuideReview = (() => {
     if (saved.kind !== 'document') return [];
     return [
       ['Simplify', 'Explain this in plain language for the intended learner. Preserve qualifications and citations.'],
-      ['Illustrate', 'Show the relationship as a small Markdown comparison table or numbered sequence. Preserve citations and meaning.'],
+      ['Illustrate', 'For an actual change, use a Markdown table with headers Item | Before | After and 1–6 plain-text rows, each cell at most 80 characters. Keep supporting prose and citations outside the table. For a process without a state change use a short numbered sequence. Never invent a change.'],
       ['Add an example', 'Add a short, clearly hypothetical worked example of the learner’s task. Keep the existing evidence and citations.']
     ];
   }
-  return {map, controls, content, reviewBar, teachingCheck, editingActions};
+  return {map, controls, content, illustrate, diagramEditor, reviewBar, teachingCheck, editingActions};
 })();
