@@ -264,3 +264,13 @@
   .ig-blank > svg { grid-area:1/1; justify-self:end; width:26%; max-width:8rem; }
   .ig-blank > .large-title { grid-area:1/1; max-width:72%; }
 }
+
+.ig-reading { max-height:70dvh; overflow:auto; overflow-wrap:anywhere; padding:1.2rem; background:var(--paper); border-radius:1rem; font-size:1rem; line-height:1.62; }
+.ig-reading > * { max-width:62ch; margin:.75rem auto; }
+.ig-design-proof { display:flex; align-items:center; gap:1rem; margin-block:.5rem; overflow-wrap:anywhere; }
+.ig-proof-page { flex:0 0 6.5rem; height:7.5rem; box-sizing:border-box; overflow:hidden; padding:.55rem; border:1px solid var(--hair); border-radius:.45rem; background:linear-gradient(171deg,var(--paper) 54%,var(--infographic-wash) 55%); }
+.ig-proof-page > * { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font:700 .77rem/1.2 Georgia,serif; }
+.ig-proof-page span { margin-top:.4rem; font:500 .66rem/1.25 system-ui; }
+.ig-proof-page::after { content:""; display:block; height:1.35rem; margin-top:.6rem; background:repeating-linear-gradient(90deg,var(--infographic) 0 20%,transparent 20% 26%); }
+:is([data-design="illustrated"],[data-design="editorial"]) .ig-proof-page::after { border-radius:80% 10% 80% 5%; background:linear-gradient(115deg,var(--training),var(--infographic) 55%,var(--presentation)); }
+[data-design="editorial"] .ig-proof-page { background:var(--infographic-wash); transform:rotate(-3deg); }

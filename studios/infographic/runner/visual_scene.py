@@ -473,32 +473,49 @@ def plan(project, *, body_size=None, art_mode="story", compact=False):
         if free < 0 or (illustrated and free < usable * 0.29):
             return False
         art_h = min(usable * 0.55, free) if illustrated else 0
+        # Let the reader enter through the headline, cross the illustration and
+        # follow its movement down the page. Only split when BOTH fit at the
+        # original type size. Long headings keep the full-width illustration.
+        span = usable * 0.48
+        split = False
+        if illustrated:
+            try:
+                title_depth = depth(story["headline"], span, title_size)
+                intro_depth = depth(story["takeaway"], span, body * 1.18)
+                split = title_depth + gap * 0.4 + intro_depth <= y + art_h - margin - gap
+            except Invalid:
+                pass
+        if split:
+            top = margin + title_depth + gap * 0.4
         extra = (free - art_h) / len(rows)
         words(
             "headline",
             story["headline"],
             margin,
             margin,
-            usable,
+            span if split else usable,
             title_size,
             color=ink,
             role="heading",
             weight=700,
-            centered=True,
+            centered=not split,
         )
         words(
             "takeaway",
             story["takeaway"],
             margin,
             top,
-            usable,
+            span if split else usable,
             body * 1.18,
             color=accent,
             weight=600,
-            centered=True,
+            centered=not split,
         )
         if illustrated:
-            reserve(block, margin, y, usable, art_h)
+            if split:
+                reserve(block, width - margin - span, margin, span, y + art_h - margin)
+            else:
+                reserve(block, margin, y, usable, art_h)
             y += art_h
         # A dark field binds all stages. The source lives on the page canvas.
         y += gap * 0.65

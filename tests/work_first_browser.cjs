@@ -466,7 +466,20 @@ async function checkLauncher(p) {
           }
           await p.locator('.ig-preview').evaluate(img=>img.decode());
           assert.equal(await p.locator('.ig-preview').evaluate(img=>img.naturalHeight),studio==='shorten'?1350:2700);
+          await main.getByRole('button',{name:'Reading view'}).click();
+          const paper=main.locator('.ig-reading');
+          await paper.locator('h3').waitFor();
+          assert.ok(await paper.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&parseFloat(getComputedStyle(el).fontSize)>=16));
+          assert.equal(await main.locator('.ig-preview').isVisible(),false);
+          await paper.getByText('Source details').click();
+          assert.match(await paper.innerText(),/SHA256/);
           if(studio==='crowded'){
+            assert.match(await paper.innerText(),/Page 2 of 2/);
+            await paper.getByText('Source details').click();
+            await paper.evaluate(el=>el.scrollTop=0);
+            if(process.env.ART_SHOTS)await paper.screenshot({path:process.env.ART_SHOTS+'/reading.png'});
+            await main.getByRole('button',{name:'Page 1',exact:true}).click();
+            assert.ok(await main.locator('.ig-preview').isVisible());
             await main.getByRole('button',{name:'Make a tall poster'}).click();
             await modal.getByRole('button',{name:'Create tall poster'}).click();
             await p.waitForFunction(()=>document.querySelector('.ig-preview')?.naturalHeight===2160,null,{timeout:30000});
@@ -497,10 +510,11 @@ async function checkLauncher(p) {
           await p.getByRole('button',{name:'Save copy'}).click();
           await p.locator('#sheet').waitFor({state:'hidden'});
           await p.getByRole('button',{name:'Build page',exact:true}).first().click();
-          await p.locator('#sheet').getByText('Revised headline',{exact:true}).waitFor();
+          await p.locator('#sheet').getByRole('heading',{name:'Revised headline',exact:true}).waitFor();
           const sheet=p.locator('#sheet');
           assert.equal(await sheet.getByLabel('Page design').inputValue(),'technical');
           assert.ok(await sheet.getByRole('button',{name:'Create draft'}).isVisible());
+          assert.match(await sheet.locator('.ig-design-proof').innerText(), /Local layout/);
           await sheet.getByText('Review story copy',{exact:true}).click();
           await sheet.getByText('Collection, analysis, review and approved action.',{exact:true}).waitFor();
           return;

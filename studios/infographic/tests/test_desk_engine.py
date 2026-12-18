@@ -248,7 +248,7 @@ class DeskEngineTests(Isolated):
         self.engine.assistant = assistant
         self.engine.adapters = {'gemini': Adapter}
         self.engine.configuration = {'image_provider': 'gemini'}
-        self.engine.build(self.ident, expected_revision=current['revision'], request_id='build1')
+        self.engine.build(self.ident, expected_revision=current['revision'], request_id='build1', art_mode='illustrated')
         self.assertIsNone(self.current()['approval'])
         self.assertTrue(any(e['kind'] == 'artwork' for e in self.current()['scene']['elements']))
         self.engine.build(self.ident, expected_revision=self.current()['revision'], request_id='build2')
@@ -260,6 +260,15 @@ class DeskEngineTests(Isolated):
         self.assertEqual(calls[-1][1][0]['data'], png())
         self.assertEqual(len(self.engine.inspect(self.ident)['image_history']), 2)
         self.assertIsNone(self.current()['approval'])
+        before = self.current()
+        def art(p):
+            return [item for item in p['scene']['elements'] if item['kind'] == 'artwork']
+        edited = self.engine.edit_text(self.ident, 'headline', 'Restart one node', expected_revision=before['revision'])
+        self.engine.preview(self.ident, expected_revision=edited['revision'])
+        self.assertEqual(art(before), art(self.current()))
+        self.assertIn('Restart one instance', [e.get('text') for e in before['scene']['elements']])
+        self.assertEqual(len(calls), 2)
+        assistant.art_direction.assert_called_once()
 
     def test_an_unbacked_numeric_copy_edit_blocks_factual_approval(self):
         current = self.engine.edit_text(self.ident, 'b1_heading', '99 instances', expected_revision=6)

@@ -11,6 +11,7 @@ from runner.workspace import Store
 from test_composition import contract
 
 TEST_RENDERER = os.environ.get("INFOGRAPHIC_STUDIO_TEST_RENDERER")
+FONT = os.environ.get("INFOGRAPHIC_FIXTURE_FONT", "Arial")
 
 
 def project(store, kind="process", preset="digital", art=False):
@@ -47,7 +48,9 @@ def project(store, kind="process", preset="digital", art=False):
         evidence.locate(store, p, facts),
         expected_revision=p["revision"],
     )
-    p = brand.adopt(store, p["id"], contract(), expected_revision=p["revision"])
+    pinned = contract()
+    pinned["design"]["fontFamily"] = FONT
+    p = brand.adopt(store, p["id"], pinned, expected_revision=p["revision"])
     p["brief"]["preset"] = preset
     nodes = [
         {
@@ -400,7 +403,7 @@ class VisualPageTests(Isolated):
             render.render(
                 svg.compose(self.store, composed),
                 preset="digital",
-                fonts=["Arial"],
+                fonts=[FONT],
                 executable=TEST_RENDERER,
                 destination=self.temp / "native-art-region",
             )
