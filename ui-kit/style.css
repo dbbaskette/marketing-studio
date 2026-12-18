@@ -5333,3 +5333,9 @@ body[data-product="Training Studio"] .training-intake .training-options > summar
   .visual-proof { grid-template-columns:32% minmax(0,1fr); grid-template-rows:auto 1fr; gap:.25rem .65rem; }
   .visual-proof > svg { grid-area:1/1/3/2; align-self:center; }
 }
+
+/* Blog Studio · local companion figure in reading mode */
+.passage-figure { margin-block:.8rem; }
+.passage-figure summary { color:var(--blog); padding:.65rem 0; cursor:pointer; font-weight:650; }
+.passage-figure[open] { padding:.5rem 1rem 1rem; border-radius:1rem; background:var(--blog-wash); }
+.passage-figure figcaption { margin-top:.65rem; overflow-wrap:anywhere; }

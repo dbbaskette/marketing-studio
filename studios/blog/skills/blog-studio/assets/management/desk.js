@@ -1209,6 +1209,86 @@ function sDeskReadingControls(held,lede,status){
   // The save line stays in reach, empty until there is something to say.
   return sAdd(sNode('div','desk-reading-controls desk-compact'),Drafting.cultExpandable(fold),status);
 }
+// A figure is a local companion to a passage. No Markdown insertion, document
+// mutation, comment offsets or image identities participate in its lifecycle.
+function sPassageFigure(held,part,text){
+  if(!document.createElementNS||!Drafting.illustration||!text.trim()||part==='title')return null;
+  const key='blog-studio-figure:'+JSON.stringify([held.id,part]);
+  const folder=sNode('details','passage-figure');
+  const summary=sNode('summary');
+  folder.append(summary);
+  const load=()=>{
+    try{
+      const item=JSON.parse(sessionStorage.getItem(key));
+      return item&&Array.isArray(item.fields)&&item.fields.length===6&&item.fields.every(x=>typeof x==='string'&&x.length<=300)
+        &&['sequence','decision','opening'].includes(item.kind)&&['lagoon','orchard'].includes(item.color)?item:null;
+    }catch(_){return null;}
+  };
+  let kept=load();
+  const name=()=>{summary.textContent=kept?'Saved figure · View or edit':'Illustrate this passage';};
+  name();
+  folder.addEventListener('toggle',()=>{
+    if(!folder.open||folder.children.length>1)return;
+    const label=part==='opening'?held.view.title:deskHeading(held.view.sections.find(row=>row.id===part)?.heading);
+    const words=text.replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1')
+      .replace(/https?:\/\/\S+/g,'').replace(/[*_#`~>|]/g,' ').trim();
+    const segments=words.split(/(?:\s*(?:→|->|[;\n])\s*|[.!?]\s+)/).map(item=>item.trim()).filter(Boolean);
+    const short=(v,n)=>v.length<=n?v:v.slice(0,n-1).replace(/\s+\S*$/,'')+'…';
+    const original=kept?.fields||[short(label||words,26),...Array.from({length:3},(_,i)=>short(segments[i]||'',14)),'',''];
+    const body=sNode('div','stack');
+    const form=sNode('div','visual-labels');
+    const mode=sNode('select','input');
+    mode.setAttribute('aria-label','Figure composition');
+    for(const [value,title] of [['sequence','Sequence'],['decision','Decision'],['opening','Opening illustration']]){
+      const option=sNode('option','',title);option.value=value;mode.append(option);
+    }
+    mode.value=kept?.kind||(segments.length<2?'opening':'sequence');
+    let color=kept?.color||'lagoon';
+    const fields=['Figure title','First label','Second label','Third label','Caption','Alt text'].map((title,i)=>{
+      const input=sNode('input','input');
+      input.maxLength=i===0?26:i<4?14:300;input.value=original[i];
+      input.addEventListener('input',render);
+      return sAdd(sNode('label','field'),sNode('span','field-label',title),input);
+    });
+    const inputs=fields.map(f=>f.querySelector('input'));
+    form.append(...fields.slice(1,4));
+    const stage=sNode('figure','visual-art');
+    const message=sNode('p','quiet');
+    message.setAttribute('role','status');
+    const revision=held.view.revision;
+    function render(){
+      const [title,...labels]=inputs.map(input=>input.value.trim());
+      form.hidden=mode.value==='opening';
+      const svg=Drafting.illustration(mode.value,title||'Figure',form.hidden?[]:labels.slice(0,3),color);
+      if(labels[4]){
+        svg.setAttribute('aria-label',labels[4]);
+        const description=document.createElementNS(svg.namespaceURI,'desc');
+        description.textContent=labels[4];svg.append(description);
+      }
+      stage.replaceChildren(svg,sNode('figcaption','quiet',labels[3]));
+      message.textContent='Preview only. Check the labels and reading order.';
+    }
+    const discard=sButton('Discard figure',()=>{
+      try{sessionStorage.removeItem(key);}catch(_){message.textContent='Could not clear this tab’s saved figure.';return;}
+      kept=null;name();folder.open=false;body.remove();summary.focus();
+    });
+    const save=sButton('Keep in this tab',()=>{
+      const item={fields:inputs.map(input=>input.value),color,kind:mode.value,revision};
+      try{sessionStorage.setItem(key,JSON.stringify(item));}catch(_){message.textContent='This tab could not save the figure. Download the SVG to keep it.';return;}
+      kept=item;name();message.textContent='Saved for this tab. Download the SVG before closing it.';
+    });
+    const download=sButton('Download SVG',()=>Drafting.saveIllustration(stage.querySelector('svg')),'filled');
+    mode.addEventListener('change',render);
+    sAdd(body,sNode('p','quiet','Local sketch for this passage. Your manuscript, Google Doc and comments stay unchanged.'),
+      mode,fields[0],form,stage,sAdd(sNode('div','bar'),sButton('Switch colors',()=>{color=color==='lagoon'?'orchard':'lagoon';render();})),
+      fields[4],fields[5],message,sAdd(sNode('div','bar'),download,save,discard));
+    folder.append(body);
+    render();
+    if(kept)message.textContent=kept.revision===revision?'Saved in this tab.':'This draft has changed. Compare the figure with the current passage.';
+  });
+  return folder;
+}
+
 function sDeskReadPart(held,part){
   const title=part==='title'?'Title':part==='opening'?'Opening':deskHeading(held.view.sections.find(row=>row.id===part)?.heading||''),text=held.pending?.[part]?.text??deskTextOf(held.view,part);
   const card=sNode('section','desk-part desk-reading-part');card.dataset.part=part;card.setAttribute('aria-label',title);card.tabIndex=-1;
@@ -1217,6 +1297,7 @@ function sDeskReadPart(held,part){
   card.append(sAdd(sNode('div','desk-part-head'),sNode('h2',part==='title'?'editorial-title':'card-title',part==='title'?(text||'Untitled'):title),sAdd(sNode('div','bar'),edit,versions?history:null)));
   if(part!=='title'){const body=sNode('div','doc');body.append(window.StudioMarkdown?window.StudioMarkdown.render(text):sNode('p','',text||'No text yet.'));card.append(body);}
   const thumbs=part==='title'?null:sDeskThumbs(held,part);if(thumbs)card.append(thumbs);
+  const figure=sPassageFigure(held,part,text);if(figure)card.append(figure);
   const comments=sDeskComments(held,part);if(comments)card.append(comments);
   if(sDeskWorking(held,part))card.append(sNode('p','quiet','Working on this part…'));
   return card;
