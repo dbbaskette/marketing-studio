@@ -118,6 +118,76 @@ const Drafting = (() => {
     return svg;
   }
 
+  // Local composition studies, separate from any approved document or brand.
+  // All labels remain text. The exported file has no external dependencies.
+  function illustration(kind, title, labels = [], palette = 'lagoon') {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    const [ink, accent, glow, paper] = palette === 'orchard'
+      ? ['#3a1831','#bb4026','#fbc449','#fff1d8']
+      : ['#102c40','#02756d','#ffad4c','#e7f7f1'];
+    const addShape = (tag, attrs, text) => {
+      const node = document.createElementNS(ns, tag);
+      for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+      if (text !== undefined) node.textContent = text;
+      svg.append(node);
+      return node;
+    };
+    const path = (d, fill, stroke='none', width=0) =>
+      addShape('path',{d,fill,stroke,'stroke-linecap':'round','stroke-linejoin':'round','stroke-width':width});
+    const disc = (cx,cy,r,fill) => addShape('circle',{cx,cy,r,fill});
+    const label = (x,y,words,size,space) => {
+      const length = Array.from(words).length;
+      addShape('text',{x,y,fill:ink,'font-family':'sans-serif','font-weight':700,
+        'font-size':size,'text-anchor':'middle',...(length*size*.65>space?
+          {textLength:space,lengthAdjust:'spacingAndGlyphs'}:{})},words);
+    };
+    svg.setAttribute('viewBox','0 0 720 405');
+    svg.setAttribute('width','720');svg.setAttribute('height','405');
+    svg.setAttribute('role','img');
+    svg.setAttribute('aria-label',[title,...labels].filter(Boolean).join(' — '));
+    addShape('title',{},title);
+    addShape('rect',{width:720,height:405,fill:paper});
+    const fork=kind==='decision', opening=kind==='opening';
+    if(opening){
+      disc(497,191,162,glow);
+      path('M0 253Q113 152 287 231T720 182V405H0Z',accent);
+      path('M0 264Q179 192 343 300T720 218V405H0Z',ink);
+      path('M133 405Q408 331 361 288T460 214Q345 253 416 291T335 405Z',paper);
+      path('M474 223V70L567 97L474 130',accent,ink,7);
+      for(const x of [80,126,206])path('M'+x+' '+(103+x%47)+'q12 -10 24 0q12 -10 24 0','none',ink,5);
+      label(215,71,title,27,390);
+    }else{
+      label(360,55,title,30,660);
+      const ys=fork?[215,144,288]:[218,160,218],xs=fork?[124,555,555]:[120,360,600];
+      if(fork){
+        path('M164 215C330 215 271 144 466 144M444 125L467 144L444 163','none',accent,12);
+        path('M164 215C330 215 271 288 466 288M444 269L467 288L444 307','none',ink,12);
+      }else{
+        path('M175 212Q226 209 271 171M249 168L276 167L270 195M418 165Q476 171 519 210M514 185L524 213L494 213','none',ink,9);
+      }
+      xs.forEach((x,i)=>{
+        const y=ys[i];
+        disc(x+7,y+7,50,ink);
+        disc(x,y,50,i===0?glow:accent);
+        if(i===0)path('M'+(x-21)+' '+y+'l21 -21l21 21l-21 21Z',ink);
+        else if(i===1)path('M'+(x-22)+' '+y+'l14 16l30 -34','none',paper,9);
+        else if(fork)path('M'+(x-15)+' '+y+'h30','none',paper,9);
+        else path('M'+(x-22)+' '+(y-12)+'l22 -12l22 12v24l-22 12l-22 -12ZM'+(x-22)+' '+(y-12)+'l22 12l22 -12M'+x+' '+y+'v24','none',paper,5);
+        label(x,y+87,labels[i]||String(i+1),23,211);
+      });
+    }
+    return svg;
+  }
+
+  function saveIllustration(svg) {
+    const link=make('a');
+    link.href=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'}));
+    link.download='illustration.svg';
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  }
+
   function folio(studio, label, heading) {
     return add(make('header','folio-heading'),add(make('div'),make('p','folio-label',label),
       make('h2','doc-title',heading)),sample(studio));
@@ -647,7 +717,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
   }
 
   function slideContent({slides, label, note = '', onNote = () => {}, onDecision, edits = null,
-    onEdit = null, toolbar = false, persistence = null, separateDesign = false}) {
+    onEdit = null, sketch = null, toolbar = false, persistence = null, separateDesign = false}) {
     const box = add(make('section', 'paper slide-text-review'),
       make('h2', 'doc-title', label || 'Review slide text'));
     if (separateDesign) box.append(make('p','quiet','Approve the words and speaker notes. Design is a separate choice.'));
@@ -716,6 +786,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
         if (point && typeof point.text === 'string') points.append(wordBox(slide, number, name, point.text, true, (value) => { point.text = value; }));
       });
       if (points.children.length) row.append(points);
+      if (sketch && document.createElementNS) row.append(sketch(slide,index,list.length));
       if (editing) {const notes=add(make('details','outline-notes'),make('summary','','Speaker notes and delivery'),wordBox(slide, number, 'Speaker notes', slide.notes, true, (value) => { slide.notes = value; }));notes.open=notesOpen;notes.addEventListener('toggle',()=>{notesOpen=notes.open;remember();});row.append(notes);}
       else if (slide.notes) row.append(add(make('details', 'outline-notes'), make('summary', '', 'Speaker notes'), make('p', 'desk-plain', slide.notes)));
       items.append(row);
@@ -1448,6 +1519,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     return k;
   }
 
-  return { DIFF_LIMIT, SAVE_WAIT, POLL, DIFF_WAIT, SELECTION, make, add, studioStart, cover, sample, folio, optionGroup, hidden, shown, redraw, confirmInPlace, words, diffWords, age, kit, slideContent, ReviewDraft, Intake, trapSheet, cultTabs, cultExpandable };
+  return { DIFF_LIMIT, SAVE_WAIT, POLL, DIFF_WAIT, SELECTION, make, add, studioStart, cover, sample, illustration, saveIllustration, folio, optionGroup, hidden, shown, redraw, confirmInPlace, words, diffWords, age, kit, slideContent, ReviewDraft, Intake, trapSheet, cultTabs, cultExpandable };
 })();
 if (typeof module === 'object' && module.exports) module.exports = Drafting;

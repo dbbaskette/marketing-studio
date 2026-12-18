@@ -5,6 +5,7 @@ const executablePath = process.env.CHROMIUM || chromium.executablePath();
 const cases = {
   training: ['studios/training/tests/ui/training_plan_fixture.py', '--desk', '--yoodli'],
   blog: ['tests/blog_browsing_fixture.py'],
+  drawing: ['studios/presentation/tests/ui/intake_fixture.py','--desk'],
   story: ['studios/presentation/tests/ui/story_fixture.py'],
   presentation: ['studios/presentation/tests/ui/intake_fixture.py', '--selected'],
   slides: ['tests/slide_review_fixture.py', 'training', '--rendered', '--review-fixes'],
@@ -519,9 +520,33 @@ async function checkLauncher(p) {
           await sheet.getByText('Collection, analysis, review and approved action.',{exact:true}).waitFor();
           return;
         }
+        if (studio === 'drawing') {
+          await p.getByText('Review',{exact:true}).first().click();
+          await p.setViewportSize({width:768,height:900});
+          const picker=p.locator('.slide-picker');
+          await picker.selectOption({index:1});
+          const insert=p.getByRole('button',{name:'Illustrate this slide',exact:true});
+          const note=p.locator('textarea[id^=desk-note-]').first();
+          await note.fill('Preserve the first diagram.');
+          await insert.click();await insert.click();
+          assert.match(await note.inputValue(),/^Preserve the first diagram/);
+          assert.equal((await note.inputValue()).split('original illustration').length,2);
+          assert.ok(await note.evaluate(el=>el===document.activeElement));
+          return;
+        }
         if (studio === 'story') {
           await p.evaluate(path => show('deck',{path}),meta.path);
           await p.locator('.story-index input[type=checkbox]').first().waitFor();
+          const strip=p.locator('.visual-strip');
+          assert.equal(await strip.locator('svg').count(),3);
+          for(const width of [1440,768,390,320]){
+            await p.setViewportSize({width,height:850});
+            assert.ok(await strip.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+            if(width===768&&process.env.ART_SHOTS)await strip.screenshot({path:process.env.ART_SHOTS+'/strip.png'});
+          }
+          await strip.locator('button').first().press('Enter');
+          await p.locator('.story-section input:focus').waitFor();
+          await p.locator('.story-section summary').first().click();
           await p.getByRole('button',{name:'Clear research choices'}).click();
           await p.getByRole('button',{name:'Research all sections'}).waitFor();
           assert.equal(await p.locator('.story-index input:checked').count(),0);
@@ -534,12 +559,25 @@ async function checkLauncher(p) {
           await title.fill('Edited section');
           await section.locator('summary').click();
           assert.match(await section.innerText(),/Edited section/);
+          assert.match(await strip.innerText(),/Edited section/);
           await p.locator('[data-key=story-add]').click();
           await p.locator('.story-section input:focus').waitFor();
           await p.locator('.story-section input:focus').fill('');
           await p.locator('.story-section summary').last().click();
           await p.locator('[data-key=story-save]').click();
           await p.locator('.story-section input[aria-invalid=true]:focus').waitFor();
+          await p.getByRole('button',{name:'Remove section 3'}).click();
+          await p.getByRole('button',{name:'Clear research choices'}).click();
+          await p.getByRole('button',{name:'Approve & write slide text'}).click();
+          await p.getByText('Sketch an illustration',{exact:true}).click({timeout:20000});
+          await p.getByLabel('Sketch composition').selectOption('mechanism');
+          await p.getByLabel('First label').fill('Before & after');
+          await p.getByRole('button',{name:'Switch colors'}).click();
+          const drawing=p.waitForEvent('download');
+          await p.getByRole('button',{name:'Download SVG'}).click();
+          const svg=require('node:fs').readFileSync(await (await drawing).path(),'utf8');
+          assert.match(svg,/Before &amp; after/);
+          assert.doesNotMatch(svg,/<script|href=|foreignObject/);
           return;
         }
         if (['training', 'presentation', 'slides'].includes(studio))
